@@ -223,7 +223,8 @@ python3 -m scripts.homeroom_newsletter.print_qa \
   --pdf .local/canvas/outbox/<week>/qa-matrix/chromium/Homeroom-print.pdf \
   --html .local/canvas/outbox/<week>/premium-candidate-v*/Homeroom.html
 python3 -m scripts.homeroom_newsletter.content_integrity \
-  --html .local/canvas/outbox/<week>/premium-candidate-v*/Homeroom.html
+  --html .local/canvas/outbox/<week>/premium-candidate-v*/Homeroom.html \
+  --plan .local/canvas/outbox/<week>/premium-candidate-v*/weekly-plan.json
 ```
 
 `print_qa` fails when a card is split across pages; every rendered card carries

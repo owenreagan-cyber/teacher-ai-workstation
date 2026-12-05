@@ -153,6 +153,26 @@ def test_plan_metadata_consistency() -> None:
             pass
 
 
+def test_content_integrity_follows_plan_dates() -> None:
+    """Date expectations come from the weekly plan, so any week can be checked."""
+    from scripts.homeroom_newsletter import content_integrity
+    model = content.build_model(PLAN, roster=ROSTER)
+    html = render.render_html(model)
+    report = content_integrity.check(html, PLAN)
+    ok(report["result"] == "PASS", f"Q2W8 plan dates present: {report['missing']}")
+    missing_date = html.replace("Track Out", "Dismissal")
+    broken = content_integrity.check(missing_date, PLAN)
+    ok(broken["result"] == "FAIL", "a dropped plan event fails integrity")
+    ok(any(item["section"] == "important-dates" for item in broken["missing"]),
+       "important-dates reported missing")
+    example = json.loads(EXAMPLE_PLAN.read_text(encoding="utf-8"))
+    example.pop("exampleOnly", None)
+    example["status"] = "DRAFT"
+    q2w9 = content.build_model(example, roster=ROSTER)
+    q2w9_report = content_integrity.check(render.render_html(q2w9), example)
+    ok(q2w9_report["result"] == "PASS", f"Q2W9 plan dates present: {q2w9_report['missing']}")
+
+
 def test_policy_dilution_fails() -> None:
     """A required policy detail replaced by generic advice must fail integrity."""
     from scripts.homeroom_newsletter import content_integrity
@@ -443,6 +463,7 @@ def main() -> int:
         test_leakage_fails,
         test_adversarial_subject_exclusion,
         test_plan_metadata_consistency,
+        test_content_integrity_follows_plan_dates,
         test_policy_dilution_fails,
         test_announcement_duplicate_guard,
         test_missing_section_fails,

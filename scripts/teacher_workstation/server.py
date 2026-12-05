@@ -26,6 +26,7 @@ keep its body at or under 1 MB (413 above that). These checks live in
 from __future__ import annotations
 
 import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -37,9 +38,10 @@ from . import adapter
 
 REPO = Path(__file__).resolve().parents[2]
 STATIC_DIR = REPO / "apps" / "teacher-workstation"
+STUDIO_DIR = REPO / "apps" / "newsletter-studio"
 
 HOST = "127.0.0.1"
-PORT = 4310
+PORT = int(os.environ.get("TEACHER_WORKSTATION_PORT") or 4310)
 
 TOKEN_HEADER = "X-Teacher-Workstation-Token"
 TOKEN_PLACEHOLDER = "__TEACHER_WORKSTATION_REQUEST_TOKEN__"
@@ -110,6 +112,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(STATIC_DIR / "styles.css", "text/css; charset=utf-8")
         elif path == "/app.js":
             self._send_file(STATIC_DIR / "app.js", "application/javascript; charset=utf-8")
+        elif path in ("/studio", "/studio/", "/studio/index.html"):
+            self._send_file(STUDIO_DIR / "index.html", "text/html; charset=utf-8", inject_token=True)
+        elif path == "/studio/styles.css":
+            self._send_file(STUDIO_DIR / "styles.css", "text/css; charset=utf-8")
+        elif path == "/studio/app.js":
+            self._send_file(STUDIO_DIR / "app.js", "application/javascript; charset=utf-8")
         else:
             self._send_text(404, "not found")
 
@@ -149,6 +157,21 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, adapter.list_weeks())
             elif resource == "completed":
                 self._send_json(200, {"latest": adapter.latest_completed()})
+            elif resource == "newsletter":
+                from scripts.newsletter_studio import service as studio
+                sub = parts[2] if len(parts) > 2 else "state"
+                week = (query.get("week") or [""])[0] or "Q2W9"
+                try:
+                    if sub == "weeks":
+                        self._send_json(200, {"weeks": studio.list_weeks()})
+                    elif sub == "state":
+                        self._send_json(200, studio.state(week))
+                    elif sub == "history":
+                        self._send_json(200, {"history": studio.history(week)})
+                    else:
+                        self._send_json(404, {"error": "not found"})
+                except studio.StudioError as exc:
+                    self._send_json(exc.status, {"error": str(exc), "code": exc.code})
             elif resource == "planner-status" and len(parts) == 4:
                 from scripts.canvas_planner.service import CanvasPlannerService
                 quarter, week = int(parts[2]), int(parts[3])
@@ -219,6 +242,28 @@ class Handler(BaseHTTPRequestHandler):
 
         # Validate payload shape early.
         body = self._read_body()
+
+        # /api/newsletter/* — Newsletter Studio 3.0 (local drafts and candidates only).
+        if len(parts) == 3 and parts[0] == "api" and parts[1] == "newsletter":
+            from scripts.newsletter_studio import service as studio
+            sub = parts[2]
+            week = str(body.get("week") or "Q2W9")
+            try:
+                if sub == "draft":
+                    self._send_json(200, studio.save_draft(week, body.get("draft") or {}))
+                elif sub == "preview":
+                    self._send_json(200, studio.preview(week, body.get("draft")))
+                elif sub == "export":
+                    self._send_json(200, studio.export_candidate(week))
+                elif sub == "reset":
+                    self._send_json(200, studio.reset_draft(week))
+                else:
+                    self._send_json(404, {"error": "not found"})
+            except studio.StudioError as exc:
+                self._send_json(exc.status, {"error": str(exc), "code": exc.code})
+            except Exception as exc:  # noqa: BLE001 — never crash the studio UI
+                self._send_json(500, {"error": type(exc).__name__, "code": "STUDIO_FAILURE"})
+            return
 
         # /api/agent/instruct/{q}/{w} — plain-language teacher instruction (local only).
         if len(parts) == 5 and parts[0] == "api" and parts[1] == "agent" and parts[2] == "instruct":

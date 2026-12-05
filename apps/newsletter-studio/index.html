@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="studio-token" content="__TEACHER_WORKSTATION_REQUEST_TOKEN__">
+<title>Newsletter Studio · Teacher AI Workstation</title>
+<link rel="stylesheet" href="/studio/styles.css">
+</head>
+<body>
+<a class="skip" href="#editor">Skip to editor</a>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">✦</span>
+    <div>
+      <h1>Newsletter Studio</h1>
+      <p>Teacher AI Workstation · Homeroom</p>
+    </div>
+  </div>
+  <div class="weekbar">
+    <label class="field inline">
+      <span class="sr-only">Week</span>
+      <select id="week-select" aria-label="Instructional week"></select>
+    </label>
+    <div class="week-meta">
+      <strong id="week-title">Loading…</strong>
+      <span id="week-dates"></span>
+    </div>
+    <span id="status-chip" class="chip chip-draft" role="status">DRAFT</span>
+  </div>
+  <div class="actions">
+    <span id="dirty-dot" class="dirty" hidden>Unsaved changes</span>
+    <button id="revert" class="btn ghost" type="button">Revert</button>
+    <button id="save" class="btn secondary" type="button">Save draft</button>
+    <button id="export" class="btn primary" type="button">Export candidate</button>
+  </div>
+</header>
+
+<div id="readonly-banner" class="banner" hidden>
+  <strong>Accepted historical baseline.</strong>
+  <span>Q2W8 is locked for reference. Duplicate it into a new week to make changes.</span>
+</div>
+
+<main class="layout">
+  <nav class="rail" aria-label="Newsletter sections">
+    <div class="rail-group">
+      <h2>Permanent</h2>
+      <ul id="permanent-list" class="locked-list"></ul>
+      <p class="rail-note">Protected by Newsletter Standard v2.0. Edit through a policy change request, not here.</p>
+    </div>
+    <div class="rail-group">
+      <h2>Weekly</h2>
+      <ul class="nav-list">
+        <li><a class="nav-link is-active" href="#greeting">Teacher introduction</a></li>
+        <li><a class="nav-link" href="#dates">Important dates</a></li>
+        <li><a class="nav-link" href="#holiday">Holiday &amp; track-out</a></li>
+        <li><a class="nav-link" href="#closing">Personal closing</a></li>
+      </ul>
+    </div>
+    <div class="rail-group">
+      <h2>Seasonal</h2>
+      <ul class="nav-list">
+        <li><a class="nav-link" href="#theme">Theme</a></li>
+        <li><a class="nav-link" href="#birthdays">Birthdays</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <section id="editor" class="editor" aria-label="Newsletter editor">
+    <div id="load-error" class="alert error" hidden></div>
+
+    <article class="panel" id="greeting">
+      <header class="panel-head">
+        <div><h2>Teacher introduction</h2><p>Warm, personal, and specific to this week.</p></div>
+        <span class="badge weekly">Weekly</span>
+      </header>
+      <label class="field">
+        <span>Salutation</span>
+        <input id="greeting-salutation" type="text" maxlength="80" autocomplete="off">
+      </label>
+      <div id="greeting-paragraphs" class="stack"></div>
+      <button class="btn ghost add" type="button" data-add="greeting">Add paragraph</button>
+    </article>
+
+    <article class="panel" id="dates">
+      <header class="panel-head">
+        <div><h2>Important dates</h2><p>Only verified events. Mark anything unconfirmed for review.</p></div>
+        <span class="badge weekly">Weekly</span>
+      </header>
+      <div id="date-rows" class="stack"></div>
+      <button class="btn ghost add" type="button" id="add-date">Add date</button>
+    </article>
+
+    <article class="panel" id="holiday">
+      <header class="panel-head">
+        <div><h2>Holiday &amp; track-out</h2><p>Seasonal scheduling note for families.</p></div>
+        <span class="badge seasonal">Seasonal</span>
+      </header>
+      <label class="field"><span>Lead</span><input id="holiday-lead" type="text" maxlength="240"></label>
+      <div id="holiday-items" class="stack"></div>
+      <button class="btn ghost add" type="button" data-add="holiday">Add item</button>
+      <label class="field"><span>Closing line</span><input id="holiday-closing" type="text" maxlength="240"></label>
+    </article>
+
+    <article class="panel" id="closing">
+      <header class="panel-head">
+        <div><h2>Personal closing</h2><p>The note families read last.</p></div>
+        <span class="badge weekly">Weekly</span>
+      </header>
+      <label class="field"><span>Title</span><input id="closing-title" type="text" maxlength="80"></label>
+      <div id="closing-paragraphs" class="stack"></div>
+      <button class="btn ghost add" type="button" data-add="closing">Add paragraph</button>
+    </article>
+
+    <article class="panel" id="theme">
+      <header class="panel-head">
+        <div><h2>Theme</h2><p>Presentation only. Wording, dates, links, and order never change.</p></div>
+        <span class="badge seasonal">Seasonal</span>
+      </header>
+      <div id="theme-grid" class="theme-grid" role="radiogroup" aria-label="Newsletter theme"></div>
+      <p class="hint" id="theme-hint"></p>
+    </article>
+
+    <article class="panel" id="birthdays">
+      <header class="panel-head">
+        <div><h2>Birthdays</h2><p>Names come from the approved private roster; they are never typed here.</p></div>
+        <span class="badge seasonal">Seasonal</span>
+      </header>
+      <label class="toggle">
+        <input id="birthdays-include" type="checkbox">
+        <span>Include this week's approved birthdays</span>
+      </label>
+    </article>
+  </section>
+
+  <aside class="side" aria-label="Preview and readiness">
+    <section class="panel preview-panel">
+      <header class="panel-head compact">
+        <div><h2>Live preview</h2><p id="preview-meta">Waiting for a draft…</p></div>
+        <div class="segmented" role="group" aria-label="Preview size">
+          <button class="seg is-active" data-device="desktop" type="button">Desktop</button>
+          <button class="seg" data-device="tablet" type="button">Tablet</button>
+          <button class="seg" data-device="mobile" type="button">Mobile</button>
+        </div>
+      </header>
+      <div id="preview-frame-wrap" class="preview-frame-wrap">
+        <iframe id="preview-frame" class="preview-frame" title="Newsletter preview" sandbox=""></iframe>
+      </div>
+      <div id="preview-error" class="alert error" hidden></div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head compact"><div><h2>Readiness</h2><p id="readiness-line">Not checked yet</p></div></header>
+      <div class="tabs" role="tablist">
+        <button class="tab is-active" role="tab" data-tab="content" type="button">Content</button>
+        <button class="tab" role="tab" data-tab="design" type="button">Design</button>
+        <button class="tab" role="tab" data-tab="release" type="button">Release</button>
+      </div>
+      <div id="tab-content" class="tab-body" role="tabpanel"></div>
+      <div id="tab-design" class="tab-body" role="tabpanel" hidden></div>
+      <div id="tab-release" class="tab-body" role="tabpanel" hidden></div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head compact"><div><h2>History</h2><p>Local candidates and drafts</p></div></header>
+      <ul id="history-list" class="history"></ul>
+    </section>
+  </aside>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="/studio/app.js"></script>
+</body>
+</html>

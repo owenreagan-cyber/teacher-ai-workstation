@@ -1,0 +1,121 @@
+# Homeroom Newsletter Standard v2.0
+
+Status: active standard (documentation + executable checks)
+Owner: Owen Reagan
+Authority: repository standard for every Homeroom newsletter, every week
+Applies to: `scripts/homeroom_newsletter/`, the Canvas Homeroom course (26429), and any future generator
+
+This standard is enforced by `python3 -m scripts.homeroom_newsletter selftest`,
+`bash tests/homeroom-newsletter-premium-test.sh`, and
+`bin/chief-of-staff --homeroom-newsletter-status`.
+
+---
+
+## A. Purpose
+
+Homeroom is the **family communication hub**. Subject courses contain academic
+lessons, homework, assessment reminders, and curriculum updates.
+
+Homeroom must not duplicate subject instruction. A general direction to Canvas
+subject pages is correct; a weekly Math, Reading, Spelling, Language Arts, or
+Science schedule is not.
+
+## B. Content preservation
+
+Required permanent sections cannot disappear without explicit owner approval.
+Substantive policy wording must be preserved, not summarized into generic advice:
+
+- Behavior Tracker: verbal reminder, warning tallies, weekly reset, five-tally
+  consequence, Grow Note, escalation, parent meeting, immediate consequences.
+- Water Bottles & Drinks: permitted drinks, straw-cup guidance, noise reduction,
+  snack and lunch boundaries.
+- Carpool: morning and afternoon times plus the safety rules.
+- Attendance, snacks and lunch, labels, weather and recess, preparedness.
+
+The validator fails a candidate when a required section or its details are
+missing.
+
+## C. Class identity
+
+```text
+4th Grade Happenings
+Class 4A: Level Up Together.
+
+Think sharp. Choose well. Work hard.
+Have each other's back.
+```
+
+## D. Communication structure
+
+| Class | Meaning |
+| --- | --- |
+| PERMANENT | Standing identity, policy, and procedure wording |
+| RECURRING | Appears every issue; content written per week |
+| TIME_SENSITIVE | Included when the week or adjacent weekend triggers it |
+| OPTIONAL_SEASONAL | May be added without changing the required contract |
+
+Every section in `config/curriculum/canvas/homeroom-section-registry-2026-2027.json`
+carries one of these classifications. An unclassified section fails validation.
+
+## E. Theming
+
+Each month has a default theme; each week may override it. Supported themes:
+Christmas / Evergreen & Gold, Winter Wonderland, Valentines, Spring, Autumn,
+Halloween, Thanksgiving, Classic School, End of Year, Custom.
+
+Changing the theme must not change content, dates, policies, links, or section
+order. Decoration glyphs are the only permitted difference.
+
+## F. Premium visual design
+
+Require: strong visual hierarchy, warm personal teacher voice, readable
+typography, differentiated card layouts, consistent spacing, excellent mobile
+presentation, appropriate seasonal decoration, accessible contrast,
+Canvas-safe HTML, and working links.
+
+Design rules learned from the Q2W8 gold build:
+
+- one accent element per composition (the gold motto pill), not a stack of chips
+- no clip-art emoji rows; use a hairline ornament with a single theme glyph
+- at most three consecutive identical card shapes before a different treatment
+- secondary notes use a hairline rule instead of card chrome
+- every printed card stays on one page where it fits
+
+## G. Content accuracy
+
+Never invent school policies, student information, event dates, dress-code
+instructions, URLs, or emergency procedures. Unverified items stay out of
+published claims and remain in the editorial verification register.
+
+## H. Family links
+
+Maintain the complete verified family-resource registry (11 links): Academic
+Calendar, Canvas, My Hot Lunchbox, School Spirit Store, Lands' End Uniform Store,
+After-School Care, After-School Clubs, Carpool Map, 4th Grade Supply List,
+Student Handbook, Attendance Policy. A missing or changed link fails validation.
+
+## I. Release QA
+
+Required before any live update:
+
+1. Source verification against the saved pre-deployment page.
+2. Content preservation (`content_integrity.py`).
+3. Subject exclusion, including adversarial cases.
+4. Date and week metadata verification.
+5. Visual QA at desktop, laptop, iPad portrait and landscape, iPhone, small mobile.
+6. Accessibility: contrast, heading order, link names, focus, 200 % zoom.
+7. HTML safety and Canvas-normalization approximation.
+8. Theme regression across three themes.
+9. Print QA: no split cards, no orphan headings, no blank pages.
+10. Backup of the live body, post-write read-back, and a rollback body.
+
+## J. Publication rules
+
+Publish only the intended Homeroom page. Never duplicate a weekly page. Verify
+announcement identity before creating one (see
+`scripts/homeroom_newsletter/release.py`). Do not reuse a stale release
+fingerprint. Preserve deployment history and the rollback source.
+
+Live writes require explicit owner authorization and the repository's live
+transport gates. A Git merge is not publication authorization, and publication
+is not evidence of email or push delivery.

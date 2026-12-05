@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "authority": "OWNER_APPROVED",
+  "status": "APPROVED",
+  "approvedBy": "Owen Reagan",
+  "approvedAt": "2026-12-05",
+  "season": "Track 2 / Winter",
+  "schoolYear": "2026-2027",
+  "subject": "homeroom-newsletter-permanent-content",
+  "purpose": "Canonical permanent Homeroom content that is not already covered by homeroom-newsletter-content-2026-2027.json. Recovered from prior newsletters. No student data, no live Canvas IDs, no secrets.",
+  "privacy": {
+    "noStudentNames": true,
+    "noBirthdays": true,
+    "noStaffPersonalData": true,
+    "noCanvasIds": true,
+    "noTokensOrSecrets": true
+  },
+  "sections": {
+    "classroomExpectations": {
+      "title": "Building Strong Habits",
+      "intro": "As we finish the quarter, students are held to high expectations for their choices, effort, responsibility, and treatment of others. We keep practicing these habits every day:",
+      "expectations": [
+        {
+          "label": "Responsibility",
+          "text": "Arrive ready, take care of materials, and follow directions the first time."
+        },
+        {
+          "label": "Organization",
+          "text": "Keep folders, papers, and supplies in order so learning time is not lost."
+        },
+        {
+          "label": "Transitions",
+          "text": "Move quietly and efficiently between activities and specials."
+        },
+        {
+          "label": "Respectful communication",
+          "text": "Speak kindly, listen to others, and solve problems with words."
+        },
+        {
+          "label": "Sportsmanship",
+          "text": "Handle wins and losses appropriately and be a positive teammate."
+        },
+        {
+          "label": "Academic effort",
+          "text": "Work hard, ask for help when needed, and finish strong."
+        },
+        {
+          "label": "Positive teamwork",
+          "text": "Encourage classmates and help our classroom succeed together."
+        }
+      ],
+      "closing": "Our goal is for every student to take increasing ownership of their choices and help make our classroom a place where everyone can learn and be successful."
+    },
+    "generalRoutines": {
+      "title": "Classroom & Family Reminders",
+      "items": [
+        {
+          "id": "label-everything",
+          "emoji": "🏷️",
+          "title": "Label Everything",
+          "body": "Please make sure your child's name is clearly written on water bottles, lunch boxes, snacks, jackets, sweaters, and other personal belongings. Labeling items makes it much easier for us to return misplaced belongings to the correct student.",
+          "tone": "gold"
+        },
+        {
+          "id": "weather-recess",
+          "emoji": "🧥",
+          "title": "Weather & Recess",
+          "body": "We go outside for recess unless weather conditions, such as lightning or unsafe temperatures, make it unsafe. Please check the weather each morning and dress your child for outdoor recess. An extra sweater or light jacket in the locker is a great idea on cold days.",
+          "tone": "ice"
+        },
+        {
+          "id": "come-prepared",
+          "emoji": "🎒",
+          "title": "Come Prepared",
+          "body": "Students should arrive ready for the day with the books, folders, completed homework, and other materials they need for class.",
+          "tone": "evergreen"
+        }
+      ]
+    },
+    "attendanceMatters": {
+      "title": "Attendance Matters",
+      "body": "Regular attendance and arriving on time make a real difference. The school will send families an automated attendance summary near the beginning of each month showing cumulative absences, tardies, and early dismissals."
+    },
+    "morningReadiness": {
+      "emoji": "😴",
+      "title": "Morning Readiness",
+      "body": "A consistent bedtime, a good night's sleep, breakfast, and arriving on time all help students begin the school day ready to learn.",
+      "tone": "berry"
+    },
+    "readingAtHome": {
+      "emoji": "📖",
+      "title": "Reading at Home",
+      "body": "Reading at home for even 15–20 minutes is a wonderful way to build fluency, vocabulary, comprehension, and confidence.",
+      "tone": "ice"
+    },
+    "snacksAndLunch": {
+      "title": "Snacks & Lunch",
+      "paragraphs": [
+        "If your child brings a snack, please make sure it is labeled with their name. If your child attends after-school care, please also send an additional labeled snack."
+      ],
+      "lunchbox": {
+        "prefix": "Families may order school lunches through",
+        "linkLabel": "My Hot Lunchbox",
+        "phone": "888-894-8295",
+        "email": "info@myhotlunchbox.com"
+      }
+    },
+    "emergencyCommunication": {
+      "title": "Emergency Text Alerts",
+      "paragraphs": [
+        "Parents are automatically enrolled to receive emergency notifications and school closure alerts.",
+        "Other family members who would also like to receive emergency notifications may opt in using the school's official emergency-alert sign-up instructions."
+      ],
+      "verificationNote": "A previously published opt-in telephone number is intentionally omitted until the school confirms it is current."
+    },
+    "canvasCommunication": {
+      "title": "Stay Connected with Canvas",
+      "intro": "Canvas is the best place to keep up with what is happening in each class. I update our subject pages and post announcements throughout the week.",
+      "capabilities": [
+        "Weekly agendas",
+        "Assignments & due dates",
+        "Grades",
+        "Test reminders",
+        "Course announcements & resources"
+      ],
+      "buttonLabel": "Open Canvas →"
+    },
+    "holidayTrackOut": {
+      "title": "Holiday Plans & Track Out",
+      "lead": "Here is what families can plan for as we approach the next break:",
+      "items": [
+        "Watch Canvas and school messages for confirmed dates and changes."
+      ],
+      "closing": "I hope every family enjoys a restful break together."
+    },
+    "footer": {
+      "emoji": "🐾",
+      "thankYou": "Thank you for all you do to support our classroom!",
+      "signature": "Mr. Reagan",
+      "schoolYear": "2026–2027"
+    }
+  },
+  "provenance": {
+    "source": "Recovered from prior Homeroom newsletters (Q1W9 and Track 2 W1/W5) plus the approved canonical content record.",
+    "note": "Wording is preserved where it states classroom policy. Structure was rebuilt for the premium theme; no policy rule was removed."
+  }
+}

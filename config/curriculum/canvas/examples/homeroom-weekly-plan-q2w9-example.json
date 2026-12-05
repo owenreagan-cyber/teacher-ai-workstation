@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "status": "DRAFT_EXAMPLE",
+  "exampleOnly": true,
+  "exampleNote": "Documentation only. Copy this file, set exampleOnly to false and status to DRAFT, verify every date against authoritative school information, then generate a candidate. Never publish the example dates without verification.",
+  "week": "Q2W9",
+  "quarter": "Q2",
+  "weekNumber": 9,
+  "title": "Q2W9 - December 14–18, 2026",
+  "slug": "q2w9-december-14-18-2026",
+  "dates": {
+    "start": "2026-12-14",
+    "end": "2026-12-18",
+    "display": "December 14–18, 2026"
+  },
+  "theme": {
+    "id": "christmas-evergreen",
+    "mode": "weekly-override",
+    "overrides": null
+  },
+  "teacherGreeting": {
+    "salutation": "Hound Families,",
+    "paragraphs": [
+      "We have one more full week together before winter track-out, and it is going to be a good one.",
+      "Students have been working hard and making positive choices. Let's finish this quarter with the same focus, kindness, and teamwork we have shown all year.",
+      "Please review the dates and reminders below, and thank you for your continued support!"
+    ]
+  },
+  "importantDates": [
+    {
+      "dateLabel": "TUESDAY, DECEMBER 15",
+      "event": "Twinkle Tuesday",
+      "note": "Shiny or light-up accessories. Verify with the school before publishing.",
+      "verificationRequired": true
+    },
+    {
+      "dateLabel": "WEDNESDAY, DECEMBER 16",
+      "event": "Winter Wonderland Wednesday",
+      "note": "Holiday hat or headband. Verify with the school before publishing.",
+      "verificationRequired": true
+    },
+    {
+      "dateLabel": "THURSDAY, DECEMBER 17",
+      "event": "Tinsel Toes Thursday",
+      "note": "Holiday socks. Verify with the school before publishing.",
+      "verificationRequired": true
+    },
+    {
+      "dateLabel": "FRIDAY, DECEMBER 18",
+      "event": "Festive Friday",
+      "note": "Holiday shirt. The school will confirm final uniform details.",
+      "verificationRequired": true,
+      "highlight": true
+    },
+    {
+      "dateLabel": "DECEMBER 21 – JANUARY 8",
+      "event": "Track Out",
+      "note": "No school.",
+      "highlight": true,
+      "wide": true,
+      "verificationRequired": true
+    }
+  ],
+  "birthdays": {
+    "source": "private-roster",
+    "include": true
+  },
+  "sectionsToHighlight": [
+    "important-dates",
+    "holiday-track-out"
+  ],
+  "holidayTrackOut": {
+    "lead": "Winter track-out follows this week. Here is what families can plan for:",
+    "items": [
+      "Track Out runs December 21 through January 8.",
+      "Report Cards go home on December 22.",
+      "Watch Canvas and school messages for confirmed changes."
+    ]
+  },
+  "teacherNote": {
+    "title": "A Note from Mr. Reagan",
+    "salutation": "Hound Families,",
+    "paragraphs": [
+      "Thank you for a wonderful quarter. I am proud of the growth our students have shown and grateful for the support our families give every day.",
+      "Let's finish strong this week, celebrate the progress we have made, and look forward to a restful winter break together."
+    ]
+  },
+  "verification": [
+    {
+      "id": "example-dates",
+      "item": "All dates in this example",
+      "detail": "Illustrative only. Replace with verified school information for the target week.",
+      "status": "NEEDS_VERIFICATION"
+    },
+    {
+      "id": "december-18-dress-conflict",
+      "item": "December 18 dress-up instructions",
+      "detail": "Confirm the school's final dress guidance before publishing.",
+      "status": "NEEDS_VERIFICATION"
+    }
+  ],
+  "sourceNotes": [
+    "This example demonstrates the plan shape for a future week and contains no student data."
+  ]
+}

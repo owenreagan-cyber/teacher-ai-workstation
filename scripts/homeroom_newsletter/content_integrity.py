@@ -56,14 +56,11 @@ POLICY_CHECKS: dict[str, list[str]] = {
     ],
     "contact-guidance": ["reach out to Mr. Reagan", "school-wide"],
     "emergency-alerts": ["automatically enrolled", "emergency notifications"],
-    "important-dates": [
-        "DECEMBER 10", "Fifth Grade Winter Performance", "DECEMBER 15",
-        "Twinkle Tuesday", "DECEMBER 16", "Winter Wonderland Wednesday",
-        "DECEMBER 17", "Tinsel Toes Thursday", "DECEMBER 18", "Festive Friday",
-        "DECEMBER 21", "JANUARY 8", "Track Out", "DECEMBER 22", "Report Cards",
-    ],
-    "teacher-greeting": ["Hound Families", "winter track-out"],
-    "teacher-note": ["Mr. Reagan", "winter break"],
+    # Important Dates are week-specific: expectations come from the plan.
+    "important-dates": [],
+    # Greeting and closing wording is week-specific; the plan supplies it.
+    "teacher-greeting": ["Hound Families"],
+    "teacher-note": ["Mr. Reagan"],
     "family-quick-links": [
         "Academic Calendar", "Canvas", "My Hot Lunchbox", "School Spirit Store",
         "Lands' End Uniform Store", "After-School Care", "After-School Clubs",
@@ -90,7 +87,20 @@ LEAK_PATTERNS = [
 ]
 
 
-def check(html: str) -> dict[str, Any]:
+def _date_phrases(plan: dict[str, Any] | None) -> list[str]:
+    """Event wording the candidate must carry, taken from the weekly plan."""
+    if not plan:
+        return []
+    phrases: list[str] = []
+    for item in plan.get("importantDates") or []:
+        for key in ("dateLabel", "event"):
+            value = str(item.get(key) or "").strip()
+            if value and value not in phrases:
+                phrases.append(value)
+    return phrases
+
+
+def check(html: str, plan: dict[str, Any] | None = None) -> dict[str, Any]:
     sections = extract_sections(html)
     normalized = {
         section_id: re.sub(r"\s+", " ", html_module.unescape(data["text"])).strip()
@@ -98,7 +108,19 @@ def check(html: str) -> dict[str, Any]:
     }
     findings: list[dict[str, Any]] = []
     checked = 0
-    for section_id, phrases in POLICY_CHECKS.items():
+    expectations = {key: list(value) for key, value in POLICY_CHECKS.items()}
+    if plan is not None:
+        expectations["important-dates"] = [
+            *expectations.get("important-dates", []),
+            *_date_phrases(plan),
+        ]
+        salutation = str((plan.get("teacherGreeting") or {}).get("salutation") or "").strip()
+        if salutation:
+            expectations["teacher-greeting"] = [*expectations["teacher-greeting"], salutation]
+        note_title = str((plan.get("teacherNote") or {}).get("title") or "").strip()
+        if note_title:
+            expectations["teacher-note"] = [*expectations["teacher-note"], note_title]
+    for section_id, phrases in expectations.items():
         text = normalized.get(section_id, "")
         if not text:
             findings.append({"section": section_id, "missing": ["<section absent>"]})
@@ -133,6 +155,11 @@ def command_self_test() -> int:
         "Think sharp. Choose well. Work hard. Have each other's back.</p></div>"
     )
     report = check(sample)
+    planned = check(
+        '<div data-hn-section="important-dates"><p>DECEMBER 18 Festive Friday</p></div>',
+        {"importantDates": [{"dateLabel": "DECEMBER 18", "event": "Festive Friday"}]},
+    )
+    assert not any(item["section"] == "important-dates" for item in planned["missing"]), planned
     assert not any(item["section"] == "class-motto" for item in report["missing"]), report
     leak = check('<div data-hn-section="important-dates"><p>Lesson 42 and Saxon Math</p></div>')
     assert leak["result"] == "FAIL", leak
@@ -143,6 +170,7 @@ def command_self_test() -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="homeroom-content-integrity", description=__doc__)
     parser.add_argument("--html")
+    parser.add_argument("--plan", help="weekly plan JSON; supplies Important Dates expectations")
     parser.add_argument("--json")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
@@ -150,7 +178,8 @@ def main(argv: list[str] | None = None) -> int:
         return command_self_test()
     if not args.html:
         parser.error("--html is required")
-    report = check(Path(args.html).read_text(encoding="utf-8"))
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
+    report = check(Path(args.html).read_text(encoding="utf-8"), plan)
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"{report['result']} content-integrity")

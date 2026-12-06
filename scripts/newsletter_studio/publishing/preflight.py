@@ -132,7 +132,7 @@ def run_preflight(
             else:
                 _check(checks, "announcement-schedule", "PASS", "Scheduled delivery time", draft.get("scheduledLocal") or "immediate")
     else:
-        if lock_path(candidate_id, scope).exists():
+        if lock_path(candidate_id, canonical_scope).exists():
             _check(checks, "concurrency-lock", "FAIL", "Release concurrency lock", "another release is in progress")
         else:
             _check(checks, "concurrency-lock", "PASS", "Release concurrency lock", "clear")

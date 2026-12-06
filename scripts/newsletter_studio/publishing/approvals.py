@@ -359,9 +359,20 @@ def validate_operation_approval(
     wanted_operation = scopes.canonical_operation(operation or expected_operation)
     clock = now or datetime.now(timezone.utc)
     reasons: list[str] = []
-    record = approval if approval is not None else load_approval(candidate["candidateId"], canonical)
+    stored = load_approval(candidate["candidateId"], canonical)
+    record = approval if approval is not None else stored
     if not record:
         return {"valid": False, "reasons": ["approval record missing"], "approval": None, "scope": canonical}
+    if approval is not None:
+        # A caller-supplied approval is only usable when it is the approval the
+        # trusted boundary actually stored. This closes the injection seam.
+        if not stored:
+            reasons.append("approval record is not stored")
+        else:
+            for key in ("approvalId", "nonce", "candidateManifestHash", "expiresAt"):
+                if record.get(key) != stored.get(key):
+                    reasons.append("approval record does not match the stored approval")
+                    break
     if record.get("status") != "APPROVED":
         reasons.append(f"approval status is {record.get('status')}")
     if record.get("candidateId") != candidate["candidateId"]:

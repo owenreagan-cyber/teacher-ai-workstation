@@ -69,7 +69,8 @@ AMBIGUOUS TARGET
 Provenance rules:
 
 - `evidence: "live"` only when an authorized Canvas GET produced the data in
-  this session.
+  this session. An injected client is **fixture** evidence unless the caller
+  explicitly declares `evidence="live"`.
 - `liveVerified: true` only when evidence is live, the page identity matched,
   and zero writes occurred.
 - A fixture or local baseline can be useful, but it is reported as
@@ -139,7 +140,9 @@ with `WRONG_OPERATION_SCOPE`. Approvals additionally bind:
 - course/page/slug and the expected before-state hash for target-bound scopes;
 - the exact announcement title, body, existing announcement id, original body
   hash, and proposed delivery time for announcement scopes;
-- a single-use nonce; reuse raises `APPROVAL_REPLAY`.
+- a single-use nonce consumed by the release that uses it; reuse raises
+  `APPROVAL_REPLAY`. Legacy and canonical scope aliases share one release
+  history, so a record cannot be executed twice through different names.
 
 Legacy NS3-D scopes (`page`, `announcement`, `rollback`) remain accepted and
 normalize to exactly one canonical scope; they never widen authority.
@@ -184,8 +187,10 @@ choosing an instant.
 ## 8. Append-only audit ledger
 
 `.local/newsletter-studio/publishing/ledger/events.jsonl` stores one JSON event
-per line. Each event carries `prevHash` and `eventHash`, so editing, reordering,
-or deleting an event breaks verification at a known sequence.
+per line. Each event carries `prevHash` and `eventHash`, and a separate head anchor
+records the expected newest sequence and hash. Editing, reordering, or deleting
+an event anywhere in the chain — including the newest event — breaks
+verification at a known sequence, and appending onto a broken chain is refused.
 
 Events include: candidate frozen/superseded, approval created/revoked/expired,
 preflight started/passed/failed, target verified, backup created, operation
@@ -213,10 +218,10 @@ Rotated segments are archived under `ledger/segments/` with an index; the active
 file continues the chain from the last archived hash. Verification walks
 segments first, then the active tail.
 
-**Honest limitation:** hash chaining detects local editing, reordering, and
-insertion. It cannot prevent deletion of the entire local ledger by someone with
-filesystem access. The assurance label is therefore `LOCAL_TAMPER_EVIDENT`, not
-"immutable".
+**Honest limitation:** hash chaining plus the head anchor detects local editing,
+reordering, insertion, and tail deletion. It cannot prevent deletion of the
+entire local ledger (events and head anchor) by someone with filesystem access.
+The assurance label is therefore `LOCAL_TAMPER_EVIDENT`, not "immutable".
 
 ## 9. Rollback and recovery
 
@@ -226,8 +231,8 @@ Recovery is prepared, not automatic:
    `RECOVERED_VERIFIED`, `FAILED`, `PARTIAL`, or `UNKNOWN`.
 2. `prepare_recovery` writes a plan with `liveWriteAuthorized: false`.
 3. `approve_operation(ROLLBACK_EXECUTE)` binds the release id and backup hash.
-4. `simulate_rollback` (fake transport) restores the backup and requires
-   readback to match it.
+4. `simulate_rollback` (fake transport) restores the backup body, published
+   state, and front-page flag, and requires readback to match them.
 
 Automatic rollback is refused when the live state is unknown, another user
 changed the page, the backup is missing or tampered, the target identity changed,

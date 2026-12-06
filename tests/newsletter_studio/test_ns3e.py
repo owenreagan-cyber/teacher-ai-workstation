@@ -27,7 +27,7 @@ os.environ["NEWSLETTER_STUDIO_HOME"] = str(WORK / "studio")
 os.environ["NEWSLETTER_STUDIO_OUTBOX"] = str(WORK / "outbox")
 os.environ["NEWSLETTER_STUDIO_DEPLOYMENTS"] = str(WORK / "deployments")
 
-from scripts.canvas_llm_deploy.client import FakeDeployClient  # noqa: E402
+from scripts.canvas_llm_deploy.client import DeployClientError, FakeDeployClient  # noqa: E402
 from scripts.newsletter_studio import automation  # noqa: E402
 from scripts.newsletter_studio.publishing import (  # noqa: E402
     announcements,
@@ -249,9 +249,21 @@ def test_cross_week_approval_replay_is_rejected() -> None:
     approvals.approve_operation(candidate["candidateId"], scopes.PAGE_BODY_UPDATE,
                                 operation=scopes.OPERATION_UPDATE_PAGE_BODY,
                                 expected_before_state_sha256=target()["baselineBodySha256"])
-    other = dict(candidate, week="Q2W10", candidateId=candidate["candidateId"].replace("q2w9", "q2w10"))
-    replay = approvals.validate_operation_approval(other, scopes.PAGE_BODY_UPDATE, operation=scopes.OPERATION_UPDATE_PAGE_BODY, now=NOW, target=target(), before_state_sha256=target()["baselineBodySha256"])
+    other = models.freeze_candidate(
+        week="Q2W10",
+        plan={"theme": {"id": "christmas-evergreen"}, "layout": "classic", "design": {}},
+        preview=preview("<p>week ten candidate</p>"),
+        preparation={"events": [], "eventSummary": {"verified": 0, "needsVerification": 0, "conflicts": 0}, "sources": []},
+        target=target(),
+    )
+    ok(other["week"] == "Q2W10" and other["candidateId"] != candidate["candidateId"], "second week candidate exists")
+    record = approvals.load_approval(candidate["candidateId"], scopes.PAGE_BODY_UPDATE)
+    replay = approvals.validate_operation_approval(
+        other, scopes.PAGE_BODY_UPDATE, operation=scopes.OPERATION_UPDATE_PAGE_BODY,
+        now=NOW, target=target(), before_state_sha256=target()["baselineBodySha256"], approval=record,
+    )
     ok(not replay["valid"], "approval cannot be replayed on another week's candidate")
+    ok(any("different candidate" in reason or "not stored" in reason for reason in replay["reasons"]), "cross-week replay is explained")
 
 
 # --------------------------------------------------------------------------- transport boundary
@@ -344,6 +356,8 @@ class ReadOnlyFixture(FakeDeployClient):
 def test_verification_reports_fixture_as_not_live() -> None:
     client = seed_transport()
     report = verification.verify_target(WEEK, client=ReadOnlyFixture.from_client(client), evidence="fixture", cache=False)
+    implicit = verification.verify_target(WEEK, client=ReadOnlyFixture.from_client(client), cache=False)
+    ok(implicit["evidence"] == "fixture" and implicit["liveVerified"] is False, "a client alone never implies live evidence")
     ok(report["page"]["status"] == verification.STATUS_PAGE_VERIFIED, f"fixture page verified: {report['page']}")
     ok(report["liveVerified"] is False, "a fixture is never reported as live verified")
     ok(report["verificationClass"] == "FIXTURE", "verification class is FIXTURE")
@@ -704,6 +718,14 @@ def test_audit_detects_tampering_and_deletion() -> None:
         path.write_text("\n".join(deleted) + "\n", encoding="utf-8")
         gap = audit.verify()
         ok(not gap["ok"], "deleted event breaks the chain")
+        expect_error(lambda: audit.record("PREFLIGHT_STARTED", week=WEEK, result="RECORDED"), "AUDIT_LEDGER_ERROR", "append onto a broken chain")
+
+        path.write_bytes(original)
+        tail_removed = original.decode("utf-8").splitlines()[:-1]
+        path.write_text("\n".join(tail_removed) + "\n", encoding="utf-8")
+        tail = audit.verify()
+        ok(not tail["ok"], "deleting the newest event breaks the head anchor")
+        ok(any("head" in item.get("reason", "") for item in tail["failures"]), "tail truncation is explained as a head mismatch")
     finally:
         path.write_bytes(original)
     ok(audit.verify()["ok"], "ledger verifies again after restoration")
@@ -773,6 +795,109 @@ def test_release_is_blocked_by_a_tampered_ledger() -> None:
         ok(transport._write_counts["PUT"] == 0, "a blocked release performs no write")
     finally:
         path.write_bytes(original)
+
+
+def test_used_approvals_are_consumed_and_legacy_aliases_share_dedupe() -> None:
+    candidate, transport, report = ready_page(html="<p>nonce consumption</p>")
+    result = release.execute_page_release(
+        candidate["candidateId"], preflight_id=report["preflightId"],
+        confirmation=f"PUBLISH {WEEK} PAGE", transport=transport, now=NOW,
+        scope=scopes.PAGE_BODY_UPDATE,
+    )
+    ok(result["status"] == "PUBLISHED_VERIFIED", "page release recorded")
+    consumed = approvals.validate_operation_approval(
+        candidate, scopes.PAGE_BODY_UPDATE, operation=scopes.OPERATION_UPDATE_PAGE_BODY,
+        now=NOW, target=target(), before_state_sha256=target()["baselineBodySha256"],
+    )
+    ok(not consumed["valid"] and any("already been used" in reason for reason in consumed["reasons"]),
+       "a used page-body approval is invalid")
+    ok(release._latest_release(candidate["candidateId"], "PAGE_BODY_UPDATE") is not None, "canonical lookup finds the release")
+    ok(release._latest_release(candidate["candidateId"], "page") is not None, "legacy alias lookup finds the same release")
+
+
+def test_page_release_rejects_a_preflight_from_another_scope() -> None:
+    candidate = freeze(html="<p>preflight scope</p>")
+    transport = seed_transport()
+    approvals.approve_operation(candidate["candidateId"], scopes.PAGE_BODY_UPDATE,
+                                operation=scopes.OPERATION_UPDATE_PAGE_BODY,
+                                expected_before_state_sha256=target()["baselineBodySha256"])
+    page_preflight = preflight.run_preflight(candidate["candidateId"], scope=scopes.PAGE_BODY_UPDATE, transport=transport, now=NOW)
+    approvals.approve_operation(candidate["candidateId"], scopes.FRONT_PAGE_SELECTION,
+                                operation=scopes.OPERATION_SET_FRONT_PAGE,
+                                front_page_request=True, current_front_page_id=None)
+    fp_preflight = front_page.run_front_page_preflight(candidate["candidateId"], transport=transport, now=NOW)
+    expect_error(
+        lambda: release.execute_page_release(
+            candidate["candidateId"], preflight_id=fp_preflight["preflightId"],
+            confirmation=f"PUBLISH {WEEK} PAGE", transport=transport, now=NOW,
+            scope=scopes.PAGE_BODY_UPDATE,
+        ),
+        "WRONG_PREFLIGHT_SCOPE", "page release with a front-page preflight",
+    )
+
+
+def test_front_page_preflight_requires_an_explicit_request() -> None:
+    candidate = freeze(html="<p>explicit front page</p>")
+    transport = seed_transport()
+    approvals.approve_operation(candidate["candidateId"], scopes.FRONT_PAGE_SELECTION,
+                                operation=scopes.OPERATION_SET_FRONT_PAGE,
+                                front_page_request=True, current_front_page_id=None)
+    report = front_page.run_front_page_preflight(candidate["candidateId"], transport=transport, now=NOW, explicit_request=False)
+    ok(not report["ready"], "front-page preflight fails without an explicit request")
+    ok(any(item["id"] == "explicit-request" for item in report["failures"]), "explicit-request failure is reported")
+
+
+class AnnouncementWriteError(FakeDeployClient):
+    def update_announcement(self, course_id, announcement_id, **kwargs):
+        self._write_counts["PUT"] += 1
+        raise DeployClientError("simulated transport failure after the request")
+
+
+def test_announcement_update_transport_failure_keeps_a_release_record() -> None:
+    candidate, _transport, draft = announcement_candidate()
+    transport = AnnouncementWriteError(courses={COURSE: {"id": COURSE, "name": "Homeroom"}})
+    for key, page in seed_transport().pages.items():
+        transport.pages[key] = dict(page)
+    previous = announcements.message_html("Earlier body")
+    transport.announcements["topic-prev"] = {
+        "id": "topic-prev", "course_id": COURSE, "title": draft["title"], "message": previous,
+        "published": True, "delayed_post_at": None, "posted_at": "now",
+    }
+    resolution = announcements.reconcile(candidate["candidateId"], transport=transport)
+    announcements.bind_existing(candidate["candidateId"], resolution=resolution)
+    draft = announcements.load(candidate["candidateId"])
+    approvals.approve_operation(candidate["candidateId"], scopes.ANNOUNCEMENT_UPDATE,
+                                operation=scopes.OPERATION_UPDATE_ANNOUNCEMENT, announcement=draft)
+    report = preflight.run_operation_preflight(candidate["candidateId"], scope=scopes.ANNOUNCEMENT_UPDATE, transport=transport, now=NOW)
+    result = release.execute_announcement_operation_release(
+        candidate["candidateId"], scope=scopes.ANNOUNCEMENT_UPDATE, preflight_id=report["preflightId"],
+        confirmation=f"UPDATE {WEEK} ANNOUNCEMENT", transport=transport, now=NOW,
+    )
+    ok(result["status"] == "PARTIAL_UNKNOWN", f"transport failure after write is PARTIAL: {result['status']}")
+    ok(release._latest_release(candidate["candidateId"], scopes.ANNOUNCEMENT_UPDATE) is not None, "a failed update still writes a release record")
+
+
+def test_rollback_restores_published_state() -> None:
+    candidate, transport, report = ready_page(html="<p>published state rollback</p>")
+    transport.pages[(COURSE, slug())]["published"] = False
+    result = release.execute_page_release(
+        candidate["candidateId"], preflight_id=report["preflightId"],
+        confirmation=f"PUBLISH {WEEK} PAGE", transport=transport, now=NOW,
+        scope=scopes.PAGE_BODY_UPDATE,
+    )
+    ok(result["status"] == "PUBLISHED_VERIFIED", "release published the page for the rollback test")
+    approval = approvals.approve_operation(
+        candidate["candidateId"], scopes.ROLLBACK_EXECUTE,
+        operation=scopes.OPERATION_RESTORE_PAGE, release_id=result["releaseId"],
+        backup_sha256=result["backup"]["bodySha256"],
+    )
+    rollback = release.simulate_rollback(
+        candidate["candidateId"], release_id=result["releaseId"], approval=approval,
+        transport=transport, confirmation=f"ROLLBACK {WEEK} PAGE", now=NOW,
+    )
+    ok(rollback["status"] == "RECOVERED_VERIFIED", f"rollback verified: {rollback['status']}")
+    ok(transport.pages[(COURSE, slug())]["published"] is False, "rollback restored the unpublished state")
+    ok(rollback["readback"]["publishedRestored"] is True, "rollback readback verified published state")
 
 
 # --------------------------------------------------------------------------- recovery

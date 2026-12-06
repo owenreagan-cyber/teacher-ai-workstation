@@ -282,6 +282,12 @@ def execute_front_page_release(
         report["errors"].append(f"{exc.code}: {exc}")
         report["completedAt"] = _now()
         report["reconciliationRequired"] = report["writeAttempted"]
+    except Exception as exc:  # noqa: BLE001
+        report["status"] = "FAILED" if not report["writeAttempted"] else "PARTIAL_UNKNOWN"
+        report["displayStatus"] = DISPLAY_STATUS[report["status"]]
+        report["errors"].append(f"{type(exc).__name__}: {exc}")
+        report["completedAt"] = _now()
+        report["reconciliationRequired"] = report["writeAttempted"]
     finally:
         _release_lock(lock)
     atomic_write(RELEASE_ROOT / candidate["week"] / f"{release_id}.json", report)

@@ -56,15 +56,32 @@ def _release_lock(path: Path) -> None:
 
 
 def _latest_release(candidate_id: str, scope: str) -> dict[str, Any] | None:
+    """Find the latest release for a candidate and canonical scope.
+
+    Legacy NS3-D records store ``scope`` as ``page``/``announcement``; NS3-E
+    records also store ``canonicalScope``. Both aliases must match so a legacy
+    release cannot be replayed through the canonical scope (or the reverse).
+    """
     if not RELEASE_ROOT.exists():
         return None
+    try:
+        wanted = scopes.normalize_scope(scope)
+    except PublishingError:
+        wanted = str(scope)
     matches = []
     for path in RELEASE_ROOT.glob("*/rel-*.json"):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        if data.get("candidateId") == candidate_id and data.get("scope") == scope:
+        if data.get("candidateId") != candidate_id:
+            continue
+        record_scope = data.get("canonicalScope") or data.get("scope")
+        try:
+            record_scope = scopes.normalize_scope(record_scope)
+        except PublishingError:
+            record_scope = str(record_scope)
+        if record_scope == wanted:
             matches.append(data)
     matches.sort(key=lambda item: str(item.get("startedAt") or ""), reverse=True)
     return matches[0] if matches else None
@@ -120,12 +137,14 @@ def execute_page_release(candidate_id: str, *, preflight_id: str, confirmation: 
     candidate, directory = load_candidate(candidate_id)
     if (confirmation or "").strip().upper() != f"PUBLISH {candidate['week']} PAGE":
         raise PublishingError(f"Type exactly: PUBLISH {candidate['week']} PAGE", code="CONFIRMATION_REQUIRED", status=409)
+    canonical_scope = scopes.normalize_scope(scope)
     preflight = load_preflight(preflight_id)
     reasons = validate_preflight(preflight, candidate, now=clock)
     if reasons:
         raise PublishingError("; ".join(reasons), code="PREFLIGHT_INVALID", status=409)
+    if scopes.normalize_scope(preflight.get("scope") or scope) != canonical_scope:
+        raise PublishingError("preflight does not cover this operation", code="WRONG_PREFLIGHT_SCOPE", status=409)
     target = preflight.get("target") or candidate.get("target") or {}
-    canonical_scope = scopes.normalize_scope(scope)
     if scope in scopes.SCOPE_DEFINITIONS:
         approval_state = approvals.validate_operation_approval(
             candidate, canonical_scope, operation=scopes.OPERATION_UPDATE_PAGE_BODY, now=clock, target=target,
@@ -161,12 +180,16 @@ def execute_page_release(candidate_id: str, *, preflight_id: str, confirmation: 
             raise PublishingError("Live page changed after approval; re-freeze and re-approve.", code="LIVE_BASELINE_CHANGED", status=409)
         backup = {
             "courseId": target["courseId"], "pageId": target["pageId"], "slug": target["pageSlug"],
-            "title": current.get("title"), "body": body, "bodySha256": sha_text(body), "retrievedAt": _now(),
+            "title": current.get("title"), "body": body, "bodySha256": sha_text(body),
+            "published": bool(current.get("published", True)),
+            "frontPage": bool(current.get("front_page", False)),
+            "retrievedAt": _now(),
         }
         backup_path = RELEASE_ROOT / "backups" / f"{release_id}.json"
         atomic_write(backup_path, backup)
         report["backup"] = {"path": str(backup_path), "bodySha256": backup["bodySha256"]}
         html = (directory / "newsletter.html").read_text(encoding="utf-8")
+        approvals.consume_nonce(approval_state["approval"], actor="page-release")
         report["writeAttempted"] = True
         audit.record(
             "OPERATION_ATTEMPTED", week=candidate["week"], candidate_id=candidate_id,
@@ -239,11 +262,13 @@ def execute_announcement_release(candidate_id: str, *, preflight_id: str, confir
     draft = announcements.load(candidate_id)
     if not draft:
         raise PublishingError("announcement draft not found", code="ANNOUNCEMENT_NOT_FOUND", status=404)
+    canonical_scope = scopes.normalize_scope(scope)
     preflight = load_preflight(preflight_id)
     reasons = validate_preflight(preflight, candidate, now=clock)
     if reasons:
         raise PublishingError("; ".join(reasons), code="PREFLIGHT_INVALID", status=409)
-    canonical_scope = scopes.normalize_scope(scope)
+    if scopes.normalize_scope(preflight.get("scope") or scope) != canonical_scope:
+        raise PublishingError("preflight does not cover this operation", code="WRONG_PREFLIGHT_SCOPE", status=409)
     if scope in scopes.SCOPE_DEFINITIONS:
         approval_state = approvals.validate_operation_approval(
             candidate, canonical_scope, operation=scopes.OPERATION_CREATE_ANNOUNCEMENT, now=clock, announcement=draft,
@@ -302,6 +327,7 @@ def execute_announcement_release(candidate_id: str, *, preflight_id: str, confir
             raise PublishingError(classification["detail"], code="ANNOUNCEMENT_DUPLICATE_BLOCKED", status=409)
         if state == "TITLE_CHANGED_BODY":
             raise PublishingError("Same-title announcement differs; approve the reuse policy explicitly.", code="ANNOUNCEMENT_DUPLICATE_BLOCKED", status=409)
+        approvals.consume_nonce(approval_state["approval"], actor="announcement-release")
         report["writeAttempted"] = True
         created = transport.create_announcement(draft["courseId"], title=draft["title"], message=draft["messageHtml"], published=True, delayed_post_at=draft.get("scheduledUtc"))
         report["canvasWrites"] += 1
@@ -418,15 +444,6 @@ UPDATE_DISPLAY_STATUS = {
     "PARTIAL_UNKNOWN": "PARTIAL / UNKNOWN",
     "FAILED": "FAILED",
 }
-
-RECOVERY_STATUS = {
-    "PUBLISHED_VERIFIED": "RECOVERED VERIFIED",
-    "PUBLISHED": "RECOVERED VERIFIED",
-    "FAILED": "FAILED",
-    "PARTIAL_UNKNOWN": "PARTIAL",
-    "UNKNOWN": "UNKNOWN",
-}
-
 
 def _release_by_id(release_id: str) -> tuple[dict[str, Any], Path]:
     for path in RELEASE_ROOT.glob("*/rel-*.json"):
@@ -559,9 +576,7 @@ def execute_announcement_operation_release(
         report["canvasWrites"] = sum(int(after_counts.get(verb, 0)) - int(before_counts.get(verb, 0)) for verb in ("POST", "PUT", "PATCH", "DELETE"))
         readback = transport.get_announcement(draft["courseId"], str(resolution["existingAnnouncementId"]))
         content_ok = (readback.get("message") or "") == draft["messageHtml"] and readback.get("title") == draft["title"]
-        schedule_ok = True
-        if canonical == scopes.ANNOUNCEMENT_SCHEDULE:
-            schedule_ok = str(readback.get("delayed_post_at") or "") == str(draft.get("scheduledUtc") or "")
+        schedule_ok = str(readback.get("delayed_post_at") or "") == str(draft.get("scheduledUtc") or "")
         report["readback"] = {
             "announcementId": readback.get("id"), "title": readback.get("title"),
             "messageSha256": sha_text(readback.get("message") or ""),
@@ -593,6 +608,12 @@ def execute_announcement_operation_release(
         report["status"] = "FAILED" if not report["writeAttempted"] else "PARTIAL_UNKNOWN"
         report["displayStatus"] = UPDATE_DISPLAY_STATUS[report["status"]]
         report["errors"].append(f"{exc.code}: {exc}")
+        report["completedAt"] = _now()
+        report["reconciliationRequired"] = report["writeAttempted"]
+    except Exception as exc:  # noqa: BLE001
+        report["status"] = "FAILED" if not report["writeAttempted"] else "PARTIAL_UNKNOWN"
+        report["displayStatus"] = UPDATE_DISPLAY_STATUS[report["status"]]
+        report["errors"].append(f"{type(exc).__name__}: {exc}")
         report["completedAt"] = _now()
         report["reconciliationRequired"] = report["writeAttempted"]
     finally:
@@ -704,7 +725,10 @@ def simulate_rollback(
         raise PublishingError("; ".join(approval_state["reasons"]), code="APPROVAL_INVALID", status=409)
     if str(approval.get("releaseId")) != str(release_id):
         raise PublishingError("rollback approval is bound to a different release", code="APPROVAL_INVALID", status=409)
-    state = evaluate_release_state(release_id, transport=transport)
+    state = evaluate_release_state(release_id, transport=transport, persist=False)
+    live_page_id = (state.get("evidence") or {}).get("pageId")
+    if live_page_id is not None and str(live_page_id) != str((record.get("target") or {}).get("pageId")):
+        raise PublishingError("the live page identity changed; rollback refused", code="RECOVERY_TARGET_CHANGED", status=409)
     if state["status"] == "UNKNOWN":
         raise PublishingError("current live state cannot be verified; automatic rollback refused", code="RECOVERY_STATE_UNKNOWN", status=409)
     if state["status"] == "PARTIAL":
@@ -718,7 +742,7 @@ def simulate_rollback(
         "candidateId": candidate_id, "week": candidate["week"],
         "scope": scopes.ROLLBACK_EXECUTE, "operation": scopes.OPERATION_RESTORE_PAGE,
         "startedAt": _now(), "target": target, "backupSha256": actual_sha,
-        "status": "FAILED", "writeAttempted": True, "canvasWrites": 0,
+        "status": "FAILED", "writeAttempted": False, "canvasWrites": 0,
         "transport": getattr(transport, "transport", "injected"), "errors": [],
     }
     try:
@@ -730,13 +754,23 @@ def simulate_rollback(
             transport=report["transport"], result="STARTED", detail="fake rollback from verified backup",
         )
         before_counts = dict(getattr(transport, "_write_counts", {}) or {})
-        transport.update_page(target["courseId"], target["pageId"], body=backup.get("body") or "", published=True, front_page=False)
+        report["writeAttempted"] = True
+        restore_published = bool(backup.get("published", True))
+        restore_front_page = bool(backup.get("frontPage", False))
+        transport.update_page(
+            target["courseId"], target["pageId"], body=backup.get("body") or "",
+            published=restore_published, front_page=restore_front_page,
+        )
         after_counts = dict(getattr(transport, "_write_counts", {}) or {})
         report["canvasWrites"] = sum(int(after_counts.get(verb, 0)) - int(before_counts.get(verb, 0)) for verb in ("POST", "PUT", "PATCH", "DELETE"))
         page = transport.get_page(target["courseId"], target["pageId"])
         restored = sha_text(page.get("body") or "")
-        report["readback"] = {"bodySha256": restored, "matchesBackup": restored == actual_sha}
-        if restored == actual_sha:
+        published_ok = bool(page.get("published")) is restore_published
+        report["readback"] = {
+            "bodySha256": restored, "matchesBackup": restored == actual_sha,
+            "published": page.get("published"), "publishedRestored": published_ok,
+        }
+        if restored == actual_sha and published_ok:
             report["status"] = "RECOVERED_VERIFIED"
             audit.record(
                 "READBACK_MATCHED", week=candidate["week"], candidate_id=candidate_id,
@@ -746,7 +780,7 @@ def simulate_rollback(
             )
         else:
             report["status"] = "PARTIAL_UNKNOWN"
-            report["errors"].append("rollback readback did not match the backup")
+            report["errors"].append("rollback readback did not match the backup or the recorded page state")
             audit.record(
                 "READBACK_MISMATCHED", week=candidate["week"], candidate_id=candidate_id,
                 scope=scopes.ROLLBACK_EXECUTE, operation=scopes.OPERATION_RESTORE_PAGE, target=target,
@@ -754,12 +788,12 @@ def simulate_rollback(
                 transport=report["transport"], result="MISMATCH", detail="rollback readback mismatch",
             )
     except Exception as exc:  # noqa: BLE001
-        report["status"] = "PARTIAL_UNKNOWN"
+        report["status"] = "PARTIAL_UNKNOWN" if report["writeAttempted"] else "FAILED"
         report["errors"].append(f"{type(exc).__name__}: {exc}")
     finally:
         _release_lock(lock)
     report["completedAt"] = _now()
-    atomic_write(RECOVERY_ROOT / release_id / "rollback-report.json", report)
+    atomic_write(RECOVERY_ROOT / release_id / f"rollback-{report['rollbackId']}.json", report)
     record.setdefault("rollbacks", []).append({"rollbackId": report["rollbackId"], "at": report["completedAt"], "status": report["status"]})
     atomic_write(path, record)
     audit.record(

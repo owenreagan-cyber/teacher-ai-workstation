@@ -4,11 +4,12 @@ Every meaningful release transition is written as one JSON line. Each event
 carries the hash of the previous event, so deleting, reordering, or editing an
 event breaks verification at a known point.
 
-Honest scope of the guarantee: hash chaining detects accidental or casual
-tampering and proves internal consistency across rotations. It does **not**
-make local files immune to deliberate deletion of the whole ledger or to an
-attacker who rewrites every hash. Verification therefore reports
-``LOCAL_TAMPER_EVIDENT`` rather than claiming remote immutability.
+Honest scope of the guarantee: hash chaining plus a head anchor detects
+accidental or casual edits, reordering, and deletion anywhere in the chain,
+including the newest event. It does **not** make local files immune to
+deletion of the whole ledger (events plus head anchor) or to an attacker who
+rewrites every hash. Verification therefore reports ``LOCAL_TAMPER_EVIDENT``
+rather than claiming remote immutability.
 
 The ledger never records credentials, cookies, bearer tokens, or student data.
 ``record`` redacts known-sensitive keys defensively before writing.
@@ -35,6 +36,7 @@ EVENTS_FILE = LEDGER_ROOT / "events.jsonl"
 SEGMENTS_DIR = LEDGER_ROOT / "segments"
 SEGMENTS_INDEX = SEGMENTS_DIR / "index.json"
 GENESIS_HASH = "0" * 64
+HEAD_FILE = LEDGER_ROOT / "head.json"
 
 EVENT_TYPES = (
     "CANDIDATE_FROZEN",
@@ -141,6 +143,33 @@ def _anchor() -> dict[str, Any]:
     return {"lastHash": last.get("lastHash") or GENESIS_HASH, "lastSequence": int(last.get("lastSequence") or 0)}
 
 
+def _load_head() -> dict[str, Any] | None:
+    if not HEAD_FILE.exists():
+        return None
+    try:
+        value = json.loads(HEAD_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise LedgerError("audit ledger head anchor is unreadable")
+    if not isinstance(value, dict):
+        raise LedgerError("audit ledger head anchor is malformed")
+    return value
+
+
+def _write_head(event: dict[str, Any]) -> None:
+    atomic = HEAD_FILE.parent
+    atomic.mkdir(parents=True, exist_ok=True)
+    payload = {"schemaVersion": 1, "sequence": int(event["sequence"]), "eventHash": event["eventHash"], "updatedAt": _now()}
+    temp = tempfile.NamedTemporaryFile("w", dir=atomic, prefix=".tmp-", delete=False, encoding="utf-8")
+    try:
+        json.dump(payload, temp, ensure_ascii=False, indent=2)
+        temp.write("\n")
+        temp.flush()
+        os.fsync(temp.fileno())
+    finally:
+        temp.close()
+    os.replace(temp.name, HEAD_FILE)
+
+
 def _event_hash(event: dict[str, Any]) -> str:
     body = dict(event)
     body.pop("eventHash", None)
@@ -185,9 +214,10 @@ def record(
                         raise LedgerError("audit ledger is corrupt; refusing to append") from exc
             anchor = _anchor()
             if existing:
+                problems = _verify_chain(existing, expected_prev=anchor["lastHash"], expected_sequence=anchor["lastSequence"])
+                if problems:
+                    raise LedgerError("audit ledger chain is invalid; refusing to append")
                 previous = existing[-1]
-                if previous.get("eventHash") != sha_payload({k: v for k, v in previous.items() if k != "eventHash"}):
-                    raise LedgerError("audit ledger head hash is invalid; refusing to append")
                 prev_hash = previous["eventHash"]
                 sequence = int(previous.get("sequence") or 0) + 1
             else:
@@ -221,6 +251,7 @@ def record(
             handle.write(line.encode("utf-8"))
             handle.flush()
             os.fsync(handle.fileno())
+            _write_head(event)
             return event
         finally:
             _release(handle)
@@ -267,7 +298,11 @@ def verify(*, deep: bool = True) -> dict[str, Any]:
         except (OSError, json.JSONDecodeError):
             index = None
             failures.append({"sequence": None, "reason": "rotation index is unreadable"})
-        for entry in (index or {}).get("segments") or []:
+        segments_list = (index or {}).get("segments") if isinstance(index, dict) else None
+        if not isinstance(segments_list, list):
+            failures.append({"sequence": None, "reason": "rotation index has no valid segments list"})
+            segments_list = []
+        for entry in segments_list:
             path = LEDGER_ROOT / str(entry.get("file") or "")
             if not path.exists():
                 failures.append({"sequence": entry.get("lastSequence"), "reason": f"rotated segment is missing: {entry.get('file')}"})
@@ -292,11 +327,23 @@ def verify(*, deep: bool = True) -> dict[str, Any]:
     if active:
         prev = str(active[-1].get("eventHash") or "")
         sequence = int(active[-1].get("sequence") or sequence)
+    try:
+        head = _load_head()
+    except LedgerError as exc:
+        failures.append({"sequence": sequence, "reason": str(exc)})
+        head = None
+    if head is not None:
+        if int(head.get("sequence") or 0) != sequence or head.get("eventHash") != prev:
+            failures.append({
+                "sequence": sequence,
+                "reason": "ledger head does not match the recorded head anchor (trailing events may have been deleted)",
+            })
     result.update({
         "events": sequence,
         "segments": segments,
         "headHash": prev,
         "lastSequence": sequence,
+        "headAnchored": head is not None,
         "failures": failures,
         "recent": [*active[-5:]][::-1],
     })
@@ -336,6 +383,10 @@ def rotate(*, keep: int = 1000, now: datetime | None = None) -> dict[str, Any]:
                     events.append(json.loads(line))
             if len(events) <= keep:
                 return {"rotated": False, "reason": "ledger is below the rotation threshold", "events": len(events)}
+            anchor = _anchor()
+            problems = _verify_chain(events, expected_prev=anchor["lastHash"], expected_sequence=anchor["lastSequence"])
+            if problems:
+                raise LedgerError("audit ledger chain is invalid; refusing to rotate")
             archived = events[:-keep]
             retained = events[-keep:]
             stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")

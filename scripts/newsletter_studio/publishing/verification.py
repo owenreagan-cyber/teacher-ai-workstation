@@ -120,7 +120,9 @@ def verify_target(
         "week": week,
         "verifiedAt": clock.isoformat(),
         "expectedSlug": slug,
-        "evidence": evidence or ("live" if client is not None else "none"),
+        # Evidence must be declared explicitly. A client alone never proves a
+        # live Canvas read; an injected fake is fixture evidence by default.
+        "evidence": evidence or ("fixture" if client is not None else "none"),
         "liveVerified": False,
         "redacted": True,
         "checks": checks,
@@ -132,6 +134,11 @@ def verify_target(
         "canvasWrites": 0,
         "detail": "",
     }
+    if evidence is not None and evidence not in ("live", "fixture", "none"):
+        report["evidence"] = "none"
+        report["detail"] = f"unrecognised evidence class: {evidence}"
+        _check(checks, "source", "FAIL", "Read-only Canvas source", report["detail"])
+        return _finalize(report, cache=False, client=None)
     if client is None:
         report["detail"] = "No authorized read-only Canvas client is available in this session."
         _check(checks, "source", "NOT_RUN", "Read-only Canvas source", report["detail"])
@@ -163,7 +170,7 @@ def verify_target(
             report["page"] = {"status": STATUS_AMBIGUOUS_TARGET, "matches": len(matches)}
             _check(checks, "page-identity", "FAIL", "Weekly page identity", f"{len(matches)} pages share the canonical slug")
         else:
-            page = found or matches[0]
+            page = matches[0] if matches else found
             page_id = str(page.get("page_id") or page.get("id"))
             body = page.get("body") or ""
             report["page"] = {
@@ -188,6 +195,8 @@ def verify_target(
             current = front_pages[0] if front_pages else None
             report["frontPage"] = {
                 "status": STATUS_FRONT_PAGE_VERIFIED,
+                "frontPageKnown": True,
+                "frontPageSet": current is not None,
                 "currentFrontPageId": str((current or {}).get("page_id") or (current or {}).get("id") or "") or None,
                 "currentFrontPageSlug": (current or {}).get("url"),
                 "targetIsFrontPage": bool(current and report["page"].get("pageId") == str(current.get("page_id") or current.get("id"))),
@@ -250,16 +259,25 @@ def _finalize(report: dict[str, Any], *, cache: bool, client: Any | None) -> dic
             else "Verified against a local read-only source; live Canvas identity is not proven."
         )
     report["verificationClass"] = "LIVE" if report.get("liveVerified") else ("FIXTURE" if report["evidence"] == "fixture" else "LOCAL")
-    if cache and client is not None:
+    if cache and client is not None and report.get("evidence") in ("live", "fixture"):
         VERIFICATION_ROOT.mkdir(parents=True, exist_ok=True)
-        atomic_write(VERIFICATION_ROOT / f"{report['week'].lower()}.json", report)
+        atomic_write(VERIFICATION_ROOT / f"{_safe_week(report['week'])}.json", report)
     return report
+
+
+def _safe_week(week: str) -> str:
+    import re
+
+    value = str(week or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9-]{1,32}", value):
+        raise PublishingError("invalid week code for verification cache", code="BAD_WEEK", status=400)
+    return value
 
 
 def load_cached(week: str) -> dict[str, Any] | None:
     import json
 
-    path = VERIFICATION_ROOT / f"{week.lower()}.json"
+    path = VERIFICATION_ROOT / f"{_safe_week(week)}.json"
     if not path.exists():
         return None
     try:

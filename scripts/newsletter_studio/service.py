@@ -1389,6 +1389,7 @@ def readiness_state(code: str | None = None) -> dict[str, Any]:
         try:
             body = (pub_models.candidate_dir(candidate["candidateId"]) / "newsletter.html").read_text(encoding="utf-8")
             recovery = pub_release.evaluate_release_state(latest_release["releaseId"], transport=_sandbox_for(candidate, body=body), persist=False)
+            recovery["simulation"] = True
         except Exception as exc:  # noqa: BLE001
             recovery = {"status": "UNKNOWN", "detail": f"{type(exc).__name__}"}
     verification_report = verification.verification_summary(week)
@@ -1500,7 +1501,11 @@ def run_scope_preflight(code: str, scope: str, *, candidate_id: str | None = Non
     from scripts.newsletter_studio.publishing import front_page
 
     if canonical == pub_scopes.FRONT_PAGE_SELECTION:
-        report = _pub_call(front_page.run_front_page_preflight, candidate["candidateId"], transport=transport, explicit_request=True)
+        approval_record = pub_approvals.load_approval(candidate["candidateId"], canonical)
+        report = _pub_call(
+            front_page.run_front_page_preflight, candidate["candidateId"], transport=transport,
+            explicit_request=bool(approval_record and approval_record.get("frontPageRequest")),
+        )
     elif canonical in (pub_scopes.ANNOUNCEMENT_UPDATE, pub_scopes.ANNOUNCEMENT_SCHEDULE):
         report = _pub_call(pub_preflight.run_operation_preflight, candidate["candidateId"], scope=canonical, transport=transport, current_verification_hash=verification_hash)
     elif canonical == pub_scopes.PAGE_BODY_UPDATE:

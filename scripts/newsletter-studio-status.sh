@@ -343,11 +343,13 @@ grep -Fq -- 'LOCAL_TAMPER_EVIDENT' scripts/newsletter_studio/publishing/audit.py
   && pass 'ledger assurance is honestly scoped' || fail 'ledger assurance caveat missing'
 grep -Fq -- 'prevHash' scripts/newsletter_studio/publishing/audit.py \
   && pass 'ledger events hash-chain' || fail 'ledger hash chaining missing'
-if python3 -m scripts.newsletter_studio.publishing.audit --verify >/tmp/ns3e-ledger.out 2>&1; then
+mkdir -p .local/tmp
+if python3 -m scripts.newsletter_studio.publishing.audit --verify >.local/tmp/ns3e-ledger.out 2>&1; then
   pass 'audit ledger verifies from the CLI'
 else
-  fail "audit ledger verification failed: $(tail -1 /tmp/ns3e-ledger.out)"
+  fail "audit ledger verification failed: $(tail -1 .local/tmp/ns3e-ledger.out)"
 fi
+rm -f .local/tmp/ns3e-ledger.out
 
 section 'NS3-E automation and recovery'
 grep -Fq -- 'preparation only' scripts/newsletter_studio/automation.py \

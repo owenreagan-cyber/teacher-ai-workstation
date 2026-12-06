@@ -22,6 +22,7 @@ import urllib.request
 from typing import Any
 
 from scripts.canvas_llm_phase22 import canvas_credentials as credentials  # noqa: E402
+from scripts.canvas_llm_phase22 import safe_http  # noqa: E402
 
 
 class CanvasTransportError(RuntimeError):
@@ -66,16 +67,58 @@ class CanvasReadOnly:
             method="GET",
         )
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with safe_http.open_authenticated(req, timeout=30) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            raise CanvasTransportError(path, status=exc.code,
-                                       reason=str(exc.reason)) from exc
+            safe_http.sanitize_exception(exc, self.token)
+            raise CanvasTransportError(
+                path, status=exc.code,
+                reason=safe_http.redact_secret(exc.reason, self.token),
+            ) from exc
         except urllib.error.URLError as exc:
-            raise CanvasTransportError(path, reason=str(exc.reason)) from exc
+            safe_http.sanitize_exception(exc, self.token)
+            raise CanvasTransportError(
+                path, reason=safe_http.redact_secret(exc.reason, self.token),
+            ) from exc
+        except OSError as exc:
+            raise CanvasTransportError(
+                path, reason=safe_http.redact_secret(type(exc).__name__, self.token),
+            ) from exc
         except ValueError as exc:
-            raise CanvasTransportError(path,
-                                       reason=f"invalid JSON payload: {exc}") from exc
+            raise CanvasTransportError(
+                path, reason=safe_http.redact_secret(f"invalid JSON payload: {exc}", self.token),
+            ) from exc
+
+    def head(self, path: str) -> dict[str, Any]:
+        """HEAD an allowlisted Canvas path without following redirects."""
+        url = f"{self.base_url}{path}"
+        req = urllib.request.Request(
+            url,
+            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json"},
+            method="HEAD",
+        )
+        try:
+            with safe_http.open_authenticated(req, timeout=30) as resp:
+                headers = {
+                    key: value for key, value in resp.headers.items()
+                    if key.lower() not in ("set-cookie", "authorization", "proxy-authorization")
+                }
+                return {"status": int(resp.status), "headers": headers}
+        except urllib.error.HTTPError as exc:
+            safe_http.sanitize_exception(exc, self.token)
+            raise CanvasTransportError(
+                path, status=exc.code,
+                reason=safe_http.redact_secret(exc.reason, self.token),
+            ) from exc
+        except urllib.error.URLError as exc:
+            safe_http.sanitize_exception(exc, self.token)
+            raise CanvasTransportError(
+                path, reason=safe_http.redact_secret(exc.reason, self.token),
+            ) from exc
+        except OSError as exc:
+            raise CanvasTransportError(
+                path, reason=safe_http.redact_secret(type(exc).__name__, self.token),
+            ) from exc
 
     def _get(self, path: str) -> Any:
         """Legacy soft GET: ``None`` on failure. Not used for announcement duplication."""
@@ -163,16 +206,20 @@ class CanvasReadOnly:
             )
 
             try:
-                with urllib.request.urlopen(request, timeout=30) as response:
+                with safe_http.open_authenticated(request, timeout=30) as response:
                     data = json.loads(response.read().decode("utf-8"))
                     links = response.headers.get("Link", "")
             except urllib.error.HTTPError as exc:
+                safe_http.sanitize_exception(exc, self.token)
                 raise CanvasTransportError(
-                    path, status=exc.code, reason=str(exc.reason)
+                    path, status=exc.code,
+                    reason=safe_http.redact_secret(exc.reason, self.token),
                 ) from exc
-            except (urllib.error.URLError, ValueError) as exc:
+            except (urllib.error.URLError, ValueError, OSError) as exc:
+                if isinstance(exc, urllib.error.URLError):
+                    safe_http.sanitize_exception(exc, self.token)
                 raise CanvasTransportError(
-                    path, reason=type(exc).__name__
+                    path, reason=safe_http.redact_secret(type(exc).__name__, self.token),
                 ) from exc
 
             if not isinstance(data, list) or any(

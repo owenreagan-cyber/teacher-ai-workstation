@@ -20,6 +20,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from scripts.canvas_llm_phase22 import canvas_connection as connection  # noqa: E402
 from scripts.canvas_llm_phase22 import phase22_workstation as p22  # noqa: E402
+from scripts.canvas_llm_phase22 import safe_http  # noqa: E402
 
 HOMEROOM_COURSE_ID = connection.HOMEROOM_COURSE_ID
 MATH_COURSE_ID = connection.MATH_COURSE_ID
@@ -157,9 +158,9 @@ def _validate_path(method: str, path: str) -> None:
             raise PermissionError(f'BLOCKED: POST not allowlisted for live transport: {path}')
         course_id = _course_id_from_path(path, ALLOWED_POST_PATH_RES)
         _validate_course(course_id)
-    elif upper == 'GET':
+    elif upper in ('GET', 'HEAD'):
         if not _is_allowed_get_path(path):
-            raise PermissionError(f'BLOCKED: GET not allowlisted for live transport verification: {path}')
+            raise PermissionError(f'BLOCKED: {upper} not allowlisted for live transport verification: {path}')
         course_id = _course_id_from_path(path, ALLOWED_GET_PATH_RES)
         if course_id is not None:
             _validate_course(course_id)
@@ -456,6 +457,8 @@ class Phase22LiveCanvasClient:
         data: dict[str, Any] | None = None,
     ) -> Any:
         _validate_path(method, path)
+        if method.upper() == 'HEAD' and data is not None:
+            raise PermissionError('BLOCKED: HEAD must not carry a request body')
         url = f'{self.base_url}{path}'
         body = None
         headers = {
@@ -467,7 +470,7 @@ class Phase22LiveCanvasClient:
             headers['Content-Type'] = 'application/x-www-form-urlencoded'
         req = urllib.request.Request(url, data=body, headers=headers, method=method.upper())
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+            with safe_http.open_authenticated(req, timeout=self.timeout) as response:
                 text = response.read().decode('utf-8')
                 if not text:
                     return {}
@@ -478,9 +481,20 @@ class Phase22LiveCanvasClient:
                 detail = (exc.read() or b'').decode('utf-8', 'replace')[:400]
             except Exception:  # noqa: BLE001 - best-effort body capture only
                 detail = ''
-            raise CanvasTransportError(method.upper(), path, exc.code, detail or exc.reason) from exc
+            reason = safe_http.redact_secret(detail or exc.reason, self.token)
+            safe_http.sanitize_exception(exc, self.token)
+            raise CanvasTransportError(method.upper(), path, exc.code, reason) from exc
         except urllib.error.URLError as exc:
-            raise CanvasTransportError(method.upper(), path, None, str(exc.reason)) from exc
+            safe_http.sanitize_exception(exc, self.token)
+            raise CanvasTransportError(
+                method.upper(), path, None,
+                safe_http.redact_secret(exc.reason, self.token),
+            ) from exc
+        except OSError as exc:
+            raise CanvasTransportError(
+                method.upper(), path, None,
+                safe_http.redact_secret(type(exc).__name__, self.token),
+            ) from exc
 
     def create_page(
         self,

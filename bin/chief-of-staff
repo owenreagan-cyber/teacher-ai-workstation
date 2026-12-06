@@ -538,7 +538,7 @@ Developer and Cursor Workflow:
   --newsletter-studio-ledger-status    Verify the NS3-E release audit ledger hash chain (read-only) and exit.
   --newsletter-studio-target-status    Show the cached NS3-F live target contract and release-packet status (read-only, no network) and exit.
   --newsletter-production-authority-status
-                                       Show NS3-K/NS3-L signed production release authority status (read-only; no key material).
+                                       Show NS3-K/NS3-L/NS3-M signed production release authority status (read-only; no key material).
   --newsletter-weekly-prep-status      Show NS3-E weekly preparation automation status (read-only) and exit.
   --artifact-quality-status            Show Instructional Artifact Quality System foundation status and exit.
   --curriculum-production-status       Show Curriculum Production Engine foundation status and exit.

@@ -17,6 +17,7 @@ from scripts.newsletter_studio.publishing.models import (
     PublishingError,
     _now,
     atomic_write,
+    durable_exclusive_write,
     load_candidate,
 )
 from scripts.newsletter_studio.publishing.preflight import lock_path
@@ -47,14 +48,10 @@ def _check(checks: list[dict[str, Any]], check_id: str, status: str, label: str,
 def _acquire_lock(candidate_id: str, scope: str) -> Any:
     path = lock_path(candidate_id, scope)
     path.parent.mkdir(parents=True, exist_ok=True)
-    import os
-
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        durable_exclusive_write(path, {"startedAt": _now()})
     except FileExistsError as exc:
         raise PublishingError("Another release is already in progress for this candidate and scope.", code="RELEASE_IN_PROGRESS", status=409) from exc
-    os.write(fd, _now().encode("utf-8"))
-    os.close(fd)
     return path
 
 
@@ -187,6 +184,8 @@ def execute_front_page_release(
 ) -> dict[str, Any]:
     if live:
         raise PublishingError("Live Canvas publication is disabled in NS3-E. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    if getattr(transport, "transport", "") == "live":
+        raise PublishingError("Live Canvas transport is not available in this release path. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
     audit.require_healthy()
     clock = now or datetime.now(timezone.utc)
     candidate, _directory = load_candidate(candidate_id)

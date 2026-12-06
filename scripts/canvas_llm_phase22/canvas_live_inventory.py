@@ -28,6 +28,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.canvas_llm_phase22 import canvas_connection as connection  # noqa: E402
+from scripts.canvas_llm_phase22 import safe_http  # noqa: E402
 
 
 class InventoryError(RuntimeError):
@@ -66,7 +67,7 @@ def _get_raw(base_url: str, token: str, url: str) -> tuple[Any, str]:
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as response:
+        with safe_http.open_authenticated(req, timeout=30) as response:
             text = response.read().decode("utf-8")
             link = response.headers.get("Link", "")
     except urllib.error.HTTPError as exc:
@@ -75,12 +76,14 @@ def _get_raw(base_url: str, token: str, url: str) -> tuple[Any, str]:
             detail = (exc.read() or b"").decode("utf-8", "replace")[:400]
         except Exception:  # noqa: BLE001 - best-effort body capture only
             detail = ""
+        safe_http.sanitize_exception(exc, token)
         raise InventoryError(
-            _redact(f"HTTP {exc.code} on GET {url}: {detail or exc.reason}", token)
+            _redact(f"HTTP {exc.code} on GET {safe_http.redact_url(url)}: {detail or exc.reason}", token)
         ) from exc
     except urllib.error.URLError as exc:
+        safe_http.sanitize_exception(exc, token)
         raise InventoryError(
-            _redact(f"network error on GET {url}: {exc.reason}", token)
+            _redact(f"network error on GET {safe_http.redact_url(url)}: {exc.reason}", token)
         ) from exc
     return (json.loads(text) if text else None), link
 
@@ -117,7 +120,11 @@ def _paginate(
         nxt = _next_url(link)
         if not nxt:
             break
-        url = nxt
+        expected = urllib.parse.urlsplit(base_url)
+        candidate = urllib.parse.urlsplit(urllib.parse.urljoin(url, nxt))
+        if (candidate.scheme, candidate.netloc) != (expected.scheme, expected.netloc):
+            raise InventoryError("unexpected live inventory pagination origin")
+        url = urllib.parse.urljoin(url, nxt)
     return items
 
 

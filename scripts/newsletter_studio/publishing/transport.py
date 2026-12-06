@@ -35,6 +35,7 @@ from scripts.newsletter_studio.publishing.models import (
     PublishingError,
     _now,
     atomic_write,
+    durable_exclusive_write,
     load_candidate,
     sha_text,
 )
@@ -307,16 +308,14 @@ def consume_authorization(authorization: ReleaseAuthorization | dict[str, Any], 
     path = consumed_path(authorization_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        durable_exclusive_write(path, {
+            "authorizationId": authorization_id,
+            "consumedAt": _now(),
+            "actor": actor,
+            "approvalNonceSha256": record.get("approvalNonceSha256"),
+        })
     except FileExistsError as exc:
         raise OperationNotAuthorized("authorization replay detected") from exc
-    os.write(fd, json.dumps({
-        "authorizationId": authorization_id,
-        "consumedAt": _now(),
-        "actor": actor,
-        "approvalNonceSha256": record.get("approvalNonceSha256"),
-    }).encode("utf-8"))
-    os.close(fd)
     return path
 
 

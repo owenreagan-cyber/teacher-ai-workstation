@@ -37,6 +37,7 @@ from scripts.newsletter_studio.publishing.models import (
     PublishingError,
     _now,
     atomic_write,
+    durable_exclusive_write,
     load_candidate,
     sha_text,
 )
@@ -394,17 +395,55 @@ def consume_signed_authorization(record: dict[str, Any], *, actor: str = "produc
     path = consumed_path(authorization_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        durable_exclusive_write(path, {
+            "authorizationId": authorization_id,
+            "nonce": record.get("nonce"),
+            "consumedAt": _now(),
+            "actor": actor,
+        })
     except FileExistsError as exc:
         raise ReleaseAuthorityError("release authorization replay detected", code="AUTHORIZATION_REPLAY") from exc
-    os.write(fd, json.dumps({
-        "authorizationId": authorization_id,
-        "nonce": record.get("nonce"),
-        "consumedAt": _now(),
-        "actor": actor,
-    }).encode("utf-8"))
-    os.close(fd)
     return path
+
+
+def _scan_consumed_markers(root: Path) -> tuple[int, list[str]]:
+    if not root.exists():
+        return 0, []
+    files = sorted(root.glob("*.json"))
+    corrupt: list[str] = []
+    for path in files:
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(value, dict):
+                corrupt.append(path.name)
+        except (OSError, json.JSONDecodeError):
+            corrupt.append(path.name)
+    return len(files), corrupt
+
+
+def replay_registry_status() -> dict[str, Any]:
+    """Report the local replay registry and its rollback limitation.
+
+    ``O_EXCL`` plus fsync makes consumption durable across a crash or restart.
+    It does not make the marker rollback-resistant: restoring an older copy of
+    the state tree can remove a consumed marker. Production activation therefore
+    remains blocked until an OS-backed or external monotonic authority exists.
+    """
+    authorization_count, authorization_corrupt = _scan_consumed_markers(AUTHORITY_ROOT / "consumed")
+    approval_count, approval_corrupt = _scan_consumed_markers(approvals.CONSUMED_ROOT)
+    corrupt = authorization_corrupt + approval_corrupt
+    return {
+        "localMarkerRoot": str(PUBLISH_ROOT),
+        "authorizationMarkers": authorization_count,
+        "approvalMarkers": approval_count,
+        "corruptMarkers": corrupt,
+        "atomicExclusiveWrite": True,
+        "fileAndDirectoryFsync": True,
+        "rollbackResistant": False,
+        "rollbackLimitation": "Restoring an older .local state tree can remove consumed markers; the 900-second capability TTL limits but does not eliminate the replay window.",
+        "requiredForActivation": "OS-backed or external monotonic replay registry (for example a Keychain-backed high-water mark or a remote append-only service)",
+        "productionActivationBlocked": True,
+    }
 
 
 def authority_status(public_key_path: str | Path | None = None, private_key_path: str | Path | None = None) -> dict[str, Any]:
@@ -429,6 +468,7 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
             private_matches = False
         if private_matches is False and not any("does not match" in reason for reason in private_reasons):
             private_reasons.append("owner private key does not match the pinned public key")
+    replay = replay_registry_status()
     blockers = []
     if not _openssl():
         blockers.append("openssl is unavailable")
@@ -438,18 +478,25 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
         blockers.append("BUILD_SUPPORTS_LIVE_WRITES is False in this build")
     if private_reasons:
         blockers.extend(private_reasons)
-    if private_matches is False:
+    if replay["corruptMarkers"]:
+        blockers.append("replay registry contains corrupt consumed markers")
+    blockers.append("local replay registry is not rollback-resistant; production activation requires an OS-backed or external monotonic registry")
+    if replay["corruptMarkers"]:
+        display = "BLOCKED / REPLAY REGISTRY CORRUPT / LIVE RELEASE NOT AUTHORIZED"
+    elif private_matches is False:
         display = "BLOCKED / KEY SELF-TEST FAILED / LIVE RELEASE NOT AUTHORIZED"
     elif not public_present or not _openssl():
         display = "BLOCKED"
     elif private_reasons:
         display = "ENGINEERING READY / KEY SETUP INCOMPLETE / LIVE RELEASE NOT AUTHORIZED"
     else:
-        display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / LIVE RELEASE NOT AUTHORIZED"
+        display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / PRODUCTION ACTIVATION BLOCKED / LIVE RELEASE NOT AUTHORIZED"
     return {
         "mode": "PRODUCTION-CAPABLE / NOT ACTIVATED",
         "displayStatus": display,
         "liveReleaseAuthorized": False,
+        "productionActivationBlocked": True,
+        "replayRegistry": replay,
         "liveWritesEnabled": False,
         "buildSupportsLiveWrites": transport_boundary.BUILD_SUPPORTS_LIVE_WRITES,
         "publicKeyInstalled": public_present,

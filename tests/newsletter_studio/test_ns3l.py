@@ -311,7 +311,10 @@ def test_wrong_and_corrupted_keys_fail_closed() -> None:
 def test_no_production_authorization_exists() -> None:
     tracked = _git("ls-files", "--", "*rel-auth-*")
     ok(not tracked.stdout.strip(), f"a signed authorization record is tracked: {tracked.stdout.splitlines()}")
-    root = release_authority.AUTHORITY_ROOT
+    # Use the repository's default owner state root, not a temp home another
+    # test may have installed in this process. Under pytest both test modules
+    # share imports, so release_authority.AUTHORITY_ROOT can be test-scoped.
+    root = REPO_ROOT / ".local" / "newsletter-studio" / "publishing" / "release-authority"
     if not root.exists():
         return
     issued = list(root.glob("rel-auth-*.json"))

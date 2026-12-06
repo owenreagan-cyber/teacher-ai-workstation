@@ -633,7 +633,7 @@ grep -Fq -- 'document_status' scripts/newsletter_studio/publishing/preflight.py 
   && pass 'print certification status satisfies the preflight document check' || fail 'print document fallback missing'
 grep -Fq -- 'SIMULATED_READ_ONLY' scripts/newsletter_studio/publishing/targets.py \
   && pass 'simulated target resolution is labelled' || fail 'simulated target label missing'
-grep -Fq -- 'Announcements bind to a course' scripts/newsletter_studio/publishing/preflight.py \
+grep -Fq -- 'elif canonical_scope in (scopes.ANNOUNCEMENT_CREATE, scopes.ANNOUNCEMENT_UPDATE, scopes.ANNOUNCEMENT_SCHEDULE):' scripts/newsletter_studio/publishing/preflight.py \
   && pass 'announcement preflight is independent of page state' || fail 'announcement preflight independence missing'
 grep -Fq -- 'RECOVERED VERIFIED' scripts/newsletter_studio/publishing/release.py \
   && pass 'rollback reports a recovery display status' || fail 'rollback display status missing'

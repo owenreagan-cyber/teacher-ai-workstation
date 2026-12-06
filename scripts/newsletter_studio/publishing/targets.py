@@ -76,7 +76,7 @@ def resolve_target(week: str, *, client: Any | None = None) -> dict[str, Any]:
                     "detail": f"{len(matches)} pages matched the weekly target."}
         page = found
         body = page.get("body") or ""
-        live_client = hasattr(client, "base_url") and hasattr(client, "_get_strict")
+        live_client = getattr(client, "transport", "") in ("live", "read-only")
         return {"course": _course_identity(), "courseId": HOMEROOM_COURSE_ID,
                 "pageId": str(page.get("page_id") or page.get("id")), "pageSlug": page.get("url") or slug,
                 "pageTitle": page.get("title"), "published": page.get("published"),

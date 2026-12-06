@@ -906,6 +906,7 @@ def test_rollback_restores_published_state() -> None:
         transport=transport, confirmation=f"ROLLBACK {WEEK} PAGE", now=NOW,
     )
     ok(rollback["status"] == "RECOVERED_VERIFIED", f"rollback verified: {rollback['status']}")
+    ok(rollback.get("displayStatus") == "RECOVERED VERIFIED", "rollback exposes a recovery display status")
     ok(transport.pages[(COURSE, slug())]["published"] is False, "rollback restored the unpublished state")
     ok(rollback["readback"]["publishedRestored"] is True, "rollback readback verified published state")
 
@@ -963,6 +964,7 @@ def test_rollback_is_separately_approved_and_verified() -> None:
         transport=transport, confirmation=f"ROLLBACK {WEEK} PAGE", now=NOW,
     )
     ok(rollback["status"] == "RECOVERED_VERIFIED", f"rollback verified: {rollback['status']}")
+    ok(rollback.get("displayStatus") == "RECOVERED VERIFIED", "rollback exposes a recovery display status")
     ok(rollback["readback"]["matchesBackup"] is True, "rollback readback matches the backup")
     ok(transport.pages[(COURSE, slug())]["body"] == BASELINE_BODY, "page restored to the backup body")
 

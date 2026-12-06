@@ -52,11 +52,11 @@ def fake_transport() -> FakeDeployClient:
     return transport
 
 
-def freeze_candidate() -> dict:
+def freeze_candidate(*, print_status: str = "PASS", course: int = COURSE) -> dict:
     content_hash = models.sha_text(HTML)
     target = {
-        "course": {"courseId": COURSE, "courseName": "Homeroom", "subjectId": "homeroom", "canonicalPrefix": "NEWSLETTER"},
-        "courseId": COURSE, "pageId": PAGE_ID, "pageSlug": SLUG, "pageTitle": TITLE,
+        "course": {"courseId": course, "courseName": "Homeroom", "subjectId": "homeroom", "canonicalPrefix": "NEWSLETTER"},
+        "courseId": course, "pageId": PAGE_ID, "pageSlug": SLUG, "pageTitle": TITLE,
         "published": True, "frontPage": False, "evidenceSource": "test-fixture",
         "liveVerified": True, "status": "LIVE_VERIFIED", "baselineBodySha256": models.sha_text(BASELINE),
     }
@@ -70,15 +70,14 @@ def freeze_candidate() -> dict:
         week=WEEK, plan={"theme": {"id": "christmas-evergreen"}}, preview=preview,
         preparation={"events": [], "eventSummary": {"verified": 0, "needsVerification": 0, "conflicts": 0}, "sources": []},
         target=target,
-        print_certification={"status": "PASS", "pages": 4, "pageSize": {"width": 612, "height": 792}, "findings": []},
+        print_certification={"status": print_status, "pages": 4, "pageSize": {"width": 612, "height": 792}, "findings": []},
     )
 
 
 class LiveLikeReadOnly(FakeDeployClient):
-    """Fake store with the read-only client attributes used for provenance."""
+    """Fake store that declares the canonical read-only transport kind."""
 
-    base_url = "https://example.test"
-    _get_strict = staticmethod(lambda path: None)
+    transport = "read-only"
 
 
 def test_target_resolution_distinguishes_live_from_fake() -> None:
@@ -126,6 +125,32 @@ def test_announcement_preflight_ignores_page_body_and_front_page_state() -> None
     ok(checks["target-resolution"]["status"] == "PASS", "announcement target check does not reject a front-page page")
     ok("live-baseline" not in checks, "announcement preflight does not compare the page before-state")
     ok(report["ready"], f"announcement preflight is ready after page/front-page changes: {[i['id'] for i in report['failures']]}")
+
+
+def test_print_failure_is_not_reported_as_a_document_pass() -> None:
+    candidate = freeze_candidate(print_status="FAIL")
+    report = preflight.run_preflight(
+        candidate["candidateId"], scope=scopes.PAGE_BODY_UPDATE, transport=fake_transport(),
+        now=NOW, current_verification_hash=candidate["verificationHash"],
+    )
+    checks = {item["id"]: item for item in report["checks"]}
+    ok(checks["print-document"]["status"] != "PASS", "failed print certification is not a document PASS")
+    ok(checks["print-pdf"]["status"] != "PASS", "failed print certification is not a PDF PASS")
+
+
+def test_announcement_course_must_be_the_homeroom_course() -> None:
+    candidate = freeze_candidate(course=99999)
+    draft = announcements.prepare(candidate["candidateId"], title="Wrong course announcement", body="Body.")
+    approvals.approve_operation(
+        candidate["candidateId"], scopes.ANNOUNCEMENT_CREATE,
+        operation=scopes.OPERATION_CREATE_ANNOUNCEMENT, announcement=draft, approver="test",
+    )
+    report = preflight.run_preflight(
+        candidate["candidateId"], scope=scopes.ANNOUNCEMENT_CREATE, transport=fake_transport(),
+        now=NOW, current_verification_hash=candidate["verificationHash"],
+    )
+    checks = {item["id"]: item for item in report["checks"]}
+    ok(checks["target-resolution"]["status"] == "FAIL", "announcement preflight rejects a non-Homeroom course")
 
 
 def main() -> int:

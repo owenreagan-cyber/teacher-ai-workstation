@@ -171,7 +171,8 @@ NEWSLETTER_STUDIO_HOME="$PWD/.local/ns3g-studio" \
   HOMEROOM_BIRTHDAY_ROSTER_PATH="$HOME/Projects/teacher-ai-workstation/.local/canvas-llm/homeroom/class-4a-birthday-roster-2026-2027.json" \
   python3 -m scripts.newsletter_studio.release_packet --week Q2W9 --live \
   --artifact-dir .local/canvas/outbox/q2w9/editorial-v4 \
-  --print-certification .local/newsletter-studio/qa/ns3g/q2w9-v4-print-summary.json
+  --print-certification .local/newsletter-studio/qa/ns3g/q2w9-v4-print-summary.json \
+  --editorial-register .local/ns3g/editorial-register.json
 
 # Cached status
 bin/chief-of-staff --newsletter-studio-target-status

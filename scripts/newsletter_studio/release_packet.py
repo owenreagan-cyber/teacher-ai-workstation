@@ -631,7 +631,11 @@ def _cli(argv: list[str]) -> int:
         try:
             editorial_register = json.loads(Path(args.editorial_register).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            editorial_register = None
+            print(json.dumps({"week": args.week, "status": STATUS_BLOCKED, "reason": "editorial register is unreadable"}, indent=2))
+            return 1
+        if editorial_register.get("week") not in (None, args.week):
+            print(json.dumps({"week": args.week, "status": STATUS_BLOCKED, "reason": "editorial register is for a different week"}, indent=2))
+            return 1
     packet = build_packet(
         args.week, contract=contract, contract_check=contract_check,
         verification_report=report, proposed_announcement_title=args.announcement_title,

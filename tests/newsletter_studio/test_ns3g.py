@@ -124,6 +124,14 @@ def test_studio_preserves_accepted_highlight_sections() -> None:
     service.save_draft(WEEK, plan)
     saved = json.loads((WORK / "studio" / "drafts" / "q2w9.json").read_text())
     ok(saved.get("sectionsToHighlight") == ["important-dates", "holiday-track-out"], "saved draft preserves both highlights")
+    # Simulate an older UI payload that omits the field; the prior selection must survive.
+    service.save_draft(WEEK, {
+        "theme": saved.get("theme"), "layout": saved.get("layout"), "teacherGreeting": saved.get("teacherGreeting"),
+        "importantDates": saved.get("importantDates"), "birthdays": {"include": False},
+        "teacherNote": saved.get("teacherNote"), "holidayTrackOut": saved.get("holidayTrackOut"),
+    })
+    fallback = json.loads((WORK / "studio" / "drafts" / "q2w9.json").read_text())
+    ok(fallback.get("sectionsToHighlight") == ["important-dates", "holiday-track-out"], "previous highlights survive an older UI save")
 
 
 def test_versioned_artifact_override_loads_and_verifies() -> None:

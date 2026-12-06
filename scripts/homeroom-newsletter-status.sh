@@ -96,7 +96,11 @@ for tool in scripts/homeroom_newsletter/validate.py \
             scripts/homeroom_newsletter/release.py \
             scripts/homeroom_newsletter/visual_qa_matrix.cjs \
             scripts/newsletter_studio/themes.py \
-            scripts/newsletter_studio/integrity.py; do
+            scripts/newsletter_studio/integrity.py \
+            scripts/newsletter_studio/calendar.py \
+            scripts/newsletter_studio/events.py \
+            scripts/newsletter_studio/prepare.py \
+            scripts/newsletter_studio/print_edition.py; do
   check_file "${tool}"
 done
 check_file tests/homeroom-newsletter-premium-test.sh
@@ -112,6 +116,8 @@ grep -Fq -- 'homeroom-newsletter-standard-v2.md' "${GUIDE}" \
   && pass 'production guide links the standard' || fail 'production guide does not link the standard'
 grep -Fq -- 'newsletter-studio-3b.md' "${GUIDE}" \
   && pass 'production guide links the NS3-B design studio' || fail 'production guide does not link NS3-B'
+grep -Fq -- 'newsletter-studio-3c.md' "${GUIDE}" \
+  && pass 'production guide links the NS3-C weekly workflow' || fail 'production guide does not link NS3-C'
 grep -Fq -- '--homeroom-newsletter-status' bin/chief-of-staff \
   && pass 'CLI exposes --homeroom-newsletter-status' || fail 'CLI missing --homeroom-newsletter-status'
 grep -Fq -- '"--homeroom-newsletter-status"' assistant/chief-of-staff/v1/command-surface-manifest.json \

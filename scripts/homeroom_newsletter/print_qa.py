@@ -36,12 +36,20 @@ def _visible_text(fragment: str) -> str:
 
 
 def _headings(html: str) -> list[str]:
+    from scripts.newsletter_studio.integrity import visible_text
+
     out = []
     for _level, inner in HEADING_SELECTOR.findall(html):
-        text = _visible_text(inner)
+        # Decorative glyphs are marked aria-hidden in the canonical renderer;
+        # the print stylesheet removes them, so compare visible heading text.
+        text = visible_text(inner)
         if text:
             out.append(text)
     return out
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", str(text or "")).casefold()
 
 
 def _split_sections(section_texts: dict[str, str], page_texts: list[str]) -> list[dict[str, Any]]:
@@ -137,13 +145,17 @@ def analyse(pdf_path: Path, html_path: Path | None = None) -> dict[str, Any]:
     document.close()
 
     pdf_text = re.sub(r"\s+", " ", " ".join(all_text_parts)).strip()
+    from scripts.newsletter_studio.integrity import visible_text as _visible_content
+
     headings = _headings(html_path.read_text(encoding="utf-8")) if html_path else []
-    missing_headings = [h for h in headings if re.sub(r"\s+", " ", h) not in pdf_text]
+    pdf_compact = _compact(pdf_text)
+    missing_headings = [h for h in headings if _compact(h) not in pdf_compact]
     html_source = html_path.read_text(encoding="utf-8") if html_path else ""
-    html_text = _visible_text(html_source) if html_source else ""
-    coverage = round(len(pdf_text) / len(html_text), 4) if html_text else None
+    html_visible_source = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", html_source)
+    html_text = _visible_content(html_visible_source) if html_source else ""
+    coverage = round(len(pdf_text.replace(" ", "")) / len(html_text.replace(" ", "")), 4) if html_text else None
     section_texts = {
-        section_id: re.sub(r"\s+", " ", data["text"]).strip()
+        section_id: re.sub(r"\s+", " ", _visible_content(data["html"])).strip()
         for section_id, data in extract_sections(html_source).items()
     } if html_source else {}
     page_texts = [re.sub(r"\s+", " ", t).strip() for t in all_text_parts]

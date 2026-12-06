@@ -16,6 +16,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,11 @@ from scripts.canvas_llm_rollover import birthdays as birthday_roster
 from scripts.homeroom_newsletter import cli as newsletter_cli
 from scripts.homeroom_newsletter import content, content_integrity, render, theme_engine, validate
 from scripts.instructional_weeks import load_weeks, week_range
+from scripts.newsletter_studio import calendar as calendar_intel
+from scripts.newsletter_studio import events as event_intel
 from scripts.newsletter_studio import integrity
+from scripts.newsletter_studio import prepare as prepare_intel
+from scripts.newsletter_studio import print_edition
 from scripts.newsletter_studio import themes as theme_store
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -248,6 +253,68 @@ def _normalise_dates(value: Any) -> list[dict[str, Any]]:
     return dates
 
 
+def _clip_text(value: Any, limit: int) -> str:
+    if value is None:
+        return ""
+    text = str(value).replace("\r\n", "\n").strip()
+    if "<" in text or ">" in text:
+        return ""
+    return text[:limit]
+
+
+def _normalise_verification(value: Any) -> list[dict[str, Any]]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > 120:
+        raise StudioError("verification must be a bounded list", code="BAD_VERIFICATION")
+    items = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        entry = {
+            "id": _clip_text(item.get("id"), 80),
+            "item": _clip_text(item.get("item"), 200),
+            "detail": _clip_text(item.get("detail"), 700),
+            "status": _clip_text(item.get("status"), 32),
+            "source": _clip_text(item.get("source"), 64),
+            "versionHash": _clip_text(item.get("versionHash"), 80),
+            "sourceFingerprint": _clip_text(item.get("sourceFingerprint"), 80),
+        }
+        if entry["item"]:
+            items.append(entry)
+    return items
+
+
+def _normalise_preparation(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise StudioError("preparation must be an object", code="BAD_PREPARATION")
+    return {
+        "generatedAt": _normalise_text(value.get("generatedAt"), field="preparation time", limit=48),
+        "sourceIds": [
+            _normalise_text(item, field="preparation source", limit=64)
+            for item in (value.get("sourceIds") or [])[:20]
+            if isinstance(item, str)
+        ],
+        "calendarFingerprint": _normalise_text(value.get("calendarFingerprint"), field="calendar fingerprint", limit=80),
+        "eventSummary": {
+            key: int((value.get("eventSummary") or {}).get(key) or 0)
+            for key in ("total", "verified", "needsVerification", "conflicts", "warnings", "failConflicts")
+        },
+        "themeSuggestion": {
+            "id": _normalise_text((value.get("themeSuggestion") or {}).get("id"), field="theme suggestion", limit=64),
+            "source": _normalise_text((value.get("themeSuggestion") or {}).get("source"), field="theme source", limit=32),
+        },
+        "missing": [
+            _normalise_text(item, field="missing field", limit=64)
+            for item in (value.get("missing") or [])[:20]
+            if isinstance(item, str)
+        ],
+        "decision": _normalise_text(value.get("decision"), field="preparation decision", limit=16),
+    }
+
+
 def _normalise_plan(record: dict[str, Any], payload: dict[str, Any], *, previous: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise StudioError("draft must be an object", code="BAD_DRAFT")
@@ -310,9 +377,16 @@ def _normalise_plan(record: dict[str, Any], payload: dict[str, Any], *, previous
             "items": _normalise_paragraphs(holiday.get("items"), field="holiday item", limit=8),
             "closing": _normalise_text(holiday.get("closing"), field="holiday closing", limit=240),
         },
-        "verification": [
-            item for item in (base.get("verification") or []) if isinstance(item, dict)
-        ],
+        "verification": _normalise_verification(
+            payload.get("verification")
+            if payload.get("verification") is not None
+            else base.get("verification")
+        ),
+        "preparation": _normalise_preparation(
+            payload.get("preparation")
+            if payload.get("preparation") is not None
+            else base.get("preparation")
+        ),
         "sourceNotes": list(base.get("sourceNotes") or []),
         "status": "DRAFT",
     }
@@ -377,14 +451,27 @@ def _evaluate(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
             roster = []
             birthdays_available = False
     verification = _verification_items(plan, None)
+    timings: dict[str, float] = {}
+    started = time.perf_counter()
     try:
         model = content.build_model(plan, roster=roster)
+        timings["modelMs"] = round((time.perf_counter() - started) * 1000, 2)
+        render_started = time.perf_counter()
         fragment = render.render_html(model)
+        timings["renderMs"] = round((time.perf_counter() - render_started) * 1000, 2)
+        validate_started = time.perf_counter()
         validation = validate.validate_candidate(fragment, model, candidate_path=None)
+        timings["validateMs"] = round((time.perf_counter() - validate_started) * 1000, 2)
+        integrity_started = time.perf_counter()
         integrity_report = content_integrity.check(fragment, plan)
+        timings["integrityMs"] = round((time.perf_counter() - integrity_started) * 1000, 2)
         gaps = content.describe_gaps(model)
     except (content.ContentError, theme_engine.ThemeError, ValueError) as exc:
         return _failed_evaluation(str(exc), verification=verification, birthdays_available=birthdays_available)
+    fingerprint_started = time.perf_counter()
+    fingerprint = integrity.fingerprint(fragment)
+    timings["fingerprintMs"] = round((time.perf_counter() - fingerprint_started) * 1000, 2)
+    timings["totalMs"] = round((time.perf_counter() - started) * 1000, 2)
     live = _live_evidence(record)
     passed = validation["result"] == "PASS" and integrity_report["result"] == "PASS"
     if live and passed:
@@ -400,7 +487,8 @@ def _evaluate(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
     return {
         "model": model,
         "fragment": fragment,
-        "fingerprint": integrity.fingerprint(fragment),
+        "fingerprint": fingerprint,
+        "timings": timings,
         "validation": validation,
         "integrity": integrity_report,
         "gaps": gaps,
@@ -432,6 +520,7 @@ def _failed_evaluation(message: str, *, verification: list[dict[str, Any]], birt
         },
         "integrity": {"result": "FAIL", "phrasesChecked": 0, "missing": [], "subjectLeaks": [], "error": message},
         "gaps": [{"id": "plan", "detail": message}],
+        "timings": {},
         "verification": verification,
         "live": None,
         "status": "DRAFT",
@@ -480,6 +569,7 @@ def _summary(evaluation: dict[str, Any]) -> dict[str, Any]:
         "issues": validation["issues"],
         "contrastFailures": len(validation["contrast"]["failures"]),
         "quickLinks": validation["links"]["quickLinks"],
+        "timings": evaluation.get("timings") or {},
     }
 
 
@@ -519,6 +609,166 @@ def list_themes() -> dict[str, Any]:
     return theme_store.catalog(registry, store_path=THEME_STORE_PATH, layout_registry=layouts)
 
 
+# --------------------------------------------------------------------------- weekly preparation
+
+
+def _previous_theme(record: dict[str, Any]) -> dict[str, Any] | None:
+    weeks = calendar_intel.load_instructional_weeks()
+    previous = calendar_intel.previous_week(record, weeks)
+    if not previous:
+        return None
+    code = previous["code"].lower()
+    candidates = [
+        DRAFT_ROOT / f"{code}.json",
+        OUTBOX_ROOT / code / "premium-candidate-gold" / "weekly-plan.json",
+    ]
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            plan = _read_json(path)
+        except (OSError, json.JSONDecodeError):
+            continue
+        theme = plan.get("theme") if isinstance(plan.get("theme"), dict) else {}
+        if theme.get("id"):
+            return {
+                "id": theme["id"],
+                "customId": theme.get("customId"),
+                "label": theme.get("label") or theme["id"],
+                "overrides": copy.deepcopy(theme.get("overrides")),
+                "mode": theme.get("mode") or "weekly-override",
+                "source": "last-week",
+                "fromWeek": previous["code"],
+            }
+    return None
+
+
+def preparation(code: str | None = None) -> dict[str, Any]:
+    record = find_week(code or "Q2W9")
+    read_only = record["code"] in BASELINE_WEEKS
+    stored, corruption = _load_draft_state(record["code"])
+    if corruption:
+        raise StudioError(corruption["message"], code="CORRUPT_DRAFT", status=409)
+    existing = _with_design_defaults(stored) if stored else _plan_from_week(record)
+    bundle = event_intel.load_events(record, outbox_root=OUTBOX_ROOT)
+    source_plans = event_intel.load_source_plans(record, OUTBOX_ROOT)
+    proposal = prepare_intel.build_proposal(
+        record,
+        existing=existing,
+        has_stored_draft=bool(stored),
+        bundle=bundle,
+        source_plans=source_plans,
+        previous_theme=_previous_theme(record),
+        monthly_theme=calendar_intel.monthly_theme(record),
+    )
+    proposal["fingerprint"] = prepare_intel.fingerprint_proposal(proposal)
+    proposal["generatedAt"] = _now()
+    proposal["readOnly"] = read_only
+    proposal["readOnlyReason"] = "Q2W8 is the accepted historical baseline." if read_only else None
+    return proposal
+
+
+def _preparation_summary(proposal: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "readiness": proposal.get("readiness"),
+        "eventSummary": proposal.get("eventSummary"),
+        "sources": [
+            {"id": source.get("id"), "label": source.get("label"), "status": source.get("status")}
+            for source in proposal.get("sources", [])
+        ],
+        "themeSuggestion": proposal.get("themeSuggestion"),
+        "missing": proposal.get("missing") or [],
+        "hasStoredDraft": proposal.get("hasStoredDraft"),
+        "replaceRequired": proposal.get("replaceRequired"),
+        "sourcePlan": proposal.get("sourcePlan"),
+        "calendar": {
+            "instructionalDays": (proposal.get("calendar") or {}).get("instructionalDays") or [],
+            "closures": (proposal.get("calendar") or {}).get("closures") or [],
+            "trackOut": (proposal.get("calendar") or {}).get("trackOut"),
+            "sourceFingerprint": (proposal.get("calendar") or {}).get("sourceFingerprint"),
+        },
+    }
+
+
+def _has_imported_content(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    for item in value.values():
+        if isinstance(item, str) and item.strip():
+            return True
+        if isinstance(item, list) and any(str(entry).strip() for entry in item):
+            return True
+    return False
+
+
+def apply_preparation(code: str, payload: dict[str, Any]) -> dict[str, Any]:
+    record = find_week(code)
+    if record["code"] in BASELINE_WEEKS:
+        raise StudioError("Q2W8 is the accepted baseline and is read-only.", code="PROTECTED_WEEK", status=409)
+    if not isinstance(payload, dict):
+        raise StudioError("preparation payload must be an object", code="BAD_PREPARATION")
+    decision = str(payload.get("decision") or "merge").strip().lower()
+    if decision == "discard":
+        return {"applied": False, "decision": "discard", "state": state(record["code"])}
+    if decision not in {"merge", "replace"}:
+        raise StudioError("decision must be merge, replace, or discard", code="BAD_PREPARATION")
+    proposal = preparation(record["code"])
+    if decision == "replace" and proposal.get("replaceRequired") and payload.get("confirmReplace") is not True:
+        raise StudioError(
+            "Replacing populated draft fields requires explicit confirmation.",
+            code="REPLACE_NOT_CONFIRMED",
+            status=409,
+        )
+    chosen = copy.deepcopy(proposal["proposed"])
+    if decision == "replace":
+        imported = proposal.get("imported") or {}
+        for key in ("teacherGreeting", "teacherNote", "holidayTrackOut"):
+            value = imported.get(key)
+            if _has_imported_content(value):
+                chosen[key] = copy.deepcopy(value)
+        if imported.get("importantDates"):
+            chosen["importantDates"] = copy.deepcopy(imported["importantDates"])
+        if (imported.get("theme") or {}).get("id"):
+            chosen["theme"] = copy.deepcopy(imported["theme"])
+    prepared = chosen.get("preparation") or {}
+    prepared["decision"] = decision
+    chosen["preparation"] = prepared
+    save_payload = {
+        "theme": chosen.get("theme"),
+        "layout": chosen.get("layout"),
+        "design": chosen.get("design") or {},
+        "teacherGreeting": chosen.get("teacherGreeting"),
+        "importantDates": chosen.get("importantDates"),
+        "birthdays": chosen.get("birthdays"),
+        "teacherNote": chosen.get("teacherNote"),
+        "holidayTrackOut": chosen.get("holidayTrackOut"),
+        "verification": chosen.get("verification"),
+        "preparation": chosen.get("preparation"),
+    }
+    result = save_draft(record["code"], save_payload)
+    result["applied"] = True
+    result["decision"] = decision
+    result["preparation"] = _preparation_summary(proposal)
+    return result
+
+
+def event_bundle(code: str | None = None) -> dict[str, Any]:
+    record = find_week(code or "Q2W9")
+    return event_intel.load_events(record, outbox_root=OUTBOX_ROOT)
+
+
+def review_event(code: str | None, event_id: str, action: str, *, note: str = "", resolution: dict[str, Any] | None = None) -> dict[str, Any]:
+    record = find_week(code or "Q2W9")
+    if record["code"] in BASELINE_WEEKS:
+        raise StudioError("Q2W8 is the accepted baseline and is read-only.", code="PROTECTED_WEEK", status=409)
+    try:
+        return event_intel.review_event(
+            record, event_id, action, note=note, resolution=resolution, outbox_root=OUTBOX_ROOT,
+        )
+    except event_intel.EventError as exc:
+        raise StudioError(str(exc), code=exc.code, status=exc.status) from exc
+
+
 def state(code: str | None = None) -> dict[str, Any]:
     record = find_week(code or "Q2W9")
     week_code = record["code"]
@@ -528,6 +778,12 @@ def state(code: str | None = None) -> dict[str, Any]:
     evaluation = _evaluate(record, plan)
     registry = theme_engine.load_registry()
     theme_catalog = list_themes()
+    prep_summary: dict[str, Any] | None = None
+    if not corruption:
+        try:
+            prep_summary = _preparation_summary(preparation(week_code))
+        except StudioError as exc:
+            prep_summary = {"error": str(exc), "readiness": "FAIL"}
     return {
         "week": record,
         "readOnly": read_only,
@@ -540,6 +796,7 @@ def state(code: str | None = None) -> dict[str, Any]:
         "designOptions": theme_catalog["designOptions"],
         "themeStore": theme_catalog.get("warning"),
         "designQa": design_qa_evidence(),
+        "preparation": prep_summary,
         "monthlyDefault": registry.get("monthlyDefault", {}).get(str(record["startMonth"])),
         "registrySections": [
             {
@@ -630,17 +887,27 @@ def preview(code: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         plan = _with_design_defaults(stored or _seed_plan(record) or _plan_from_week(record))
     evaluation = _evaluate(record, plan)
     document = render.render_preview_document(evaluation["fragment"], title=f"{record['code']} preview")
+    print_document = print_edition.render_print_document(
+        evaluation["fragment"], title=f"{record['code']} {record['display']}",
+    )
     fingerprint = evaluation["fingerprint"]
     return {
         "week": record,
         "html": evaluation["fragment"],
         "preview": document,
+        "printPreview": print_document,
         "summary": _summary(evaluation),
         "generatedAt": _now(),
         "layout": plan.get("layout"),
         "design": plan.get("design") or {},
         "theme": plan.get("theme"),
         "fingerprint": fingerprint,
+        "printFingerprint": {
+            **fingerprint,
+            "edition": "compact-print",
+            "sourceFingerprint": fingerprint.get("contentHash"),
+        },
+        "timings": evaluation.get("timings") or {},
         "semanticHash": fingerprint.get("contentHash") or hashlib.sha256(
             re.sub(r"\s+", " ", validate._visible_text(evaluation["fragment"])).encode()
         ).hexdigest(),

@@ -4,6 +4,7 @@ Status: implemented foundation (local drafts + preview + export)
 Owner: Owen Reagan
 Canonical requirements: `docs/programs/homeroom-newsletter-standard-v2.md`
 Design studio extension: `docs/programs/newsletter-studio-3b.md` (NS3-B)
+Weekly workflow and print edition: `docs/programs/newsletter-studio-3c.md` (NS3-C)
 
 Newsletter Studio is the teacher-facing workspace for the Homeroom newsletter.
 NS3-A is a real editor over the existing newsletter engine. It adds no second

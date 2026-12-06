@@ -466,7 +466,7 @@ def render_birthdays(model: dict[str, Any]) -> str:
     if birthdays.get("shoutout"):
         shoutout_html = (
             f'<p style="margin:0 0 14px;font-size:15px;color:{t["birthday"]["date"]};">'
-            f'<span aria-hidden="true">🎂</span> {esc(birthdays["shoutout"])}</p>'
+            f'<span aria-hidden="true" data-hn-decoration="birthday">🎂</span> {esc(birthdays["shoutout"])}</p>'
         )
     cards = []
     for entry in birthdays["entries"]:
@@ -480,7 +480,7 @@ def render_birthdays(model: dict[str, Any]) -> str:
             f'box-sizing:border-box;{_flex()}align-items:center;'
             f'justify-content:space-between;gap:8px 18px;">'
             f'<div style="{_flex()}align-items:center;gap:14px;min-width:0;">'
-            f'<span aria-hidden="true" style="font-size:26px;">🎉</span>'
+            f'<span aria-hidden="true" data-hn-decoration="birthday" style="font-size:26px;">🎉</span>'
             f'<span style="font-size:24px;color:{t["birthday"]["name"]};'
             f'font-family:{_fonts(model)["heading"]};">{esc(entry["name"])}</span></div>'
             f'<div style="font-size:15px;color:{t["birthday"]["date"]};letter-spacing:0.4px;">'
@@ -678,7 +678,7 @@ def render_canvas(model: dict[str, Any]) -> str:
     d = _density(model)
     checklist = "".join(
         f'<li style="margin:0 0 6px;font-size:{d["lead"]}px;">'
-        f'<span aria-hidden="true" style="display:inline-block;width:18px;'
+        f'<span aria-hidden="true" data-hn-decoration="check" style="display:inline-block;width:18px;'
         f'color:{tokens["headingAccent"]};font-weight:bold;">✓</span>{esc(item)}</li>'
         for item in data["capabilities"]
     )
@@ -728,7 +728,7 @@ def render_quick_links(model: dict[str, Any]) -> str:
     inner = (
         f'<h2 style="margin:0 0 16px;color:{heading};font-size:{_h2_size(model)}px;'
         f'font-family:{_fonts(model)["heading"]};">'
-        f'<span aria-hidden="true">🔗</span> {esc(data["title"])}</h2>'
+        f'<span aria-hidden="true" data-hn-decoration="link-icon">🔗</span> {esc(data["title"])}</h2>'
         f'<div style="{_flex()}gap:9px;">{"".join(links)}</div>'
     )
     return (
@@ -756,7 +756,7 @@ def render_teacher_note(model: dict[str, Any]) -> str:
     inner = (
         f'<h2 style="margin:0 0 10px;color:{tokens["callouts"]["gold"]["heading"]};'
         f'font-size:{_h2_size(model)}px;font-family:{_fonts(model)["heading"]};">'
-        f'<span aria-hidden="true">⭐</span> {esc(note["title"])}</h2>'
+        f'<span aria-hidden="true" data-hn-decoration="note-icon">⭐</span> {esc(note["title"])}</h2>'
         f'<p style="margin:0;font-size:{d["lead"]}px;"><strong>{esc(note.get("salutation", "Hound Families,"))}</strong></p>'
         f'{paragraphs}'
     )
@@ -778,20 +778,20 @@ def render_footer(model: dict[str, Any]) -> str:
     )
     if style == "split":
         return (
-            f'<div style="{rule}text-align:left;padding:22px 12px 6px;{_flex()}'
+            f'<div data-hn-print-footer="true" style="{rule}text-align:left;padding:22px 12px 6px;{_flex()}'
             f'align-items:center;justify-content:space-between;gap:12px 24px;">'
             f'<div><p style="font-size:16px;margin:8px 0;color:{tokens["footer"]["text"]};">'
             f'{esc(footer["thankYou"])}</p>'
             f'<p style="font-size:12px;margin:2px 0 0;color:{tokens["footer"]["text"]};">'
             f'Class 4A · {esc(footer["schoolYear"])}</p></div>'
-            f'<div style="text-align:right;"><span aria-hidden="true" style="font-size:26px;">'
+            f'<div style="text-align:right;"><span aria-hidden="true" data-hn-decoration="footer" style="font-size:26px;">'
             f'{esc(footer["emoji"])}</span>'
             f'<p style="font-size:16px;margin:2px 0 0;color:{tokens["footerAccent"]};">'
             f'<strong>Kindly,<br>{esc(footer["signature"])}</strong></p></div></div>'
         )
     return (
-        f'<div style="{rule}text-align:center;padding:22px 12px 6px;">'
-        f'<div aria-hidden="true" style="font-size:26px;">{esc(footer["emoji"])}</div>'
+        f'<div data-hn-print-footer="true" style="{rule}text-align:center;padding:22px 12px 6px;">'
+        f'<div aria-hidden="true" data-hn-decoration="footer" style="font-size:26px;">{esc(footer["emoji"])}</div>'
         f'<div style="width:64px;height:1px;background:{tokens["eyebrow"]};'
         f'opacity:0.8;margin:2px auto 14px;"></div>'
         f'<p style="font-size:16px;margin:8px 0;color:{tokens["footer"]["text"]};">'

@@ -69,7 +69,9 @@ only permitted differences. A weekly plan may select a layout preset
 (Classic Editorial, Festive Magazine, Modern Classroom, Elegant Minimal) or a
 local custom theme; both are presentation-only and use the same renderer.
 Custom themes are stored outside the owner-approved registry and must meet the
-same WCAG AA contrast contract.
+same WCAG AA contrast contract. The weekly workflow may reuse last week's
+approved theme, the monthly default, another saved theme, or a week-specific
+override. Theme and layout changes never alter content.
 
 ## F. Premium visual design
 
@@ -88,6 +90,8 @@ Design rules learned from the Q2W8 gold build:
 - a layout preset may change alignment, type, spacing, borders, and decoration,
   but never the content model, section identity, or order
 - custom palettes must pass the same WCAG AA contrast gate as built-in themes
+- the compact print edition is a presentation of the same canonical content;
+  it may simplify decoration but may not summarize or delete required content
 
 ## G. Content accuracy
 
@@ -117,9 +121,18 @@ Required before any live update:
 9. Print QA: no split cards, no orphan headings, no blank pages.
 10. Backup of the live body, post-write read-back, and a rollback body.
 
-Newsletter Studio 3.0 (`docs/programs/newsletter-studio-3a.md` and
-`docs/programs/newsletter-studio-3b.md`) runs steps 2–9 through this same
-engine, including the four layout presets and local custom themes. It is an
+Before generating a candidate, the weekly preparation workflow must compare
+imported source data against the existing draft, surface conflicts with source
+evidence, and require a teacher decision for any populated-field replacement or
+unresolved event conflict. Event approvals are bound to the event version and
+source fingerprint; a later source change invalidates the approval. The digital
+and compact print editions must share one normalized content fingerprint.
+
+Newsletter Studio 3.0 (`docs/programs/newsletter-studio-3a.md`,
+`docs/programs/newsletter-studio-3b.md`, and
+`docs/programs/newsletter-studio-3c.md`) runs steps 2–9 through this same
+engine, including the four layout presets, local custom themes, weekly
+preparation, event verification, and the compact print edition. It is an
 editor, not a publisher; it never writes to Canvas.
 
 ## J. Publication rules

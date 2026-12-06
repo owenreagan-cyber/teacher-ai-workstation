@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "status": "OWNER_KEY_NOT_INSTALLED",
+  "algorithm": "ed25519",
+  "publicKeyPath": "config/curriculum/canvas/production-release-authorization-public-key.pem",
+  "ownerPrivateKeyPathHint": "~/.config/teacher-ai-workstation/release-authorization-private-key.pem",
+  "authorizationTtlSeconds": 300,
+  "operation": "PAGE_BODY_UPDATE",
+  "rule": "A live page-body update requires a signed, short-lived, single-use owner capability plus a separately reviewed build activation. A local approval file, browser request, environment variable, or CLI switch alone never grants live authority.",
+  "activation": {
+    "publicKeyInstalled": false,
+    "buildSupportsLiveWrites": false,
+    "trustedLiveWriterAvailable": false,
+    "ownerAuthorizationIssued": false,
+    "candidateClaimRequired": true
+  },
+  "trustCaveat": "Ed25519 protects against forged local approvals and payload tampering. It does not protect against an attacker who controls the owner's OS account and can read the 0600 private key or rewrite the pinned public key in a reviewed commit.",
+  "maximumAuthorizationTtlSeconds": 900
+}

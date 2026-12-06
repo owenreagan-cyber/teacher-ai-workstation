@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Newsletter Studio 3.0 (NS3-A/B/C/D/E/F/G + NS3-H release preflight) status.
+# Newsletter Studio 3.0 (NS3-A/B/C/D/E/F/G/H + NS3-K release authority) status.
 # Static, repo-local, read-only.
 set -uo pipefail
 
@@ -55,6 +55,7 @@ for file in apps/newsletter-studio/index.html \
             tests/newsletter_studio/test_ns3f.py \
             tests/newsletter_studio/test_ns3g.py \
             tests/newsletter_studio/test_ns3h.py \
+            tests/newsletter_studio/test_ns3k.py \
             tests/newsletter_studio/ns3g_qa.cjs \
             tests/newsletter_studio/make_print_fixtures.py \
             docs/programs/newsletter-studio-3a.md \
@@ -64,7 +65,8 @@ for file in apps/newsletter-studio/index.html \
             docs/programs/newsletter-studio-3e.md \
             docs/programs/newsletter-studio-3f.md \
             docs/programs/newsletter-studio-3g.md \
-            docs/programs/newsletter-studio-3h.md; do
+            docs/programs/newsletter-studio-3h.md \
+            docs/programs/newsletter-studio-3k.md; do
   check_file "$file"
 done
 
@@ -748,6 +750,52 @@ else
   warn 'NS3-H release packet not generated on this machine'
 fi
 
+section 'NS3-K signed release authority'
+for file in scripts/newsletter_studio/publishing/release_authority.py \
+            scripts/newsletter_studio/publishing/production_release.py \
+            config/curriculum/canvas/production-release-authorization.json \
+            tests/newsletter_studio/test_ns3k.py \
+            docs/programs/newsletter-studio-3k.md; do
+  check_file "$file"
+done
+for marker in 'ed25519' 'AUTHORIZE PAGE_BODY_UPDATE' 'validate_signed_authorization' \
+              'consume_signed_authorization' 'semantic_body_match' 'BACKUP_FAILED' \
+              'RELEASE_ALREADY_EXISTS'; do
+  grep -Fq -- "$marker" scripts/newsletter_studio/publishing/release_authority.py scripts/newsletter_studio/publishing/production_release.py \
+    && pass "release authority covers ${marker}" || fail "release authority missing ${marker}"
+done
+grep -Fq -- 'BUILD_SUPPORTS_LIVE_WRITES = False' scripts/newsletter_studio/publishing/transport.py \
+  && pass 'production build flag remains False' || fail 'production build flag is not False'
+if grep -Eq 'LiveDeployClient\(|requests\.|urllib\.' scripts/newsletter_studio/publishing/release_authority.py scripts/newsletter_studio/publishing/production_release.py; then
+  fail 'release authority modules contain a live/network client'
+else
+  pass 'release authority modules contain no live/network client'
+fi
+if python3 -m scripts.newsletter_studio.publishing.release_authority status > .local/tmp/ns3k-authority.json 2>/dev/null; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/tmp/ns3k-authority.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: authority status unreadable: {exc}')
+    sys.exit(2)
+print(f"PASS: authority mode={data.get('mode')} liveWrites={data.get('liveWritesEnabled')} build={data.get('buildSupportsLiveWrites')} publicKey={data.get('publicKeyInstalled')} privateKey={data.get('privateKeyReady')}")
+if data.get('liveWritesEnabled') is not False:
+    print('FAIL: authority status does not report live writes disabled')
+    sys.exit(1)
+if data.get('buildSupportsLiveWrites') is not False:
+    print('FAIL: authority status reports an activated build')
+    sys.exit(1)
+if not any('BUILD_SUPPORTS_LIVE_WRITES' in str(item) for item in data.get('blockers') or []):
+    print('FAIL: authority status does not name the build activation blocker')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'NS3-K authority status is production-capable and not activated'; else fail 'NS3-K authority status is red'; fi
+else
+  fail 'NS3-K authority status command failed'
+fi
+rm -f .local/tmp/ns3k-authority.json
+
 section 'Discoverability'
 grep -Fq -- 'newsletter-studio-3b.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-B design studio' || fail 'production guide missing the NS3-B studio link'
@@ -763,6 +811,8 @@ grep -Fq -- 'newsletter-studio-3g.md' docs/programs/homeroom-newsletter-producti
   && pass 'production guide links the NS3-G editorial phase' || fail 'production guide missing the NS3-G link'
 grep -Fq -- 'newsletter-studio-3h.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-H preflight phase' || fail 'production guide missing the NS3-H link'
+grep -Fq -- 'newsletter-studio-3k.md' docs/programs/homeroom-newsletter-production-guide.md \
+  && pass 'production guide links the NS3-K authority phase' || fail 'production guide missing the NS3-K link'
 grep -Fq -- '--newsletter-studio-status' bin/chief-of-staff \
   && pass 'CLI exposes --newsletter-studio-status' || fail 'CLI missing --newsletter-studio-status'
 grep -Fq -- '"--newsletter-studio-status"' assistant/chief-of-staff/v1/command-surface-manifest.json \
@@ -781,6 +831,8 @@ grep -Fq -- 'newsletter-studio-3g.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-G studio doc' || fail 'command index missing the NS3-G studio doc'
 grep -Fq -- 'newsletter-studio-3h.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-H studio doc' || fail 'command index missing the NS3-H studio doc'
+grep -Fq -- 'newsletter-studio-3k.md' docs/chief-of-staff-command-index-v1.md \
+  && pass 'command index links the NS3-K studio doc' || fail 'command index missing the NS3-K studio doc'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-B' docs/build-queue.md \
   && pass 'build queue records the NS3-B milestone' || fail 'build queue missing the NS3-B milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-C' docs/build-queue.md \
@@ -795,6 +847,8 @@ grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-G' docs/build-queue.md \
   && pass 'build queue records the NS3-G milestone' || fail 'build queue missing the NS3-G milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-H' docs/build-queue.md \
   && pass 'build queue records the NS3-H milestone' || fail 'build queue missing the NS3-H milestone'
+grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-K' docs/build-queue.md \
+  && pass 'build queue records the NS3-K milestone' || fail 'build queue missing the NS3-K milestone'
 
 section 'Governance'
 grep -Fq -- 'newsletter-studio ' config/apps-allowlist.txt \

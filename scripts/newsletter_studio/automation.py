@@ -146,8 +146,17 @@ def build_report(week: str, *, today: date | None = None) -> dict[str, Any]:
           "Instructional days in this week", f"{instructional_days} day(s)")
     if track_out:
         check("track-out", "WARN", "Track-out boundary", "This week overlaps a track-out period.")
-    check("draft-state", "PASS" if state.get("draft") and not state.get("corruption") else "WARN",
-          "Saved draft", "corrupt draft" if state.get("corruption") else ("saved" if state.get("draft") else "no saved draft"))
+    week_entry = next((item for item in state.get("weeks") or [] if item.get("code") == code), None)
+    has_saved_draft = bool(week_entry and week_entry.get("hasDraft"))
+    if state.get("corruption"):
+        draft_detail, draft_status = "corrupt draft", "WARN"
+    elif has_saved_draft:
+        draft_detail, draft_status = "saved studio draft", "PASS"
+    elif state.get("draft"):
+        draft_detail, draft_status = "no saved studio draft; seeded from the canonical plan", "WARN"
+    else:
+        draft_detail, draft_status = "no saved draft", "WARN"
+    check("draft-state", draft_status, "Saved draft", draft_detail)
     validation = summary.get("validationResult")
     check("required-sections", "PASS" if validation == "PASS" else "WARN",
           "Required sections and validation", str(validation))
@@ -156,8 +165,13 @@ def build_report(week: str, *, today: date | None = None) -> dict[str, Any]:
         check("missing-sections", "WARN", "Missing content", ", ".join(missing))
     check("family-links", "PASS" if summary.get("quickLinks") == 11 else "WARN",
           "Family Quick Links", f"{summary.get('quickLinks', 0)}/11")
-    check("editorial-verification", "PASS" if (preparation.get("readiness") == "PASS") else "WARN",
-          "Editorial verification", str(preparation.get("readiness") or preparation.get("error") or "not run"))
+    prep_readiness = preparation.get("readiness")
+    check(
+        "editorial-verification",
+        "PASS" if prep_readiness == "PASS" else ("FAIL" if prep_readiness == "FAIL" else "WARN"),
+        "Editorial verification",
+        str(prep_readiness or preparation.get("error") or "not run"),
+    )
     check("theme", "PASS" if draft.get("theme") else "WARN", "Selected theme",
           str((draft.get("theme") or {}).get("id") if isinstance(draft.get("theme"), dict) else draft.get("theme")))
     print_cert = (latest or {}).get("printCertification") or {}

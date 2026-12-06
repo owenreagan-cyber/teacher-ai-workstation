@@ -222,7 +222,12 @@ def test_page_release_verifies_readback() -> None:
         confirmation=f"PUBLISH {WEEK} PAGE", transport=transport, now=NOW,
     )
     ok(result["status"] == "PUBLISHED_VERIFIED", f"page release status: {result['status']}")
-    ok(result["displayStatus"] == "PUBLISHED — READBACK VERIFIED", "verified display status")
+    ok(
+        result["displayStatus"].startswith("SIMULATED VERIFIED")
+        and "PUBLISHED" in result["displayStatus"]
+        and "READBACK VERIFIED" in result["displayStatus"],
+        "verified display status identifies a simulation, not a live publication",
+    )
     ok(result["readback"]["checks"]["bodySha256"], "readback body hash matches")
     ok(transport.pages[(COURSE, slug())]["body"] == HTML, "fake page updated")
     ok(transport._write_counts["PUT"] == 1, "exactly one PUT on the fake transport")

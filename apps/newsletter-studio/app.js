@@ -2007,7 +2007,9 @@ function renderReadinessTarget(data) {
     publishRow("Evidence", `${verify.evidence || "none"} · live verified ${verify.liveVerified ? "yes" : "no"}`),
     publishRow("Course", target.course ? `${target.course.courseName} (${target.courseId})` : (target.courseId || "—")),
     publishRow("Page id / slug", `${target.pageId || "—"} · ${target.pageSlug || "—"}`),
-    publishRow("Front page", (verify.frontPage || {}).currentFrontPageId || "none recorded"),
+    publishRow("Front page", (verify.frontPage || {}).currentFrontPageSlug
+      ? `${verify.frontPage.currentFrontPageSlug} (${verify.frontPage.currentFrontPageId})`
+      : ((verify.frontPage || {}).currentFrontPageId || "none recorded")),
     publishRow("Canvas writes", verify.canvasWrites ?? 0),
   );
   if (verify.detail) box.append(el("p", { class: "muted", text: verify.detail }));

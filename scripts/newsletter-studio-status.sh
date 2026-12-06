@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Newsletter Studio 3.0 (NS3-A/B/C/D + NS3-E production readiness) status.
+# Newsletter Studio 3.0 (NS3-A/B/C/D/E + NS3-F production verification) status.
 # Static, repo-local, read-only.
 set -uo pipefail
 
@@ -40,6 +40,7 @@ for file in apps/newsletter-studio/index.html \
             scripts/newsletter_studio/publishing/transport.py \
             scripts/newsletter_studio/publishing/front_page.py \
             scripts/newsletter_studio/automation.py \
+            scripts/newsletter_studio/release_packet.py \
             config/curriculum/canvas/themes/homeroom-layout-presets-2026-2027.json \
             tests/newsletter_studio/test_service.py \
             tests/newsletter_studio/test_design.py \
@@ -51,12 +52,14 @@ for file in apps/newsletter-studio/index.html \
             tests/newsletter_studio/ns3d_qa.cjs \
             tests/newsletter_studio/test_ns3e.py \
             tests/newsletter_studio/ns3e_qa.cjs \
+            tests/newsletter_studio/test_ns3f.py \
             tests/newsletter_studio/make_print_fixtures.py \
             docs/programs/newsletter-studio-3a.md \
             docs/programs/newsletter-studio-3b.md \
             docs/programs/newsletter-studio-3c.md \
             docs/programs/newsletter-studio-3d.md \
-            docs/programs/newsletter-studio-3e.md; do
+            docs/programs/newsletter-studio-3e.md \
+            docs/programs/newsletter-studio-3f.md; do
   check_file "$file"
 done
 
@@ -421,6 +424,84 @@ else
   warn 'NS3-E browser QA evidence not generated on this machine'
 fi
 
+section 'NS3-F target verification and release packet'
+for marker in 'build_target_contract' 'verify_contract' 'VERIFIED_TARGET' 'frontPageSelectionRequired'; do
+  grep -Fq -- "$marker" scripts/newsletter_studio/publishing/verification.py \
+    && pass "target contract covers ${marker}" || fail "target contract missing ${marker}"
+done
+for marker in 'find_page_strict' 'list_pages_strict' 'get_course_strict'; do
+  grep -Fq -- "$marker" scripts/canvas_llm_intake/canvas_readonly.py \
+    && pass "read-only client exposes ${marker}" || fail "read-only client missing ${marker}"
+done
+grep -Fq -- 'SIMULATED VERIFIED' scripts/newsletter_studio/publishing/release.py \
+  && pass 'simulated releases are labelled SIMULATED VERIFIED' || fail 'simulated release label missing'
+grep -Fq -- 'NOT AUTHORIZED FOR LIVE PUBLICATION' scripts/newsletter_studio/release_packet.py \
+  && pass 'approval packet states NOT AUTHORIZED' || fail 'packet authorization statement missing'
+grep -Fq -- 'beforeStateSha256' scripts/newsletter_studio/release_packet.py \
+  && pass 'packet binds the live before-state' || fail 'packet before-state binding missing'
+if [[ -f .local/newsletter-studio/publishing/verification/q2w9.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/newsletter-studio/publishing/verification/q2w9.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: live verification evidence unreadable: {exc}')
+    sys.exit(2)
+page = data.get('page') or {}
+front = data.get('frontPage') or {}
+print(f"PASS: live target {data.get('targetStatus')} · liveVerified={data.get('liveVerified')} · writes={data.get('canvasWrites')} · page={page.get('pageSlug')} · front={front.get('currentFrontPageSlug')}")
+if data.get('targetStatus') != 'PAGE VERIFIED':
+    print('FAIL: live target is not PAGE VERIFIED')
+    sys.exit(1)
+if data.get('liveVerified') is not True:
+    print('FAIL: live target is not verified')
+    sys.exit(1)
+if data.get('canvasWrites') != 0:
+    print('FAIL: verification wrote to Canvas')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'live read-only target evidence is green'; else fail 'live read-only target evidence is red'; fi
+else
+  warn 'live read-only target evidence not generated on this machine'
+fi
+if [[ -f .local/newsletter-studio/release-packet/q2w9/packet.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/newsletter-studio/release-packet/q2w9/packet.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: release packet unreadable: {exc}')
+    sys.exit(2)
+auth = data.get('authorization') or {}
+print(f"PASS: release packet {data.get('status')} · liveAuthorized={auth.get('livePublicationAuthorized')} · teacherApproval={auth.get('teacherApprovalIssued')}")
+if auth.get('livePublicationAuthorized') is not False:
+    print('FAIL: release packet claims live authorization')
+    sys.exit(1)
+if auth.get('teacherApprovalIssued') is not False:
+    print('FAIL: release packet claims a teacher approval')
+    sys.exit(1)
+if data.get('status') not in ('NOT_READY', 'BLOCKED_TARGET', 'READY_FOR_OWNER_REVIEW'):
+    print('FAIL: release packet status is unknown')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'release packet is local and not an approval'; else fail 'release packet evidence is red'; fi
+else
+  warn 'NS3-F release packet not generated in the default .local home'
+fi
+if [[ -f .local/newsletter-studio/qa/ns3f/q2w9-print-summary.json ]]; then
+  python3 - <<'PY'
+import json, sys
+data = json.load(open('.local/newsletter-studio/qa/ns3f/q2w9-print-summary.json', encoding='utf-8'))
+print(f"PASS: Q2W9 print certification {data.get('status')} pages={data.get('pages')} size={data.get('pageSize')} findings={len(data.get('findings') or [])}")
+if data.get('status') != 'PASS' or data.get('findings'):
+    print('FAIL: Q2W9 print certification is not PASS')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'Q2W9 candidate print certification is green'; else fail 'Q2W9 print certification is red'; fi
+else
+  warn 'Q2W9 candidate print certification not generated on this machine'
+fi
+
 section 'Discoverability'
 grep -Fq -- 'newsletter-studio-3b.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-B design studio' || fail 'production guide missing the NS3-B studio link'
@@ -430,6 +511,8 @@ grep -Fq -- 'newsletter-studio-3d.md' docs/programs/homeroom-newsletter-producti
   && pass 'production guide links the NS3-D approval workflow' || fail 'production guide missing the NS3-D link'
 grep -Fq -- 'newsletter-studio-3e.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-E readiness workflow' || fail 'production guide missing the NS3-E link'
+grep -Fq -- 'newsletter-studio-3f.md' docs/programs/homeroom-newsletter-production-guide.md \
+  && pass 'production guide links the NS3-F verification phase' || fail 'production guide missing the NS3-F link'
 grep -Fq -- '--newsletter-studio-status' bin/chief-of-staff \
   && pass 'CLI exposes --newsletter-studio-status' || fail 'CLI missing --newsletter-studio-status'
 grep -Fq -- '"--newsletter-studio-status"' assistant/chief-of-staff/v1/command-surface-manifest.json \
@@ -442,6 +525,8 @@ grep -Fq -- 'newsletter-studio-3d.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-D studio doc' || fail 'command index missing the NS3-D studio doc'
 grep -Fq -- 'newsletter-studio-3e.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-E studio doc' || fail 'command index missing the NS3-E studio doc'
+grep -Fq -- 'newsletter-studio-3f.md' docs/chief-of-staff-command-index-v1.md \
+  && pass 'command index links the NS3-F studio doc' || fail 'command index missing the NS3-F studio doc'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-B' docs/build-queue.md \
   && pass 'build queue records the NS3-B milestone' || fail 'build queue missing the NS3-B milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-C' docs/build-queue.md \
@@ -450,6 +535,8 @@ grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-D' docs/build-queue.md \
   && pass 'build queue records the NS3-D milestone' || fail 'build queue missing the NS3-D milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-E' docs/build-queue.md \
   && pass 'build queue records the NS3-E milestone' || fail 'build queue missing the NS3-E milestone'
+grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-F' docs/build-queue.md \
+  && pass 'build queue records the NS3-F milestone' || fail 'build queue missing the NS3-F milestone'
 
 section 'Governance'
 grep -Fq -- 'newsletter-studio ' config/apps-allowlist.txt \

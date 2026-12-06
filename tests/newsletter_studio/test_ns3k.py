@@ -43,7 +43,7 @@ PAGE_ID = "synthetic-page-q2w9"
 SLUG = "q2w9-december-14-18-2026"
 TITLE = "Q2W9 - December 14–18, 2026"
 BEFORE = "<p>synthetic before-state agenda</p>"
-HTML = '<div data-hn-section="hero-banner"><h1>Synthetic signed release candidate</h1></div>' 
+HTML = '<div data-hn-section="hero-banner"><h1>Synthetic signed release candidate</h1></div>'
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
 

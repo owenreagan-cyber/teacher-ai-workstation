@@ -103,22 +103,39 @@ def build_preview(week: str, artifact: dict[str, Any] | None = None) -> dict[str
     missing = [item for item in required if item not in section_ids]
     validation = artifact.get("validation") or {}
     checks = validation.get("checks") or []
+    by_code = {item.get("code"): item.get("status") for item in checks if isinstance(item, dict)}
+    contrast_failures = None
+    if "contrast-aa" in by_code:
+        contrast_failures = 0 if by_code.get("contrast-aa") == "PASS" else 1
+    seen: dict[str, int] = {}
+    for section_id in section_ids:
+        seen[section_id] = seen.get(section_id, 0) + 1
+    duplicates = sorted([section_id for section_id, count in seen.items() if count > 1])
+    print_fragment = ""
+    marker = '<main aria-label="Compact family print edition">'
+    if marker in print_html and "</main>" in print_html:
+        print_fragment = print_html.split(marker, 1)[1].rsplit("</main>", 1)[0]
+    print_fingerprint = integrity.fingerprint(print_fragment) if print_fragment else {}
     quick_links = _family_quick_links(html)
     return {
         "html": html,
         "printPreview": print_html,
         "fingerprint": fingerprint,
-        "printFingerprint": {"sourceFingerprint": fingerprint["contentHash"]},
+        "printFingerprint": {
+            "sourceFingerprint": print_fingerprint.get("contentHash"),
+            "contentHash": print_fingerprint.get("contentHash"),
+            "structureHash": print_fingerprint.get("structureHash"),
+        },
         "summary": {
             "validationResult": validation.get("result") or "UNKNOWN",
             "quickLinks": quick_links,
-            "contrastFailures": 0,
+            "contrastFailures": contrast_failures,
             "checks": checks,
             "sections": {
                 "required": len(required),
                 "found": len([item for item in required if item in section_ids]),
                 "missing": missing,
-                "duplicates": [],
+                "duplicates": duplicates,
                 "all": section_ids,
             },
         },
@@ -131,7 +148,7 @@ def freeze_canonical_candidate(week: str, contract: dict[str, Any], *, print_cer
     preview_payload = build_preview(week, artifact)
     plan = service.state(week).get("draft") or {}
     preparation = service.preparation(week)
-    target = targets.target_from_contract(contract)
+    target = targets.target_from_contract(contract, week=week)
     candidate = models.freeze_candidate(
         week=week, plan=plan, preview=preview_payload, preparation=preparation, target=target,
         print_certification=print_certification,
@@ -143,7 +160,7 @@ def _unresolved_verification(week: str) -> list[dict[str, Any]]:
     plan = service.state(week).get("draft") or {}
     items = []
     for item in plan.get("verification") or []:
-        if str(item.get("status") or "").upper() in ("NEEDS_VERIFICATION", "CONFLICT", "UNVERIFIED"):
+        if str(item.get("status") or "").upper() in ("NEEDS_VERIFICATION", "CONFLICT", "UNVERIFIED", "SOURCE_UNAVAILABLE"):
             items.append({"id": item.get("id"), "item": item.get("item"), "detail": item.get("detail"), "status": item.get("status")})
     for event in plan.get("importantDates") or []:
         if event.get("verificationRequired"):
@@ -210,7 +227,9 @@ def build_packet(
 
     if contract.get("status") != "VERIFIED_TARGET":
         block("TARGET_NOT_VERIFIED", "Verified live target", "; ".join(contract.get("blockers") or []))
-    if contract_check is not None and not contract_check.get("valid"):
+    if contract_check is None:
+        block("TARGET_NOT_REVALIDATED", "Target not re-verified in this session", "Build the packet with --live so the contract is re-read and compared before release evidence is issued.")
+    elif not contract_check.get("valid"):
         block("TARGET_CHANGED", "Target re-verification", "; ".join(contract_check.get("reasons") or []))
     if contract.get("frontPageSelectionRequired"):
         warn(
@@ -230,6 +249,11 @@ def build_packet(
         )
     if (artifact.get("validation") or {}).get("result") != "PASS":
         block("CANDIDATE_VALIDATION", "Canonical candidate validation", str((artifact.get("validation") or {}).get("result")))
+    if (preparation.get("readiness") or "").upper() == "FAIL":
+        block("EDITORIAL_READINESS", "Editorial verification readiness", "Preparation readiness is FAIL; resolve the unresolved verification items before release.")
+    expected_print_hash = models.sha_text(preview_payload["printPreview"])
+    if preview_payload["printFingerprint"].get("sourceFingerprint") != preview_payload["fingerprint"]["contentHash"]:
+        block("PRINT_FRAGMENT_MISMATCH", "Print and digital semantic fingerprints", "The print document fragment does not match the digital content fingerprint.")
     if preview_payload["summary"]["sections"]["missing"]:
         block("MISSING_SECTIONS", "Required sections", ", ".join(preview_payload["summary"]["sections"]["missing"]))
     if preview_payload["summary"]["quickLinks"] != 11:
@@ -238,6 +262,8 @@ def build_packet(
         warnings.append({"code": "PRINT_NOT_CERTIFIED", "label": "Print PDF certification for this candidate", "detail": "NOT RUN in the packet build; run the print certification step before release."})
     elif print_certification.get("status") != "PASS":
         block("PRINT_CERTIFICATION", "Print PDF certification", str(print_certification.get("status")))
+    elif print_certification.get("printHtmlSha256") and print_certification["printHtmlSha256"] != expected_print_hash:
+        block("PRINT_CERTIFICATION_MISMATCH", "Print certification is for a different artifact", "The certified print HTML does not match the frozen candidate.")
     try:
         studio_matches = service.preview(week).get("fingerprint", {}).get("contentHash") == preview_payload["fingerprint"]["contentHash"]
     except Exception:  # noqa: BLE001 - a failed studio render is a packet warning, not a crash
@@ -370,11 +396,11 @@ def render_redacted_markdown(packet: dict[str, Any]) -> str:
         "",
         f"- Course: {target.get('courseName')} ({target.get('courseId')})",
         f"- Page: {target.get('pageTitle')} · `{target.get('pageSlug')}`",
-        f"- Published: {target.get('published')} · Front page: {target.get('frontPage')}",
+        f"- Published: {target.get('published')} · Target is current front page: {target.get('frontPage')}",
         f"- Current front page: `{target.get('currentFrontPageSlug')}`",
         f"- Front-page selection required: {target.get('frontPageSelectionRequired')}",
         f"- Verified: {target.get('verifiedAt')} · live={target.get('liveVerified')}",
-        f"- Contract: {target.get('contractId')}",
+        f"- Contract: {target.get('contractId')} · re-verified in this build: {bool((target.get('contractCheck') or {}).get('valid'))}",
         "",
         "## Candidate",
         "",
@@ -472,21 +498,37 @@ def _cli(argv: list[str]) -> int:
 
     client = None
     report = verification.verification_summary(args.week)
-    contract = verification.load_contract(args.week)
+    contract = None if args.live else verification.load_contract(args.week)
     contract_check = None
     if args.live:
         client, error = verification.open_live_readonly_client()
         if client is None:
             print(json.dumps({"week": args.week, "status": STATUS_BLOCKED, "reason": error}, indent=2))
             return 1
-        report = verification.verify_target(args.week, client=client, evidence="live")
-        if report.get("targetStatus") == verification.STATUS_PAGE_VERIFIED:
-            contract = verification.build_target_contract(report)
-            baseline = targets.baseline_evidence_path(args.week, str(contract.get("bodySha256") or ""))
-            if baseline:
-                contract["baselineEvidencePath"] = baseline
-            verification.save_contract(contract)
-            contract_check = verification.verify_contract(contract, client=client, cache=True)
+        report = verification.verify_target(
+            args.week, client=client, evidence="live",
+            announcement_title=args.announcement_title,
+        )
+        if report.get("targetStatus") != verification.STATUS_PAGE_VERIFIED or report.get("liveVerified") is not True:
+            print(json.dumps({
+                "week": args.week, "status": STATUS_BLOCKED,
+                "reason": f"live target verification is {report.get('targetStatus')}; no packet was built from stale evidence",
+                "verification": {"targetStatus": report.get("targetStatus"), "liveVerified": report.get("liveVerified")},
+            }, indent=2))
+            return 1
+        contract = verification.build_target_contract(report)
+        baseline = targets.baseline_evidence_path(args.week, str(contract.get("bodySha256") or ""))
+        if baseline:
+            contract["baselineEvidencePath"] = baseline
+        contract_check = verification.verify_contract(contract, client=client, cache=False)
+        if not contract_check.get("valid"):
+            print(json.dumps({
+                "week": args.week, "status": STATUS_BLOCKED,
+                "reason": "target contract failed immediate re-verification",
+                "reasons": contract_check.get("reasons"),
+            }, indent=2))
+            return 1
+        verification.save_contract(contract)
     if contract is None:
         print(json.dumps({"week": args.week, "status": STATUS_BLOCKED, "reason": "no verified target contract; run with --live"}, indent=2))
         return 1

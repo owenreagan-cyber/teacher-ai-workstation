@@ -290,7 +290,7 @@ def execute_front_page_release(
         report["reconciliationRequired"] = report["writeAttempted"]
     finally:
         _release_lock(lock)
-    if report["status"].endswith("_VERIFIED") and getattr(transport, "transport", "") != "live":
+    if report["status"].endswith("_VERIFIED") and getattr(transport, "transport", "") != "live" and "SIMULATED" not in report["displayStatus"]:
         report["displayStatus"] = f"SIMULATED VERIFIED — {report['displayStatus']}"
     atomic_write(RELEASE_ROOT / candidate["week"] / f"{release_id}.json", report)
     audit.record(

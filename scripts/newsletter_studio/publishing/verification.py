@@ -141,6 +141,7 @@ def verify_target(
         "announcement": {"status": STATUS_SOURCE_UNAVAILABLE},
         "targetStatus": STATUS_SOURCE_UNAVAILABLE,
         "canvasWrites": 0,
+        "sourceClient": type(client).__name__ if client is not None else None,
         "detail": "",
     }
     if evidence is not None and evidence not in ("live", "fixture", "none"):
@@ -216,16 +217,19 @@ def verify_target(
             _check(checks, "front-page", "FAIL", "Current front page", f"{len(front_pages)} pages report front_page")
         else:
             current = front_pages[0] if front_pages else None
+            pages_truncated = len(pages) >= 100
             report["frontPage"] = {
                 "status": STATUS_FRONT_PAGE_VERIFIED,
-                "frontPageKnown": True,
+                "frontPageKnown": not pages_truncated,
+                "pagesTruncated": pages_truncated,
                 "frontPageSet": current is not None,
                 "currentFrontPageId": str((current or {}).get("page_id") or (current or {}).get("id") or "") or None,
                 "currentFrontPageSlug": (current or {}).get("url"),
                 "targetIsFrontPage": bool(current and report["page"].get("pageId") == str(current.get("page_id") or current.get("id"))),
             }
-            _check(checks, "front-page", "PASS", "Current front page",
-                   report["frontPage"]["currentFrontPageId"] or "no page is set as the front page")
+            _check(checks, "front-page", "PASS" if not pages_truncated else "WARN", "Current front page",
+                   (report["frontPage"]["currentFrontPageId"] or "no page is set as the front page")
+                   + (" (page index hit the 100-item read limit; front-page state is not proven)" if pages_truncated else ""))
 
         try:
             live_announcements = view.list_announcements(course_id)
@@ -409,7 +413,7 @@ def build_target_contract(
     if front.get("status") != STATUS_FRONT_PAGE_VERIFIED:
         blockers.append("current front page is not verified")
     if front.get("status") == STATUS_FRONT_PAGE_VERIFIED and front.get("frontPageKnown") is not True:
-        blockers.append("current front page state is unknown")
+        blockers.append("current front page state is unknown (page index was truncated)")
     contract_body = {
         "schemaVersion": CONTRACT_SCHEMA,
         "week": report.get("week"),

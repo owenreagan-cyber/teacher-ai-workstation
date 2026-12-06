@@ -212,6 +212,8 @@ def test_target_from_contract_fails_closed() -> None:
     ok(target["pageId"] == PAGE_ID and target["liveVerified"] is True, "verified contract becomes a live target")
     ok(target["baselineBodySha256"] == sha(BASELINE), "target binds the live before-state")
     ok(target["verificationContractId"] == contract["contractId"], "target records the contract")
+    expect_error(lambda: targets.target_from_contract(dict(contract, evidence="fixture")), "TARGET_CONTRACT_UNVERIFIED", "contract without live evidence")
+    expect_error(lambda: targets.target_from_contract(contract, week="Q2W8"), "TARGET_CONTRACT_WEEK_MISMATCH", "contract for another week")
     ok(targets.validate_target(target, week=WEEK)["valid"], "target passes canonical slug/course validation")
 
 
@@ -259,6 +261,18 @@ def test_packet_is_not_an_approval_and_lists_blockers() -> None:
     ok(packet["status"] in ("NOT_READY", "BLOCKED_TARGET"), "packet is not READY without approvals and editorial verification")
     codes = {item["code"] for item in packet["blockers"]}
     ok("TEACHER_APPROVAL_REQUIRED" in codes, "packet blocks on teacher approval")
+    ok("TARGET_NOT_REVALIDATED" in codes, "packet blocks when the target was not re-verified in this session")
+    invalid = release_packet.build_packet(
+        WEEK, contract=contract,
+        contract_check={"valid": False, "reasons": ["page body changed"], "canvasWrites": 0},
+    )
+    ok("TARGET_CHANGED" in {item["code"] for item in invalid["blockers"]}, "a failed re-verification blocks the packet")
+    mismatched_print = release_packet.build_packet(
+        WEEK, contract=contract,
+        contract_check={"valid": True, "reasons": [], "canvasWrites": 0},
+        print_certification={"status": "PASS", "printHtmlSha256": "0" * 64},
+    )
+    ok("PRINT_CERTIFICATION_MISMATCH" in {item["code"] for item in mismatched_print["blockers"]}, "print certification must match the frozen artifact")
     ok("UNRESOLVED_VERIFICATION" in codes, "packet preserves unresolved verification flags")
     ok(any(item["code"] == "FRONT_PAGE_SELECTION_REQUIRED" for item in packet["warnings"]), "front-page selection is a separate warning")
     ok(packet["candidate"]["htmlSha256"] == sha((Path(os.environ["NEWSLETTER_STUDIO_OUTBOX"]) / WEEK.lower() / "premium-candidate-gold" / "Homeroom.html").read_text()), "packet binds the exact artifact")
@@ -275,6 +289,7 @@ def test_packet_ready_requires_no_blockers_and_records_print() -> None:
     contract = contract_for()
     packet = release_packet.build_packet(
         WEEK, contract=contract,
+        contract_check={"valid": True, "reasons": [], "canvasWrites": 0},
         print_certification={"status": "PASS", "pages": 4, "pageSize": {"width": 612, "height": 792}, "findings": []},
     )
     ok(packet["print"]["certification"]["status"] == "PASS", "print certification recorded")

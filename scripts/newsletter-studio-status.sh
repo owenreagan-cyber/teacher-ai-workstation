@@ -445,8 +445,8 @@ import json, sys
 try:
     data = json.load(open('.local/newsletter-studio/publishing/verification/q2w9.json', encoding='utf-8'))
 except Exception as exc:
-    print(f'WARN: live verification evidence unreadable: {exc}')
-    sys.exit(0)
+    print(f'FAIL: live verification evidence unreadable: {exc}')
+    sys.exit(2)
 page = data.get('page') or {}
 front = data.get('frontPage') or {}
 print(f"PASS: live target {data.get('targetStatus')} · liveVerified={data.get('liveVerified')} · writes={data.get('canvasWrites')} · page={page.get('pageSlug')} · front={front.get('currentFrontPageSlug')}")
@@ -470,8 +470,8 @@ import json, sys
 try:
     data = json.load(open('.local/newsletter-studio/release-packet/q2w9/packet.json', encoding='utf-8'))
 except Exception as exc:
-    print(f'WARN: release packet unreadable: {exc}')
-    sys.exit(0)
+    print(f'FAIL: release packet unreadable: {exc}')
+    sys.exit(2)
 auth = data.get('authorization') or {}
 print(f"PASS: release packet {data.get('status')} · liveAuthorized={auth.get('livePublicationAuthorized')} · teacherApproval={auth.get('teacherApprovalIssued')}")
 if auth.get('livePublicationAuthorized') is not False:

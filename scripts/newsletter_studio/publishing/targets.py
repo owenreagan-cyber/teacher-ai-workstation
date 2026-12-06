@@ -118,18 +118,25 @@ def validate_target(target: dict[str, Any], *, week: str) -> dict[str, Any]:
     return {"valid": not issues, "issues": issues, "slug": slug}
 
 
-def target_from_contract(contract: dict[str, Any]) -> dict[str, Any]:
+def target_from_contract(contract: dict[str, Any], *, week: str | None = None) -> dict[str, Any]:
     """Convert a verified read-only target contract into a freeze target.
 
     Only ``VERIFIED_TARGET`` contracts are accepted. The result is the exact
     shape the NS3-D/E candidate freeze, approval, and preflight already bind.
     """
-    if not isinstance(contract, dict) or contract.get("status") != "VERIFIED_TARGET":
+    if (
+        not isinstance(contract, dict)
+        or contract.get("status") != "VERIFIED_TARGET"
+        or contract.get("liveVerified") is not True
+        or contract.get("evidence") != "live"
+    ):
         raise PublishingError(
-            "candidate freeze requires a VERIFIED_TARGET contract; live target identity is not proven",
+            "candidate freeze requires a live-verified VERIFIED_TARGET contract",
             code="TARGET_CONTRACT_UNVERIFIED",
             status=409,
         )
+    if week is not None and contract.get("week") not in (None, week):
+        raise PublishingError("verified target contract is for a different week", code="TARGET_CONTRACT_WEEK_MISMATCH", status=409)
     for key in ("courseId", "pageId", "pageSlug", "pageTitle", "bodySha256", "verifiedAt"):
         if contract.get(key) in (None, ""):
             raise PublishingError(f"verified target contract is missing {key}", code="TARGET_CONTRACT_INCOMPLETE", status=409)

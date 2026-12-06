@@ -88,6 +88,9 @@ class TrustedLivePageBodyWriter:
     ) -> dict[str, Any]:
         # Re-read immediately before transmission so a page change in the
         # window between verification and write aborts without a PUT.
+        if expected_published is None:
+            # Never guess. A live body write must preserve a verified state.
+            raise BeforeStateChanged("published expectation is required for a live write")
         current = self.get_page(course_id, page_id)
         if expected_before_sha256 and sha_text(current.get("body") or "") != expected_before_sha256:
             raise BeforeStateChanged("page body changed before transmission")
@@ -418,7 +421,10 @@ def execute_page_body_release(
             report["reportWriteFailed"] = True
             report["errors"].append(f"REPORT_WRITE_FAILED: {type(exc).__name__}: {exc}")
         _release_lock(lock)
-        if report["status"] == FAILED_STATUS and not report.get("writeAttempted"):
+        if report.get("simulated") or (report["status"] == FAILED_STATUS and not report.get("writeAttempted")):
+            # A simulated rehearsal has no live side effect and must not hold a
+            # candidate claim in the real production root. Failed pre-write runs
+            # are also safe to retry; uncertain real writes keep their claim.
             _release_claim(claim)
     return report
 

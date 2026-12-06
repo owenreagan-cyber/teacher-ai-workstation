@@ -546,6 +546,27 @@ def issue_with_target(candidate: dict, private: Path, public: Path, override: di
     )
 
 
+def test_live_writer_never_guesses_published_state() -> None:
+    class LiveClient:
+        transport = "live"
+        def get_page(self, course_id, page_id):
+            return {"page_id": page_id, "url": SLUG, "title": TITLE, "body": BEFORE, "published": True, "front_page": False}
+        def update_page(self, *args, **kwargs):
+            raise AssertionError("live writer must not PUT without a published expectation")
+
+    old = production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES
+    production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = True
+    try:
+        writer = production_release.TrustedLivePageBodyWriter(LiveClient())
+        try:
+            writer.update_page_body(COURSE, PAGE_ID, HTML)
+            ok(False, "live write without expected_published should fail")
+        except production_release.BeforeStateChanged as exc:
+            ok(exc.code == "BEFORE_STATE_CHANGED", "missing published expectation is blocked")
+    finally:
+        production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = old
+
+
 def test_authorization_survives_process_restart() -> None:
     candidate = freeze(); approve(candidate)
     private, public = keypair("keys-restart")

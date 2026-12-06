@@ -78,6 +78,14 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value === undefined ? null : value));
 }
 
+function hex6(value) {
+  const text = String(value || "");
+  if (/^#[0-9a-fA-F]{3}$/.test(text)) {
+    return `#${text[1]}${text[1]}${text[2]}${text[2]}${text[3]}${text[3]}`.toUpperCase();
+  }
+  return /^#[0-9a-fA-F]{6}$/.test(text) ? text.toUpperCase() : "#000000";
+}
+
 function deepMerge(base, override) {
   const result = clone(base || {});
   Object.entries(override || {}).forEach(([key, value]) => {
@@ -663,7 +671,7 @@ function renderPalette() {
   PALETTE.forEach(([token, label]) => {
     const value = String(tokens[token] || "#000000");
     const color = el("input", {
-      type: "color", value: /^#[0-9a-fA-F]{6}$/.test(value) ? value : "#000000",
+      type: "color", value: hex6(value),
       "aria-label": `${label} colour picker`,
     });
     const text = el("input", {
@@ -926,8 +934,10 @@ async function deleteCustomTheme() {
 
 async function restoreCustomTheme() {
   if (!state.customWorking.id) {
+    const record = themeRecord(state.designWorking.theme.customId || state.designWorking.theme.id);
+    const needsOverrides = record && (!record.builtin || record.id === "custom");
     state.designWorking.design = {};
-    state.designWorking.theme.overrides = {};
+    state.designWorking.theme.overrides = needsOverrides ? clone(record.tokens) : {};
     renderPalette();
     renderDesignControls();
     previewDesign();

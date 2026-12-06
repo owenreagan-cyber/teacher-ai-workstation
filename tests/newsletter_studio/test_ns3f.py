@@ -39,7 +39,7 @@ from scripts.newsletter_studio.publishing import (  # noqa: E402
 FAILURES: list[str] = []
 WEEK = "Q2W9"
 COURSE = 26429
-PAGE_ID = "798104"
+PAGE_ID = "synthetic-page-q2w9"
 SLUG = "q2w9-december-14-18-2026"
 TITLE = "Q2W9 - December 14–18, 2026"
 BASELINE = "<p>agenda placeholder</p>"
@@ -92,7 +92,7 @@ def seed_client(cls=FakeReadOnly, *, body: str = BASELINE, front: bool = False):
         "body": body, "published": True, "front_page": front,
     }
     client.pages[(COURSE, "q2w8-december-7-11-2026")] = {
-        "page_id": "798102", "url": "q2w8-december-7-11-2026", "course_id": COURSE,
+        "page_id": "synthetic-page-q2w8", "url": "q2w8-december-7-11-2026", "course_id": COURSE,
         "title": "Q2W8", "body": "<p>q2w8</p>", "published": True, "front_page": True,
     }
     if front:
@@ -144,7 +144,7 @@ def test_verification_uses_the_direct_page_body_and_strict_reads() -> None:
     ok(report["page"]["bodySha256"] == sha(BASELINE), f"body fingerprint comes from the direct page GET: {report['page'].get('bodySha256')}")
     ok(report["page"]["bodyPresent"] is True, "body present")
     ok(report["liveVerified"] is True, "live evidence with a body is live verified")
-    ok(report["frontPage"]["currentFrontPageId"] == "798102", "current front page is Q2W8")
+    ok(report["frontPage"]["currentFrontPageId"] == "synthetic-page-q2w8", "current front page is Q2W8")
     ok(report["frontPage"]["targetIsFrontPage"] is False, "target is not the front page")
 
     strict = verification.verify_target(WEEK, client=seed_client(StrictOnlyClient), evidence="live", cache=False)
@@ -172,7 +172,7 @@ def test_contract_binds_identity_and_front_page_state() -> None:
     ok(contract["courseId"] == COURSE, "course bound")
     ok(contract["pageId"] == PAGE_ID and contract["pageSlug"] == SLUG and contract["pageTitle"] == TITLE, "page identity bound")
     ok(contract["bodySha256"] == sha(BASELINE), "body hash bound")
-    ok(contract["frontPage"] is False and contract["currentFrontPageId"] == "798102", "front-page state bound")
+    ok(contract["frontPage"] is False and contract["currentFrontPageId"] == "synthetic-page-q2w8", "front-page state bound")
     ok(contract["frontPageSelectionRequired"] is True, "front-page selection is flagged as a separate operation")
     ok(contract["evidence"] == "live" and contract["liveVerified"] is True, "provenance bound")
     ok(contract["contractFingerprint"] and contract["contractId"], "contract fingerprint issued")

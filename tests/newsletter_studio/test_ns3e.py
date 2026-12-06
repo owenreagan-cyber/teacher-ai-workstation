@@ -384,6 +384,41 @@ def test_read_only_view_blocks_mutations() -> None:
     ok(view.issued() == ["list_pages"], "guard records only issued read methods")
 
 
+def test_concurrent_release_is_blocked_by_the_lock() -> None:
+    candidate, transport, report = ready_page(html="<p>lock probe</p>")
+    lock = preflight.lock_path(candidate["candidateId"], scopes.PAGE_BODY_UPDATE)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("busy", encoding="utf-8")
+    try:
+        expect_error(
+            lambda: release.execute_page_release(
+                candidate["candidateId"], preflight_id=report["preflightId"],
+                confirmation=f"PUBLISH {WEEK} PAGE", transport=transport, now=NOW,
+                scope=scopes.PAGE_BODY_UPDATE,
+            ),
+            "RELEASE_IN_PROGRESS", "concurrent release",
+        )
+    finally:
+        lock.unlink(missing_ok=True)
+    ok(transport._write_counts["PUT"] == 0, "a blocked concurrent release performs no write")
+
+
+def test_service_rejects_live_requests() -> None:
+    from scripts.newsletter_studio import service
+
+    ensure_week_ready()
+    try:
+        service.execute_scope_release(
+            WEEK, scopes.PAGE_BODY_UPDATE, preflight_id="pf-anything",
+            confirmation=f"PUBLISH {WEEK} PAGE", live=True,
+        )
+        ok(False, "service live release should have failed")
+    except service.StudioError as exc:
+        ok(exc.code == "LIVE_WRITES_DISABLED", f"service live release code: {exc.code}")
+    except Exception as exc:  # noqa: BLE001
+        ok(False, f"service live release raised {type(exc).__name__}: {exc}")
+
+
 # --------------------------------------------------------------------------- front page
 
 

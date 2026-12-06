@@ -14,3 +14,4 @@ phase23-teacher-workspace Phase 23 teacher workspace front end (local planning d
 unified-weekly-production Phase 26 unified weekly production workstation front end.
 chief-desktop Chief of Staff desktop window (Electron + React, D-006), a client of the cos core.
 raycast-chief-of-staff Chief of Staff Raycast launcher (D-006: launcher only), calls the local cos CLI.
+newsletter-studio Newsletter Studio 3.0 teacher UI: local drafts, live preview, validation, and local candidate export at /studio; no Canvas writes, no announcement, no live transport.

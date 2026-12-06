@@ -316,6 +316,24 @@ async function studioChecks(browser) {
     error: !document.querySelector("#preview-error").hidden,
   }));
   ok(customReset.theme && !customReset.error, "studio: restoring the neutral custom theme keeps a valid palette");
+  await page.click("#custom-restore");
+  await page.waitForTimeout(700);
+  const customRestore = await page.evaluate(() => ({
+    theme: document.querySelector("#preview-frame").srcdoc.includes('data-hn-theme="custom"'),
+    error: !document.querySelector("#preview-error").hidden,
+  }));
+  ok(customRestore.theme && !customRestore.error, "studio: custom-theme restore keeps the neutral custom base valid");
+
+  // A three-digit hex entry normalizes the colour swatch instead of turning it black.
+  await page.evaluate(() => {
+    const text = document.querySelector('#palette-grid input[type="text"]');
+    text.value = "#123";
+    text.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.waitForTimeout(300);
+  const swatch = await page.locator('#palette-grid input[type="color"]').first().inputValue();
+  ok(swatch.toLowerCase() === "#112233", `studio: three-digit hex normalizes the colour swatch (${swatch})`);
+  await page.click("#design-discard");
   await page.locator(".theme-card", { hasText: "Evergreen & Gold" }).click();
   await page.waitForFunction(
     () => document.querySelector("#preview-frame").srcdoc.includes('data-hn-theme="christmas-evergreen"'),

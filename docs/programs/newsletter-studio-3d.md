@@ -54,8 +54,10 @@ Status: `bin/chief-of-staff --newsletter-studio-status`
    reads back the page and verifies id, title, slug, published state, and body
    hash. No success is reported without a matching read-back.
 6. **Reconcile or recover.** A partial/unknown result can be reconciled
-   read-only. Recovery is prepared from the saved backup and is explicitly
-   `liveWriteAuthorized: false`.
+   read-only. In a dry run, reconciliation starts its fake sandbox from the
+   released candidate body so it audits the observed post-write state instead
+   of the pre-write baseline. Recovery is prepared from the saved backup and is
+   explicitly `liveWriteAuthorized: false`.
 7. **Announcements are separate.** Save an announcement draft, approve it, run
    announcement preflight, and run its own dry-run release. Page approval never
    authorizes an announcement.

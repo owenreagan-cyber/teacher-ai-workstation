@@ -70,17 +70,24 @@ def _latest_release(candidate_id: str, scope: str) -> dict[str, Any] | None:
     return matches[0] if matches else None
 
 
-def sandbox_transport(candidate: dict[str, Any]) -> FakeDeployClient:
+def sandbox_transport(candidate: dict[str, Any], *, body: str | None = None) -> FakeDeployClient:
+    """Build a fake Canvas for a dry run.
+
+    ``body`` defaults to the recorded pre-write baseline (the state a preflight
+    or release should start from). Reconciliation passes the released candidate
+    body so it audits the observed post-write state rather than the baseline.
+    """
     target = candidate.get("target") or {}
     course_id = int(target.get("courseId") or 26429)
     page_id = str(target.get("pageId") or "")
     if not page_id:
         raise PublishingError("Cannot dry-run: candidate target page is unresolved.", code="TARGET_UNRESOLVED", status=409)
     transport = FakeDeployClient(courses={course_id: {"id": course_id, "name": "Homeroom", "workflow_state": "available"}})
-    baseline = ""
-    baseline_path = RECOVERY_ROOT.parent / "candidates" / candidate["candidateId"] / "baseline.html"
-    if baseline_path.exists():
-        baseline = baseline_path.read_text(encoding="utf-8")
+    baseline = body or ""
+    if body is None:
+        baseline_path = RECOVERY_ROOT.parent / "candidates" / candidate["candidateId"] / "baseline.html"
+        if baseline_path.exists():
+            baseline = baseline_path.read_text(encoding="utf-8")
     transport.pages[(course_id, target.get("pageSlug"))] = {
         "page_id": page_id, "url": target.get("pageSlug"), "course_id": course_id,
         "title": target.get("pageTitle"), "body": baseline,

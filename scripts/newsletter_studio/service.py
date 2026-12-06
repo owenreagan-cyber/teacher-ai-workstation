@@ -932,7 +932,11 @@ def reconcile_publication(code: str, release_id: str, *, transport: Any | None =
     if candidate is None:
         raise StudioError("No candidate exists for this week.", code="NO_CANDIDATE", status=404)
     if transport is None:
-        transport = _pub_call(pub_release.sandbox_transport, candidate)
+        candidate, directory = _pub_call(pub_models.load_candidate, candidate["candidateId"])
+        released_body = (directory / "newsletter.html").read_text(encoding="utf-8")
+        # A dry-run reconciliation audits the fake post-write state, so the
+        # sandbox starts from the released candidate body rather than baseline.
+        transport = _pub_call(pub_release.sandbox_transport, candidate, body=released_body)
     release = _pub_call(pub_release.reconcile, release_id, transport=transport)
     return {"release": release, "state": publishing_state(record["code"])}
 

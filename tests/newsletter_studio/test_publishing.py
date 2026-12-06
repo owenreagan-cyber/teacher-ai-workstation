@@ -456,6 +456,19 @@ def test_service_integration_freezes_and_supersedes() -> None:
     prior = approvals.load_approval(candidate["candidateId"], "page")
     ok(prior and prior["status"] == "REVOKED", "new revision revoked the prior approval")
 
+    # Full service dry-run: preflight, release, and default reconciliation must
+    # audit the released body, not the pre-write baseline.
+    service.approve_publication(WEEK, "page")
+    preflight_report = service.run_publication_preflight(WEEK, scope="page")["preflight"]
+    ok(preflight_report["transport"] == "fake", "service preflight used the fake transport")
+    release_report = service.execute_publication(
+        WEEK, scope="page", preflight_id=preflight_report["preflightId"],
+        confirmation=f"PUBLISH {WEEK} PAGE",
+    )["release"]
+    ok(release_report["status"] == "PUBLISHED_VERIFIED", f"service page release: {release_report['status']}")
+    reconciled = service.reconcile_publication(WEEK, release_report["releaseId"])["release"]
+    ok(reconciled["status"] == "PUBLISHED_VERIFIED", f"default dry-run reconciliation: {reconciled['status']}")
+
 
 def test_no_temp_files_or_stray_locks() -> None:
     locks = list((models.RELEASE_ROOT / "locks").glob("*.lock")) if (models.RELEASE_ROOT / "locks").exists() else []

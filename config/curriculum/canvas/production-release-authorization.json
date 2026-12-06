@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "OWNER_KEY_NOT_INSTALLED",
+  "status": "OWNER_KEY_INSTALLED / ACTIVATION BLOCKED",
   "algorithm": "ed25519",
   "publicKeyPath": "config/curriculum/canvas/production-release-authorization-public-key.pem",
   "ownerPrivateKeyPathHint": "~/.config/teacher-ai-workstation/release-authorization-private-key.pem",
@@ -8,11 +8,20 @@
   "operation": "PAGE_BODY_UPDATE",
   "rule": "A live page-body update requires a signed, short-lived, single-use owner capability plus a separately reviewed build activation. A local approval file, browser request, environment variable, or CLI switch alone never grants live authority.",
   "activation": {
-    "publicKeyInstalled": false,
+    "publicKeyInstalled": true,
     "buildSupportsLiveWrites": false,
     "trustedLiveWriterAvailable": false,
     "ownerAuthorizationIssued": false,
     "candidateClaimRequired": true
+  },
+  "trustAnchor": {
+    "keyId": "f980381236bfaf08648779a766e25f6d8affdff735ea06d65c9590e42dc2642b",
+    "installedAt": "2026-12-06",
+    "installationMode": "owner-generated Ed25519 key; public key pinned by reviewed commit",
+    "privateKeyMode": "0600",
+    "privateDirectoryMode": "0700",
+    "replacementPolicy": "No automatic rotation. Replacing the pin requires a reviewed PR, an owner confirmation, and a fresh key-match self-test.",
+    "caveat": "The repository pin and the owner OS account are the root of trust. An attacker who can rewrite the pin in a reviewed commit, or read the 0600 private key, defeats Ed25519 verification. This is not a hardware-backed root."
   },
   "trustCaveat": "Ed25519 protects against forged local approvals and payload tampering. It does not protect against an attacker who controls the owner's OS account and can read the 0600 private key or rewrite the pinned public key in a reviewed commit.",
   "maximumAuthorizationTtlSeconds": 900

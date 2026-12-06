@@ -285,6 +285,8 @@ def test_executor_updates_only_the_page_body_and_preserves_state() -> None:
     ok(writer.page["body"] == HTML, "body replaced with candidate")
     ok(report["backup"]["bodySha256"] == models.sha_text(BEFORE), "backup hash is the before-state")
     ok((root / "backups" / f"{auth['authorizationId']}.json").stat().st_mode & 0o777 == 0o600, "backup is owner-only")
+    consumed = release_authority.AUTHORITY_ROOT / "consumed" / f"{auth['authorizationId']}.json"
+    ok(consumed.exists() and stat.S_IMODE(consumed.stat().st_mode) == 0o600, "consumed authorization marker is owner-only")
     ok(audit.verify()["ok"], "audit chain verifies")
 
 
@@ -450,6 +452,13 @@ def test_tampered_candidate_and_wrong_operation_are_blocked() -> None:
     wrong["signature"] = release_authority._sign(release_authority.payload_for_signature(wrong), private)
     expect_blocked(lambda: execute(wrong, FakeWriter(), private, public, root=production_root("wrong-op"), candidate=candidate), "signed front-page operation under page-body authority", "RELEASE_NOT_AUTHORIZED")
 
+    approve(candidate)
+    auth = issue(candidate, private, public)
+    wrong_env = dict(auth)
+    wrong_env["canvasEnvironment"] = "test"
+    wrong_env["signature"] = release_authority._sign(release_authority.payload_for_signature(wrong_env), private)
+    expect_blocked(lambda: execute(wrong_env, FakeWriter(), private, public, root=production_root("wrong-env"), candidate=candidate), "signed non-production environment", "RELEASE_NOT_AUTHORIZED")
+
 
 def test_missing_public_key_and_malformed_readback() -> None:
     candidate = freeze(); approve(candidate)
@@ -491,7 +500,7 @@ def test_private_key_permissions_and_fake_to_live_isolation() -> None:
         production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = old
 
 
-def test_fake_live_writer_cannot_claim_live_status() -> None:
+def test_fake_live_writer_is_rejected_not_labeled_live() -> None:
     class FakeLiving(FakeWriter):
         transport = "live"
 
@@ -499,10 +508,11 @@ def test_fake_live_writer_cannot_claim_live_status() -> None:
     private, public = keypair("keys-fake-live")
     auth = issue(candidate, private, public)
     writer = FakeLiving()
-    report = execute(auth, writer, private, public, root=production_root("fake-live"), candidate=candidate)
-    ok(report["status"] == "SIMULATED_VERIFIED", f"fake live writer status: {report['status']}")
-    ok(report["simulated"] is True, "fake live writer is marked simulated")
-    ok("LIVE PUBLISHED" not in report["displayStatus"], "fake live writer never displays LIVE PUBLISHED")
+    expect_blocked(
+        lambda: execute(auth, writer, private, public, root=production_root("fake-live"), candidate=candidate),
+        "fake live transport in a disabled build", "LIVE_WRITES_DISABLED",
+    )
+    ok(writer.writes == 0, "fake live transport performs no write")
     ok(production_release.is_trusted_live_writer(writer) is False, "self-declared transport string is not trusted")
 
 
@@ -557,7 +567,10 @@ def test_live_writer_never_guesses_published_state() -> None:
     old = production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES
     production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = True
     try:
-        writer = production_release.TrustedLivePageBodyWriter(LiveClient())
+        # The constructor now requires the canonical LiveDeployClient; this test
+        # exercises the pre-PUT guard directly without constructing a live client.
+        writer = object.__new__(production_release.TrustedLivePageBodyWriter)
+        writer._client = LiveClient()
         try:
             writer.update_page_body(COURSE, PAGE_ID, HTML)
             ok(False, "live write without expected_published should fail")

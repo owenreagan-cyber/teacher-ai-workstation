@@ -209,7 +209,7 @@ def consume_nonce(record: dict[str, Any], *, actor: str = "release") -> Path:
     path = consumed_path(nonce)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
         raise PublishingError("approval nonce has already been used; obtain a new approval", code="APPROVAL_REPLAY", status=409) from exc
     os.write(fd, json.dumps({"nonce": nonce, "approvalId": record.get("approvalId"), "consumedAt": _now(), "actor": actor}).encode("utf-8"))

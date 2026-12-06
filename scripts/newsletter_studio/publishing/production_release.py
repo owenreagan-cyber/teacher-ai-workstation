@@ -16,6 +16,7 @@ import os
 import re
 import stat
 import uuid
+import weakref
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -51,24 +52,38 @@ class BeforeStateChanged(ProductionReleaseError):
         super().__init__(message, code="BEFORE_STATE_CHANGED")
 
 
+_LIVE_WRITER_TOKEN = object()
+_TRUSTED_LIVE_WRITERS: "weakref.WeakSet[TrustedLivePageBodyWriter]" = weakref.WeakSet()
+
+
 class TrustedLivePageBodyWriter:
     """The only real writer intended for a future activated release.
 
-    Construction fails in this build. The class intentionally has no front-page,
-    announcement, page-create, page-delete, assignment, or rollback methods.
+    Construction fails in this build and requires a private module token plus
+    the exact canonical ``LiveDeployClient`` type. The class intentionally has no
+    front-page, announcement, page-create, page-delete, assignment, or rollback
+    methods. Use :func:`build_trusted_live_writer` in a future activation build.
     """
 
     transport = "live"
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, *, _token: Any = None) -> None:
         if not transport_boundary.BUILD_SUPPORTS_LIVE_WRITES:
             raise LiveTransportUnavailable(
                 "Live page-body transport is not activated in this build. No write was attempted.",
                 code="LIVE_WRITES_DISABLED",
             )
-        if getattr(client, "transport", "") != "live":
-            raise OperationNotAuthorized("trusted live writer requires a live Canvas client")
+        if _token is not _LIVE_WRITER_TOKEN:
+            raise OperationNotAuthorized("trusted live writer requires the module construction token")
+        # A self-declared transport string is not proof. Require the exact
+        # canonical live adapter type (not a subclass) so an injected fake cannot
+        # become the live writer in a future activated build.
+        from scripts.canvas_llm_deploy.client import LiveDeployClient
+
+        if type(client) is not LiveDeployClient or getattr(client, "transport", "") != "live":
+            raise OperationNotAuthorized("trusted live writer requires the canonical LiveDeployClient")
         self._client = client
+        _TRUSTED_LIVE_WRITERS.add(self)
 
     def get_page(self, course_id: int, page_id: str) -> dict[str, Any]:
         # The GET is scoped by course on the Canvas API. Do not invent a
@@ -105,14 +120,21 @@ class TrustedLivePageBodyWriter:
         )
 
 
-def is_trusted_live_writer(writer: Any) -> bool:
-    """True only for the gated class in an activated build.
+def build_trusted_live_writer(client: Any) -> TrustedLivePageBodyWriter:
+    """Construct the writer through the module-private token."""
+    return TrustedLivePageBodyWriter(client, _token=_LIVE_WRITER_TOKEN)
 
-    A duck-typed object that merely declares ``transport = "live"`` is a fake
-    and must never produce a live status.
+
+def is_trusted_live_writer(writer: Any) -> bool:
+    """True only for the exact gated class in an activated build.
+
+    A duck-typed object, a subclass, or an ``object.__new__`` instance is not
+    trusted even if it declares ``transport = "live"``.
     """
-    return isinstance(writer, TrustedLivePageBodyWriter) and bool(
-        transport_boundary.BUILD_SUPPORTS_LIVE_WRITES
+    return (
+        type(writer) is TrustedLivePageBodyWriter
+        and writer in _TRUSTED_LIVE_WRITERS
+        and bool(transport_boundary.BUILD_SUPPORTS_LIVE_WRITES)
     )
 
 
@@ -135,7 +157,7 @@ def _acquire_lock(root: Path, authorization_id: str) -> Path:
     path = _lock_path(root, authorization_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
         raise ProductionReleaseError("another release is already in progress", code="RELEASE_IN_PROGRESS") from exc
     os.write(fd, _now().encode("utf-8"))
@@ -158,7 +180,7 @@ def _acquire_claim(root: Path, candidate_id: str, authorization_id: str) -> Path
     path = _claim_path(root, candidate_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
         raise ProductionReleaseError(
             "another production release claim already exists for this candidate",
@@ -279,6 +301,11 @@ def execute_page_body_release(
         raise ProductionReleaseError("; ".join(reasons), code="RELEASE_NOT_AUTHORIZED")
     if authorization.get("operation") != scopes.OPERATION_UPDATE_PAGE_BODY:
         raise ProductionReleaseError("only PAGE_BODY_UPDATE is executable", code="UNSUPPORTED_OPERATION")
+    if getattr(writer, "transport", "") == "live" and not is_trusted_live_writer(writer):
+        raise ProductionReleaseError(
+            "live transport is not available in this build; no write was attempted",
+            code="LIVE_WRITES_DISABLED",
+        )
     audit.require_healthy()
     existing = _existing_release(root, candidate_id)
     if existing:
@@ -287,6 +314,8 @@ def execute_page_body_release(
             code="RELEASE_ALREADY_EXISTS",
         )
     authorization_id = str(authorization["authorizationId"])
+    if not release_authority.AUTHORIZATION_ID_RE.fullmatch(authorization_id):
+        raise ProductionReleaseError("invalid release authorization id", code="BAD_AUTHORIZATION_ID")
     lock = _acquire_lock(root, authorization_id)
     try:
         claim = _acquire_claim(root, candidate_id, authorization_id)

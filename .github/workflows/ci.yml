@@ -111,6 +111,7 @@ jobs:
           python3 tests/newsletter_studio/test_ns3g.py
           python3 tests/newsletter_studio/test_ns3h.py
           python3 tests/newsletter_studio/test_ns3k.py
+          python3 tests/newsletter_studio/test_ns3l.py
           python3 -m scripts.newsletter_studio.publishing.audit --verify
           python3 -m scripts.newsletter_studio.automation --status >/dev/null
           bash tests/newsletter-studio-status-test.sh

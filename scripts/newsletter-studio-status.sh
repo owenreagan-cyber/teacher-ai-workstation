@@ -66,7 +66,8 @@ for file in apps/newsletter-studio/index.html \
             docs/programs/newsletter-studio-3f.md \
             docs/programs/newsletter-studio-3g.md \
             docs/programs/newsletter-studio-3h.md \
-            docs/programs/newsletter-studio-3k.md; do
+            docs/programs/newsletter-studio-3k.md \
+            docs/programs/newsletter-studio-3l.md; do
   check_file "$file"
 done
 
@@ -779,9 +780,12 @@ try:
 except Exception as exc:
     print(f'FAIL: authority status unreadable: {exc}')
     sys.exit(2)
-print(f"PASS: authority mode={data.get('mode')} liveWrites={data.get('liveWritesEnabled')} build={data.get('buildSupportsLiveWrites')} publicKey={data.get('publicKeyInstalled')} privateKey={data.get('privateKeyReady')}")
+print(f"PASS: authority mode={data.get('mode')} display={data.get('displayStatus')} liveReleaseAuthorized={data.get('liveReleaseAuthorized')} liveWrites={data.get('liveWritesEnabled')} build={data.get('buildSupportsLiveWrites')} publicKey={data.get('publicKeyInstalled')} privateKey={data.get('privateKeyReady')}")
 if data.get('liveWritesEnabled') is not False:
     print('FAIL: authority status does not report live writes disabled')
+    sys.exit(1)
+if data.get('liveReleaseAuthorized') is not False:
+    print('FAIL: authority status claims a live release is authorized')
     sys.exit(1)
 if data.get('buildSupportsLiveWrites') is not False:
     print('FAIL: authority status reports an activated build')
@@ -795,6 +799,70 @@ else
   fail 'NS3-K authority status command failed'
 fi
 rm -f .local/tmp/ns3k-authority.json
+
+section 'NS3-L owner key and activation certification'
+for file in config/curriculum/canvas/production-release-authorization-public-key.pem \
+            tests/newsletter_studio/test_ns3l.py \
+            docs/programs/newsletter-studio-3l.md; do
+  check_file "$file"
+done
+if python3 - <<'PY'
+import hashlib, json, os, stat, subprocess, sys
+from pathlib import Path
+from scripts.newsletter_studio.publishing import release_authority
+
+config_path = Path('config/curriculum/canvas/production-release-authorization.json')
+public_path = Path('config/curriculum/canvas/production-release-authorization-public-key.pem')
+private_path = Path(os.path.expanduser('~/.config/teacher-ai-workstation/release-authorization-private-key.pem'))
+problems = []
+config = json.loads(config_path.read_text(encoding='utf-8'))
+pem = public_path.read_text(encoding='utf-8')
+key_id = hashlib.sha256((pem.strip() + "\n").encode('utf-8')).hexdigest()
+if config.get('trustAnchor', {}).get('keyId') != key_id:
+    problems.append('trustAnchor.keyId does not match the pinned public key')
+activation = config.get('activation') or {}
+if activation.get('publicKeyInstalled') is not True:
+    problems.append('config does not record the installed public key')
+if activation.get('buildSupportsLiveWrites') is not False:
+    problems.append('config does not keep live writes disabled')
+if activation.get('ownerAuthorizationIssued') is not False:
+    problems.append('config claims an owner authorization')
+mode = stat.S_IMODE(public_path.stat().st_mode)
+if mode & 0o022:
+    problems.append(f'pinned public key is group/world writable ({oct(mode)})')
+tracked = subprocess.run(['git', 'ls-files', '--error-unmatch', str(public_path)], capture_output=True, text=True)
+if tracked.returncode != 0:
+    problems.append('pinned public key is not tracked by git')
+tracked_all = subprocess.run(['git', 'ls-files'], capture_output=True, text=True).stdout
+if 'release-authorization-private' in tracked_all:
+    problems.append('private key material is tracked by git')
+authority = release_authority.authority_status()
+if private_path.exists():
+    if authority.get('privateKeyMatchesPin') is not True:
+        problems.append('owner private key does not match the pinned public key')
+    pmode = stat.S_IMODE(private_path.stat().st_mode)
+    parent_mode = stat.S_IMODE(private_path.parent.stat().st_mode)
+    if pmode != 0o600:
+        problems.append(f'owner private key mode is {oct(pmode)}, expected 0o600')
+    if parent_mode != 0o700:
+        problems.append(f'owner private-key directory mode is {oct(parent_mode)}, expected 0o700')
+    if authority.get('privateKeyMatchesPin') is True:
+        print(f'PASS: owner private key present at 0600 in a 0700 directory and matches the pin; keyId={key_id[:12]}...')
+    else:
+        print('FAIL: owner private key does not match the pinned public key')
+else:
+    print('WARN: owner private key is not installed in this environment; key setup is not complete here')
+print(f'PASS: pinned public key keyId={key_id}')
+if problems:
+    for problem in problems:
+        print(f'FAIL: {problem}')
+    sys.exit(1)
+PY
+then
+  pass 'NS3-L trust anchor and key posture verified'
+else
+  fail 'NS3-L trust anchor or key posture is red'
+fi
 
 section 'Discoverability'
 grep -Fq -- 'newsletter-studio-3b.md' docs/programs/homeroom-newsletter-production-guide.md \

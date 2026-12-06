@@ -44,8 +44,9 @@ and the accepted Q2W9 baseline (`cb998e29…b9c55cf`) were unchanged.
 (no owner authorization exists). The preflight used the exact live before-state
 and the frozen verification evidence. `canvasWrites: 0`.
 
-The preflight target check is explicitly `SIMULATED_READ_ONLY`; live identity is
-proven separately by the fresh read-only verification.
+The preflight was run with a fake transport seeded with the live before-state, so
+its target check is explicitly `SIMULATED_READ_ONLY`. Live identity is proven
+separately by the fresh read-only Canvas verification.
 
 ## 4. Fake deployment rehearsal
 
@@ -108,8 +109,9 @@ false: no teacher approval, no live token, no live publication authority.
 
 1. Print certification `status: PASS` now satisfies the preflight document check
    when the older `document` field is absent.
-2. Simulated target resolution is labeled `SIMULATED_READ_ONLY`, not
-   `LIVE_VERIFIED`.
+2. Target provenance is derived from the transport kind: a fake/simulated
+   resolution is labeled `SIMULATED_READ_ONLY`, a genuine read-only or live
+   transport is labeled `LIVE_VERIFIED`.
 3. Announcement preflight no longer requires the page body/front-page state; an
    announcement can be preflighted after a page release.
 4. Rollback reports expose `RECOVERED VERIFIED` / `PARTIAL / UNKNOWN` display

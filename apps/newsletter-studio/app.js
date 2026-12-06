@@ -76,6 +76,7 @@ const state = {
   lastPreview: null,
   lastFetchMs: null,
   performance: [],
+  publishing: null,
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -428,6 +429,7 @@ async function loadWeek(week) {
     applyDevice();
     refreshPreview();
     if (!data.corruption) loadPreparation();
+    loadPublishing();
     state.booted = true;
   } catch (error) {
     const box = $("#load-error");
@@ -1602,6 +1604,311 @@ async function loadHistory() {
   } catch (_) { /* history is non-critical */ }
 }
 
+/* ------------------------------------------------------------------ NS3-D approval & release */
+
+async function publishApi(action, payload = {}) {
+  return api(`/api/newsletter/publish/${action}`, {
+    method: "POST",
+    body: JSON.stringify({ week: state.week, ...payload }),
+  });
+}
+
+function publishRow(label, value, extra) {
+  const node = el("div", { class: "publish-row" }, [
+    el("span", { class: "publish-label", text: label }),
+    el("span", { class: "publish-value", text: value === null || value === undefined || value === "" ? "—" : String(value) }),
+  ]);
+  if (extra) node.append(extra);
+  return node;
+}
+
+function publishChip(status) {
+  const value = String(status || "UNKNOWN");
+  const tone = /VERIFIED|PASS|APPROVED|NO WRITE|FROZEN/i.test(value) ? "pass"
+    : /FAIL|BLOCK|REVOK|DISABLED|PARTIAL|UNKNOWN/i.test(value) ? "fail" : "warn";
+  return el("span", { class: `publish-chip ${tone}`, text: value.replace(/_/g, " ") });
+}
+
+function publishError(message) {
+  const box = $("#publish-error");
+  if (!message) { box.hidden = true; box.textContent = ""; return; }
+  box.hidden = false;
+  box.textContent = message;
+}
+
+function renderPublishSummary(data) {
+  const grid = $("#publish-summary");
+  grid.innerHTML = "";
+  const candidate = data.candidate;
+  const target = data.target || {};
+  const release = data.release;
+  grid.append(
+    publishRow("Live Canvas writes", data.liveWritesEnabled ? "ENABLED" : "DISABLED — DRY RUN ONLY"),
+    publishRow("Candidate", candidate ? `${candidate.candidateId} · rev ${candidate.revision}` : "Not frozen"),
+    publishRow("Candidate status", candidate ? candidate.status : "—"),
+    publishRow("Page approval", data.pageApprovalState && data.pageApprovalState.valid ? "VALID" : (data.pageApproval ? "INVALID / REVIEW" : "Not approved")),
+    publishRow("Announcement approval", data.announcementApprovalState && data.announcementApprovalState.valid ? "VALID" : (data.announcementApproval ? "INVALID / REVIEW" : "Not approved")),
+    publishRow("Target", target.pageId ? `Course ${target.courseId} · page ${target.pageId}` : "Unresolved"),
+    publishRow("Last release", release ? `${release.scope} · ${release.displayStatus || release.status}` : "None"),
+  );
+}
+
+function renderPublishCandidate(data) {
+  const box = $("#publish-candidate");
+  box.innerHTML = "";
+  const candidate = data.candidate;
+  if (!candidate) {
+    box.append(el("p", { class: "muted", text: "Freeze a publication candidate to begin. Freezing binds this exact HTML, content, verification, and target." }));
+    return;
+  }
+  box.append(
+    publishRow("Candidate id", candidate.candidateId),
+    publishRow("Week", candidate.week),
+    publishRow("Revision", candidate.revision),
+    publishRow("Content hash", String(candidate.contentHash || "").slice(0, 16)),
+    publishRow("HTML SHA-256", String(candidate.htmlSha256 || "").slice(0, 16)),
+    publishRow("Verification hash", String(candidate.verificationHash || "").slice(0, 16)),
+    publishRow("Manifest hash", String(candidate.manifestHash || "").slice(0, 16)),
+    publishRow("Family Quick Links", `${candidate.quickLinks ?? 0}/11`),
+    publishRow("Required sections", candidate.requiredSections && candidate.requiredSections.missing && candidate.requiredSections.missing.length ? `${candidate.requiredSections.missing.length} missing` : "Complete"),
+    publishRow("Content validation", candidate.validationResult || "—"),
+  );
+  const approval = data.pageApproval;
+  if (approval) {
+    box.append(
+      publishRow("Page approval by", `${approval.approvedBy} · ${new Date(approval.approvedAt).toLocaleString()}`),
+      publishRow("Page approval expires", new Date(approval.expiresAt).toLocaleString()),
+      publishRow("Page approval state", data.pageApprovalState && data.pageApprovalState.valid ? "VALID" : "INVALID"),
+    );
+    if (data.pageApprovalState && data.pageApprovalState.reasons && data.pageApprovalState.reasons.length) {
+      box.append(el("p", { class: "publish-reasons", text: data.pageApprovalState.reasons.join("; ") }));
+    }
+  }
+}
+
+function renderPublishTarget(data) {
+  const box = $("#publish-target");
+  box.innerHTML = "";
+  const target = data.target || {};
+  box.append(
+    publishRow("Course", target.course ? `${target.course.courseName} (${target.courseId})` : target.courseId),
+    publishRow("Page id", target.pageId),
+    publishRow("Page slug", target.pageSlug),
+    publishRow("Page title", target.pageTitle),
+    publishRow("Target state", target.status),
+    publishRow("Live verified", target.liveVerified ? "yes (read-only GET)" : "no — local baseline only"),
+    publishRow("Front page", target.frontPage ? "yes (separate approval required)" : "no"),
+    publishRow("Baseline body hash", String(target.baselineBodySha256 || "").slice(0, 16)),
+    publishRow("Evidence", target.evidenceSource),
+  );
+  if (target.detail) box.append(el("p", { class: "muted", text: target.detail }));
+}
+
+function renderPublishDesign(data) {
+  const box = $("#publish-design");
+  box.innerHTML = "";
+  const candidate = data.candidate || {};
+  const qa = data.designQa || {};
+  const print = candidate.printCertification || {};
+  box.append(
+    publishRow("Content validation", candidate.validationResult || "—"),
+    publishRow("Quick Links", `${candidate.quickLinks ?? "—"}/11`),
+    publishRow("Sections", candidate.sectionCount ?? "—"),
+    publishRow("Links", candidate.linkCount ?? "—"),
+    publishRow("Contrast failures", candidate.contrastFailures ?? "—"),
+    publishRow("Design QA", qa.status || qa.result || "—"),
+    publishRow("Print document", print.document || "—"),
+    publishRow("Print PDF certification", print.status || "NOT_RUN"),
+  );
+  if (print.detail) box.append(el("p", { class: "muted", text: print.detail }));
+}
+
+function renderPublishChecks(data) {
+  const box = $("#publish-checks");
+  box.innerHTML = "";
+  const preflight = data.preflight;
+  if (!preflight) {
+    box.append(el("p", { class: "muted", text: "No preflight has run for this candidate yet." }));
+    return;
+  }
+  const head = el("div", { class: "publish-preflight-head" }, [
+    publishChip(preflight.ready ? "READY" : "BLOCKED"),
+    el("span", { class: "muted", text: `preflight ${preflight.preflightId} · ${preflight.canvasWrites} Canvas writes` }),
+  ]);
+  box.append(head);
+  (preflight.checks || []).forEach((check) => {
+    box.append(el("div", { class: "publish-check" }, [
+      el("span", { class: `publish-check-status ${check.status}`, text: check.status }),
+      el("span", { class: "publish-check-label", text: check.label }),
+      el("span", { class: "publish-check-detail", text: check.detail || "" }),
+    ]));
+  });
+}
+
+function renderPublishHistory(data) {
+  const box = $("#publish-history");
+  box.innerHTML = "";
+  const releases = data.releases || [];
+  if (!releases.length) {
+    box.append(el("p", { class: "muted", text: "No release attempts for this candidate." }));
+    return;
+  }
+  releases.forEach((release) => {
+    box.append(el("div", { class: "publish-release" }, [
+      el("div", {}, [
+        el("span", { text: `${release.scope} · ${release.operation}` }),
+        el("small", { text: `${release.releaseId} · ${release.startedAt ? new Date(release.startedAt).toLocaleString() : ""}` }),
+      ]),
+      publishChip(release.displayStatus || release.status),
+    ]));
+  });
+}
+
+function renderPublishAnnouncement(data) {
+  const box = $("#publish-announcement-status");
+  box.innerHTML = "";
+  const draft = data.announcement;
+  if (!draft) {
+    box.append(el("p", { class: "muted", text: "No announcement draft. Page approval never authorizes an announcement." }));
+    return;
+  }
+  box.append(
+    publishRow("Title", draft.title),
+    publishRow("Body", draft.body),
+    publishRow("Schedule (ET)", draft.scheduledLocal || "immediate"),
+    publishRow("Schedule (UTC)", draft.scheduledUtc || "—"),
+    publishRow("Duplicate policy", draft.policy),
+    publishRow("Approval", data.announcementApprovalState && data.announcementApprovalState.valid ? "VALID" : (data.announcementApproval ? "INVALID / REVIEW" : "Not approved")),
+  );
+  if (data.announcementApprovalState && data.announcementApprovalState.reasons && data.announcementApprovalState.reasons.length) {
+    box.append(el("p", { class: "publish-reasons", text: data.announcementApprovalState.reasons.join("; ") }));
+  }
+  if (!$("#publish-announcement-title").value) $("#publish-announcement-title").value = draft.title || "";
+  if (!$("#publish-announcement-body").value) $("#publish-announcement-body").value = draft.body || "";
+}
+
+function renderPublishRelease(data) {
+  const box = $("#publish-release-status");
+  box.innerHTML = "";
+  const release = data.release;
+  if (!release) {
+    box.append(el("p", { class: "muted", text: "No release executed yet." }));
+    return;
+  }
+  box.append(
+    el("div", { class: "publish-release-head" }, [publishChip(release.displayStatus || release.status)]),
+    publishRow("Release id", release.releaseId),
+    publishRow("Scope", release.scope),
+    publishRow("Transport", release.transport || "fake"),
+    publishRow("Canvas writes", release.canvasWrites ?? 0),
+    publishRow("Backup hash", release.backup ? String(release.backup.bodySha256 || "").slice(0, 16) : "—"),
+    publishRow("Readback verified", release.readback ? "yes" : "no"),
+  );
+  if (release.errors && release.errors.length) {
+    box.append(el("p", { class: "publish-reasons", text: release.errors.join("; ") }));
+  }
+}
+
+function renderPublishing(data) {
+  state.publishing = data;
+  renderPublishSummary(data);
+  renderPublishCandidate(data);
+  renderPublishTarget(data);
+  renderPublishDesign(data);
+  renderPublishChecks(data);
+  renderPublishHistory(data);
+  renderPublishAnnouncement(data);
+  renderPublishRelease(data);
+}
+
+async function loadPublishing() {
+  try {
+    const data = await publishApi("state");
+    renderPublishing(data);
+  } catch (error) {
+    publishError(error.message);
+  }
+}
+
+async function publishAction(action, payload, successMessage) {
+  publishError("");
+  try {
+    const data = await publishApi(action, payload);
+    if (data.state) renderPublishing(data.state);
+    if (successMessage) toast(typeof successMessage === "function" ? successMessage(data) : successMessage);
+    return data;
+  } catch (error) {
+    publishError(error.message);
+    toast(`Action blocked: ${error.message}`);
+    return null;
+  }
+}
+
+async function freezePublication() {
+  if (serialise(state.draft) !== state.saved) {
+    toast("Save the draft before freezing a publication candidate.");
+    return;
+  }
+  await publishAction("candidate", {}, (data) => `Candidate frozen: ${data.candidate.candidateId}`);
+}
+
+async function approvePublication(scope) {
+  await publishAction("approval", { scope }, `${scope} approval recorded.`);
+}
+
+async function revokePublication(scope) {
+  await publishAction("approval", { scope, action: "revoke" }, `${scope} approval revoked.`);
+}
+
+async function saveAnnouncement() {
+  await publishAction("announcement", {
+    title: $("#publish-announcement-title").value,
+    body: $("#publish-announcement-body").value,
+    scheduledLocal: $("#publish-announcement-schedule").value || null,
+    policy: $("#publish-announcement-policy").value,
+  }, "Announcement draft saved.");
+}
+
+async function runPreflight(scope) {
+  await publishAction("preflight", { scope }, (data) => data.preflight.ready ? `${scope} preflight ready.` : `${scope} preflight blocked.`);
+}
+
+async function executeRelease(scope) {
+  const preflight = (state.publishing && state.publishing.preflight) || null;
+  if (!preflight) { toast("Run preflight first."); return; }
+  const confirmation = scope === "page"
+    ? `PUBLISH ${state.week} PAGE`
+    : `PUBLISH ${state.week} ANNOUNCEMENT`;
+  const typed = scope === "page" ? $("#publish-confirm").value : window.prompt(`Type exactly: ${confirmation}`, confirmation);
+  if ((typed || "").trim().toUpperCase() !== confirmation) {
+    toast(`Confirmation phrase must be exactly: ${confirmation}`);
+    return;
+  }
+  await publishAction("release", { scope, preflightId: preflight.preflightId, confirmation: typed }, (data) => data.release.displayStatus);
+}
+
+async function reconcileRelease() {
+  const release = state.publishing && state.publishing.release;
+  if (!release) { toast("No release to reconcile."); return; }
+  await publishAction("reconcile", { releaseId: release.releaseId }, "Reconciliation complete (read-only).");
+}
+
+async function prepareRecovery() {
+  const release = state.publishing && state.publishing.release;
+  if (!release) { toast("No release to recover."); return; }
+  const data = await publishAction("recovery", { releaseId: release.releaseId }, "Recovery plan prepared (not authorized).");
+  if (data && data.recovery) {
+    const box = $("#publish-recovery-status");
+    box.innerHTML = "";
+    box.append(
+      publishRow("Recovery id", data.recovery.recoveryId),
+      publishRow("Operation", data.recovery.operation),
+      publishRow("Live write authorized", data.recovery.liveWriteAuthorized ? "yes" : "no"),
+      publishRow("Status", data.recovery.status),
+    );
+  }
+}
+
 function applyReadOnly() {
   const controls = $$("#editor input, #editor textarea, #editor select, #editor button, #theme-grid button");
   controls.forEach((control) => { control.disabled = state.readOnly; });
@@ -1673,6 +1980,21 @@ function bind() {
   $("#export").addEventListener("click", exportCandidate);
   $("#save-dashboard").addEventListener("click", saveDraft);
   $("#export-dashboard").addEventListener("click", exportCandidate);
+  $("#open-publishing").addEventListener("click", () => {
+    scrollToPanel("publishing");
+    loadPublishing();
+  });
+  $("#publish-freeze").addEventListener("click", freezePublication);
+  $("#publish-approve-page").addEventListener("click", () => approvePublication("page"));
+  $("#publish-revoke-page").addEventListener("click", () => revokePublication("page"));
+  $("#publish-preflight").addEventListener("click", () => runPreflight("page"));
+  $("#publish-release-page").addEventListener("click", () => executeRelease("page"));
+  $("#publish-reconcile").addEventListener("click", reconcileRelease);
+  $("#publish-recovery").addEventListener("click", prepareRecovery);
+  $("#publish-announcement-save").addEventListener("click", saveAnnouncement);
+  $("#publish-announcement-approve").addEventListener("click", () => approvePublication("announcement"));
+  $("#publish-announcement-preflight").addEventListener("click", () => runPreflight("announcement"));
+  $("#publish-announcement-release").addEventListener("click", () => executeRelease("announcement"));
   $("#prepare-draft").addEventListener("click", async () => {
     scrollToPanel("preparation");
     await loadPreparation();

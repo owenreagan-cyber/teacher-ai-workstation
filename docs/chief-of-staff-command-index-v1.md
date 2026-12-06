@@ -77,7 +77,7 @@ These flags exist in `bin/chief-of-staff` and work as read-only local status sur
 | `bin/chief-of-staff --canvas-audit-status` | Read-only deployment audit event summary |
 | `bin/chief-of-staff --canvas-duplicate-scan` | Canvas duplicate scan with risk classification (no automatic deletion) |
 | `bin/chief-of-staff --canvas-cleanup-preview` | Canvas cleanup preview with teacher approval gate |
-| `bin/chief-of-staff --newsletter-studio-status` | Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C) status (`docs/programs/newsletter-studio-3a.md`, `newsletter-studio-3b.md`, `newsletter-studio-3c.md`): assets, routes, layout presets, custom themes, calendar/event verification, print certification, content fingerprints, QA evidence, boundary checks |
+| `bin/chief-of-staff --newsletter-studio-status` | Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C/NS3-D) status (`docs/programs/newsletter-studio-3a.md`, `newsletter-studio-3b.md`, `newsletter-studio-3c.md`, `newsletter-studio-3d.md`): assets, routes, layout presets, custom themes, calendar/event verification, print certification, content fingerprints, immutable candidates, scoped approvals, read-only preflight, fake-transport release evidence, boundary checks |
 | `bin/chief-of-staff --homeroom-newsletter-status` | Homeroom Newsletter Standard v2.0 status (`docs/programs/homeroom-newsletter-standard-v2.md`): standard doc, section registry, theme registry, executable guards, discoverability (read-only, no Canvas) |
 | `bin/chief-of-staff --communication-status` | Communication readiness status (announcements, daily brief, morning email) |
 | `bin/chief-of-staff --canvas-connection-status` | Canvas connection authentication and mapping validation summary |

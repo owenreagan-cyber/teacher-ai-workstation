@@ -1,7 +1,7 @@
 # Homeroom Newsletter Production Guide (2026–2027)
 
 Canonical requirements: **`docs/programs/homeroom-newsletter-standard-v2.md`**
-**Newsletter Studio 3.0 (NS3-A):** `docs/programs/newsletter-studio-3a.md` — local editor, live preview, validation, and candidate export. Launch with `python3 -m scripts.teacher_workstation.server` and open `http://127.0.0.1:4310/studio`. Status: `bin/chief-of-staff --newsletter-studio-status`.
+**Newsletter Studio 3.0 (NS3-A/NS3-B):** `docs/programs/newsletter-studio-3a.md` (editor foundation) and `docs/programs/newsletter-studio-3b.md` (Advanced Theme & Design Studio) — local editor, layout presets, palette/typography/spacing controls, custom themes, live desktop/tablet/mobile/print preview, validation, and candidate export. Launch with `python3 -m scripts.teacher_workstation.server` and open `http://127.0.0.1:4310/studio`. Status: `bin/chief-of-staff --newsletter-studio-status`.
  (Homeroom Newsletter Standard v2.0). Status check: `bin/chief-of-staff --homeroom-newsletter-status`.
 
 ```text
@@ -41,8 +41,9 @@ explains how study packets come home; it is not a weekly curriculum update.
 | `config/curriculum/canvas/homeroom-permanent-content-2026-2027.json` | Recovered permanent content (expectations, routines, emergency, Canvas) |
 | `config/curriculum/canvas/homeroom-section-registry-2026-2027.json` | Required/optional section registry and leakage rules |
 | `config/curriculum/canvas/themes/homeroom-theme-registry-2026-2027.json` | Ten semantic-token themes and monthly defaults |
+| `config/curriculum/canvas/themes/homeroom-layout-presets-2026-2027.json` | Four presentation-only layout presets (NS3-B) |
 | `config/curriculum/canvas/examples/homeroom-weekly-plan-q2w9-example.json` | Commented example plan for a future week |
-| `scripts/homeroom_newsletter/theme_engine.py` | Theme resolution, deep merge, WCAG contrast math |
+| `scripts/homeroom_newsletter/theme_engine.py` | Theme + design resolution, deep merge, WCAG contrast math |
 | `scripts/homeroom_newsletter/content.py` | Plan validation, model building, private birthday join |
 | `scripts/homeroom_newsletter/render.py` | Deterministic Canvas-safe fragment renderer |
 | `scripts/homeroom_newsletter/validate.py` | Section, leakage, link, date, HTML, contrast, privacy checks |
@@ -52,6 +53,9 @@ explains how study packets come home; it is not a weekly curriculum update.
 | `scripts/homeroom_newsletter/visual_qa_matrix.cjs` | Multi-engine (Chromium/WebKit), six-viewport layout, contrast, link and keyboard matrix |
 | `scripts/homeroom_newsletter/print_qa.py` | Print pagination, split-card, orphan and dark-background checks |
 | `scripts/homeroom_newsletter/content_integrity.py` | Policy-detail preservation and subject-leakage checks |
+| `scripts/newsletter_studio/themes.py` | Atomic local custom-theme store with built-in protection |
+| `scripts/newsletter_studio/integrity.py` | Cross-layout normalized content fingerprints |
+| `tests/newsletter_studio/design_qa.cjs` | Chromium/Firefox/WebKit layout, accessibility, and print QA |
 | `tests/homeroom-newsletter-premium-test.py` | Deterministic test suite (100+ assertions) |
 
 Candidate output is always private:
@@ -213,6 +217,20 @@ A custom theme needs explicit overrides:
 
 Content is theme-independent. The test suite verifies that every section's text
 is identical under `christmas-evergreen` and `winter-wonderland`.
+
+A weekly plan may also select one of four presentation-only layouts:
+
+```json
+"layout": "modern-classroom",
+"design": {"density": "compact", "sectionAccent": "top-rule"}
+```
+
+Layouts: `classic-editorial`, `festive-magazine`, `modern-classroom`,
+`elegant-minimal`. Layout and design fields never change the content model,
+section order, links, dates, or policies. In Newsletter Studio, custom themes
+are stored locally under `.local/newsletter-studio/themes/` and rendered through
+the approved `custom` base; built-in registry themes remain immutable. See
+`docs/programs/newsletter-studio-3b.md`.
 
 ## Full QA (optional, before a high-stakes release)
 

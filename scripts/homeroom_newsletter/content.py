@@ -18,7 +18,14 @@ from typing import Any
 
 from scripts.canvas_llm_rollover import birthdays as bday
 
-from .theme_engine import load_registry, resolve_theme, Theme
+from .theme_engine import (
+    Theme,
+    load_layout_registry,
+    load_registry,
+    resolve_design,
+    resolve_theme,
+    validate_design_shape,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CANVAS_CONFIG = REPO_ROOT / "config" / "curriculum" / "canvas"
@@ -168,6 +175,19 @@ def validate_plan(plan: dict[str, Any], *, registry: dict[str, Any], allow_examp
     if theme["id"] == "custom" and not overrides:
         raise ContentError("a custom theme requires theme.overrides")
 
+    layout_registry = load_layout_registry()
+    layout_id = plan.get("layout") or layout_registry.get("defaultLayoutId")
+    if layout_id not in layout_registry["layouts"]:
+        raise ContentError(f"unknown layout id: {layout_id!r}")
+    design = plan.get("design")
+    if design is not None:
+        if not isinstance(design, dict):
+            raise ContentError("design must be an object")
+        try:
+            validate_design_shape(design)
+        except Exception as exc:  # ThemeError carries the actionable field
+            raise ContentError(str(exc)) from exc
+
     greeting = plan["teacherGreeting"]
     if not isinstance(greeting, dict) or not greeting.get("salutation"):
         raise ContentError("teacherGreeting.salutation is required")
@@ -281,6 +301,13 @@ def build_model(
         override_id=plan["theme"].get("id"),
         overrides=plan["theme"].get("overrides"),
     )
+    layout_registry = load_layout_registry()
+    design = resolve_design(
+        layout_registry,
+        layout_id=plan.get("layout"),
+        theme_design=theme.design,
+        overrides=plan.get("design"),
+    )
     cs = canonical["sections"]
     ps = permanent["sections"]
 
@@ -310,6 +337,8 @@ def build_model(
     model = {
         "meta": meta,
         "theme": theme,
+        "design": design,
+        "layout": design["layoutId"],
         "sectionRegistry": section_registry,
         "hero": {
             "eyebrow": f"CLASS 4A · {meta['week']}",

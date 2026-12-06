@@ -70,6 +70,12 @@
         "emoji": "🎄 ✦ 🎁 ❄️",
         "note": "Text glyphs only; decorations degrade gracefully and no image is required."
       },
+      "design": {
+        "ornament": "festive",
+        "divider": "double",
+        "background": "paper",
+        "motto": "band"
+      },
       "tokens": {
         "background": "#FBF7EF",
         "cardSurface": "#FFFDF8",
@@ -138,6 +144,11 @@
         "emoji": "❄️ ✦ ❄️",
         "note": "Text glyphs only; no background images."
       },
+      "design": {
+        "ornament": "balanced",
+        "divider": "hairline",
+        "background": "wash"
+      },
       "tokens": {
         "background": "#F3F7FB",
         "cardSurface": "#FFFFFF",
@@ -202,6 +213,7 @@
       "months": [9, 10],
       "description": "Rust, amber, and cream with a warm editorial feel.",
       "decoration": {"motif": "maple and leaf glyphs", "emoji": "🍂 🍁 🍂", "note": "Token-ready; decoration optional."},
+      "design": {"ornament": "balanced", "divider": "hairline", "background": "paper"},
       "tokens": {
         "background": "#FBF6EE",
         "cardSurface": "#FFFDF8",
@@ -249,6 +261,7 @@
       "months": [10],
       "description": "Deep plum and charcoal with a polished amber accent. Family-friendly, not spooky-kitsch.",
       "decoration": {"motif": "moon and star glyphs", "emoji": "🌙 ✦ 🎃", "note": "Token-ready; decoration optional."},
+      "design": {"ornament": "balanced", "divider": "hairline", "background": "wash"},
       "tokens": {
         "background": "#F7F3EE",
         "cardSurface": "#FFFDF9",
@@ -296,6 +309,7 @@
       "months": [11],
       "description": "Harvest brown, amber, and cream with a grateful, homey tone.",
       "decoration": {"motif": "wheat and leaf glyphs", "emoji": "🦃 🍂 🌾", "note": "Token-ready; decoration optional."},
+      "design": {"ornament": "festive", "divider": "double", "background": "paper"},
       "tokens": {
         "background": "#FBF4E6",
         "cardSurface": "#FFFDF7",
@@ -343,6 +357,7 @@
       "months": [2],
       "description": "Rose, blush, and warm ivory with a gentle, friendly tone.",
       "decoration": {"motif": "heart glyphs and soft rules", "emoji": "💗 ✦ 💌", "note": "Token-ready; decoration optional."},
+      "design": {"ornament": "festive", "divider": "hairline", "background": "wash"},
       "tokens": {
         "background": "#FDF3F4",
         "cardSurface": "#FFFBFB",
@@ -390,6 +405,7 @@
       "months": [3, 4, 5],
       "description": "Fresh green, soft blossom, and clean white for the spring quarter.",
       "decoration": {"motif": "leaf and blossom glyphs", "emoji": "🌱 ✦ 🌸", "note": "Token-ready; decoration optional."},
+      "design": {"ornament": "balanced", "divider": "hairline", "background": "wash"},
       "tokens": {
         "background": "#F4F8F1",
         "cardSurface": "#FDFFFB",
@@ -437,6 +453,7 @@
       "months": [6],
       "description": "Sunny gold and teal with a celebratory, confident close to the year.",
       "decoration": {"motif": "sun and star glyphs", "emoji": "☀️ ✦ 🎉", "note": "Token-ready; decoration optional."},
+      "design": {"ornament": "festive", "divider": "double", "background": "paper"},
       "tokens": {
         "background": "#FBF7EA",
         "cardSurface": "#FFFDF6",
@@ -484,6 +501,7 @@
       "months": [7, 8],
       "description": "Navy, warm gold, and crisp white. The neutral everyday theme when no seasonal theme applies.",
       "decoration": {"motif": "simple gold rules and star glyphs", "emoji": "📚 ✦ 🍎", "note": "Token-ready; decoration optional."},
+      "design": {"ornament": "minimal", "divider": "hairline", "background": "solid"},
       "tokens": {
         "background": "#F5F7FA",
         "cardSurface": "#FFFFFF",
@@ -531,6 +549,7 @@
       "months": [],
       "description": "Neutral accessible base intended to be extended with explicit per-week token overrides. Always paired with a custom token record in the weekly plan.",
       "decoration": {"motif": "minimal rules only", "emoji": "✦", "note": "Overrides are recorded in the theme manifest."},
+      "design": {"ornament": "minimal", "divider": "hairline", "background": "solid"},
       "tokens": {
         "background": "#F7F7F5",
         "cardSurface": "#FFFFFF",

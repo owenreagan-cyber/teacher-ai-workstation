@@ -94,6 +94,15 @@ jobs:
             exit 1
           fi
 
+      - name: Newsletter Studio (NS3-A/NS3-B)
+        run: |
+          set -euo pipefail
+          python3 -m scripts.homeroom_newsletter selftest
+          python3 tests/newsletter_studio/test_service.py
+          python3 tests/newsletter_studio/test_design.py
+          bash tests/newsletter-studio-status-test.sh
+          bash scripts/homeroom-newsletter-status.sh
+
       - name: Canvas planner
         run: python3 -m unittest discover -s tests/canvas_planner
 

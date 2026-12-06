@@ -64,7 +64,12 @@ Christmas / Evergreen & Gold, Winter Wonderland, Valentines, Spring, Autumn,
 Halloween, Thanksgiving, Classic School, End of Year, Custom.
 
 Changing the theme must not change content, dates, policies, links, or section
-order. Decoration glyphs are the only permitted difference.
+order. Decoration glyphs, type, spacing, borders, and layout treatments are the
+only permitted differences. A weekly plan may select a layout preset
+(Classic Editorial, Festive Magazine, Modern Classroom, Elegant Minimal) or a
+local custom theme; both are presentation-only and use the same renderer.
+Custom themes are stored outside the owner-approved registry and must meet the
+same WCAG AA contrast contract.
 
 ## F. Premium visual design
 
@@ -80,6 +85,9 @@ Design rules learned from the Q2W8 gold build:
 - at most three consecutive identical card shapes before a different treatment
 - secondary notes use a hairline rule instead of card chrome
 - every printed card stays on one page where it fits
+- a layout preset may change alignment, type, spacing, borders, and decoration,
+  but never the content model, section identity, or order
+- custom palettes must pass the same WCAG AA contrast gate as built-in themes
 
 ## G. Content accuracy
 
@@ -109,8 +117,10 @@ Required before any live update:
 9. Print QA: no split cards, no orphan headings, no blank pages.
 10. Backup of the live body, post-write read-back, and a rollback body.
 
-Newsletter Studio 3.0 (`docs/programs/newsletter-studio-3a.md`) runs steps 2–9 through this same
-engine. It is an editor, not a publisher; it never writes to Canvas.
+Newsletter Studio 3.0 (`docs/programs/newsletter-studio-3a.md` and
+`docs/programs/newsletter-studio-3b.md`) runs steps 2–9 through this same
+engine, including the four layout presets and local custom themes. It is an
+editor, not a publisher; it never writes to Canvas.
 
 ## J. Publication rules
 

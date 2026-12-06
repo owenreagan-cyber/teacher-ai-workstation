@@ -14,10 +14,21 @@ grep -Fq 'FAIL: 0' <<<"${out}" && pass "status reports zero failures" || fail "s
 grep -Fq 'studio reuses the newsletter renderer' <<<"${out}" && pass "renderer reuse checked" || fail "renderer reuse check missing"
 grep -Fq 'preview iframe is sandboxed' <<<"${out}" && pass "preview sandbox checked" || fail "preview sandbox check missing"
 grep -Fq 'Q2W8 is a protected baseline' <<<"${out}" && pass "baseline protection checked" || fail "baseline protection check missing"
+grep -Fq 'four premium layouts satisfy the design schema' <<<"${out}" && pass "layout presets checked" || fail "layout preset check missing"
+grep -Fq 'built-in themes are protected from overwrite' <<<"${out}" && pass "custom theme protection checked" || fail "custom theme protection check missing"
+grep -Fq 'normalized content fingerprints exist' <<<"${out}" && pass "content fingerprints checked" || fail "content fingerprint check missing"
+if grep -Fq 'external design QA evidence is green' <<<"${out}"; then
+  pass "browser QA evidence checked"
+elif grep -Fq 'external design QA evidence not generated' <<<"${out}"; then
+  pass "browser QA evidence correctly reports unavailable on this machine"
+else
+  fail "browser QA evidence check missing"
+fi
 
 grep -Fq -- '--newsletter-studio-status' bin/chief-of-staff && pass "CLI exposes the command" || fail "CLI missing the command"
 grep -Fq -- '--newsletter-studio-status' assistant/chief-of-staff/v1/command-surface-manifest.json && pass "manifest lists the command" || fail "manifest missing the command"
-grep -Fq -- 'newsletter-studio-3a.md' docs/chief-of-staff-command-index-v1.md && pass "index links the studio doc" || fail "index missing the studio doc"
+grep -Fq -- 'newsletter-studio-3b.md' docs/chief-of-staff-command-index-v1.md && pass "index links the NS3-B studio doc" || fail "index missing the NS3-B studio doc"
+grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-B' docs/build-queue.md && pass "build queue records NS3-B" || fail "build queue missing NS3-B"
 
 printf '\nSummary\nPASS: %s\nWARN: 0\nFAIL: %s\n' "$((checks - failures))" "${failures}"
 [[ "${failures}" -gt 0 ]] && exit 1

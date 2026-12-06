@@ -260,7 +260,7 @@ def test_packet_is_not_an_approval_and_lists_blockers() -> None:
     ok("NOT AUTHORIZED" in packet["authorization"]["statement"], "packet states NOT AUTHORIZED")
     ok(packet["status"] in ("NOT_READY", "BLOCKED_TARGET"), "packet is not READY without approvals and editorial verification")
     codes = {item["code"] for item in packet["blockers"]}
-    ok("TEACHER_APPROVAL_REQUIRED" in codes, "packet blocks on teacher approval")
+    ok("TEACHER_APPROVAL_REQUIRED" in {item["code"] for item in packet.get("nextSteps") or []}, "teacher approval is the next step, not a content blocker")
     ok("TARGET_NOT_REVALIDATED" in codes, "packet blocks when the target was not re-verified in this session")
     invalid = release_packet.build_packet(
         WEEK, contract=contract,

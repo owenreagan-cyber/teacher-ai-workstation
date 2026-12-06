@@ -209,6 +209,18 @@ def _seed_plan(record: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+HIGHLIGHT_SECTIONS = ("important-dates", "holiday-track-out")
+
+
+def _normalise_highlights(value: Any) -> list[str]:
+    """Preserve valid highlighted sections instead of resetting to one default."""
+    if isinstance(value, list):
+        selected = [item for item in value if isinstance(item, str) and item in HIGHLIGHT_SECTIONS]
+        if selected:
+            return list(dict.fromkeys(selected))
+    return ["important-dates"]
+
+
 def _normalise_text(value: Any, *, field: str, limit: int = MAX_TEXT, allow_empty: bool = True) -> str:
     if value is None:
         return ""
@@ -378,7 +390,7 @@ def _normalise_plan(record: dict[str, Any], payload: dict[str, Any], *, previous
         "theme": theme_selection,
         "layout": layout_id,
         "design": design,
-        "sectionsToHighlight": ["important-dates"],
+        "sectionsToHighlight": _normalise_highlights(payload.get("sectionsToHighlight")),
         "holidayTrackOut": {
             "lead": _normalise_text(holiday.get("lead"), field="holiday lead", limit=240),
             "items": _normalise_paragraphs(holiday.get("items"), field="holiday item", limit=8),

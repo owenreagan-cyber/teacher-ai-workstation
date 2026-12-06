@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Newsletter Studio 3.0 (NS3-A/B/C/D/E + NS3-F production verification) status.
+# Newsletter Studio 3.0 (NS3-A/B/C/D/E/F + NS3-G Q2W9 gold candidate) status.
 # Static, repo-local, read-only.
 set -uo pipefail
 
@@ -53,13 +53,16 @@ for file in apps/newsletter-studio/index.html \
             tests/newsletter_studio/test_ns3e.py \
             tests/newsletter_studio/ns3e_qa.cjs \
             tests/newsletter_studio/test_ns3f.py \
+            tests/newsletter_studio/test_ns3g.py \
+            tests/newsletter_studio/ns3g_qa.cjs \
             tests/newsletter_studio/make_print_fixtures.py \
             docs/programs/newsletter-studio-3a.md \
             docs/programs/newsletter-studio-3b.md \
             docs/programs/newsletter-studio-3c.md \
             docs/programs/newsletter-studio-3d.md \
             docs/programs/newsletter-studio-3e.md \
-            docs/programs/newsletter-studio-3f.md; do
+            docs/programs/newsletter-studio-3f.md \
+            docs/programs/newsletter-studio-3g.md; do
   check_file "$file"
 done
 
@@ -488,18 +491,112 @@ PY
 else
   warn 'NS3-F release packet not generated in the default .local home'
 fi
-if [[ -f .local/newsletter-studio/qa/ns3f/q2w9-print-summary.json ]]; then
+if [[ -f .local/newsletter-studio/qa/ns3g/q2w9-v4-print-summary.json ]]; then
   python3 - <<'PY'
 import json, sys
-data = json.load(open('.local/newsletter-studio/qa/ns3f/q2w9-print-summary.json', encoding='utf-8'))
+data = json.load(open('.local/newsletter-studio/qa/ns3g/q2w9-v4-print-summary.json', encoding='utf-8'))
 print(f"PASS: Q2W9 print certification {data.get('status')} pages={data.get('pages')} size={data.get('pageSize')} findings={len(data.get('findings') or [])}")
 if data.get('status') != 'PASS' or data.get('findings'):
     print('FAIL: Q2W9 print certification is not PASS')
     sys.exit(1)
 PY
-  if [[ $? -eq 0 ]]; then pass 'Q2W9 candidate print certification is green'; else fail 'Q2W9 print certification is red'; fi
+  if [[ $? -eq 0 ]]; then pass 'current Q2W9 candidate print certification is green'; else fail 'Q2W9 print certification is red'; fi
 else
-  warn 'Q2W9 candidate print certification not generated on this machine'
+  warn 'current Q2W9 candidate print certification not generated on this machine'
+fi
+
+section 'NS3-G Q2W9 editorial candidate'
+for marker in 'ROSTER_PATH_ENV' 'resolve_roster_path'; do
+  grep -Fq -- "$marker" scripts/canvas_llm_rollover/birthdays.py \
+    && pass "birthday adapter covers ${marker}" || fail "birthday adapter missing ${marker}"
+done
+grep -Fq -- '_normalise_highlights' scripts/newsletter_studio/service.py \
+  && pass 'studio preserves accepted highlight sections' || fail 'highlight preservation missing'
+grep -Fq -- 'artifact_override' scripts/newsletter_studio/release_packet.py \
+  && pass 'packet supports versioned candidate artifacts' || fail 'versioned artifact support missing'
+grep -Fq -- 'READY_FOR_OWNER_REVIEW' scripts/newsletter_studio/release_packet.py \
+  && pass 'packet separates readiness from teacher approval' || fail 'packet readiness semantics missing'
+grep -Fq -- 'verificationRegister' scripts/newsletter_studio/release_packet.py \
+  && pass 'packet carries the verification register' || fail 'verification register missing'
+V4_MANIFEST=.local/canvas/outbox/q2w9/editorial-v4/homeroom-manifest.json
+if [[ -f "$V4_MANIFEST" ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/canvas/outbox/q2w9/editorial-v4/homeroom-manifest.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: v4 candidate manifest unreadable: {exc}')
+    sys.exit(2)
+print(f"PASS: Q2W9 v4 sections={data.get('sectionCount')} links={data.get('quickLinks')} validation={(data.get('validation') or {}).get('result')} sha={str((data.get('hashes') or {}).get('candidateSha256'))[:16]}")
+if data.get('sectionCount') != 18:
+    print('FAIL: v4 candidate does not have 18 sections')
+    sys.exit(1)
+if data.get('quickLinks') != 11:
+    print('FAIL: v4 candidate does not have 11 Family Quick Links')
+    sys.exit(1)
+if (data.get('validation') or {}).get('result') != 'PASS':
+    print('FAIL: v4 candidate validation is not PASS')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'Q2W9 v4 candidate integrity is green'; else fail 'Q2W9 v4 candidate integrity is red'; fi
+else
+  warn 'Q2W9 v4 candidate artifact not generated on this machine'
+fi
+if [[ -f .local/newsletter-studio/qa/ns3g/ns3g-visual-qa.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/newsletter-studio/qa/ns3g/ns3g-visual-qa.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: NS3-G visual QA evidence unreadable: {exc}')
+    sys.exit(2)
+checks = data.get('checks') or []
+failures = data.get('failures') or []
+print(f"PASS: NS3-G visual QA {len(checks) - len(failures)}/{len(checks)} checks, browsers {data.get('browsers')}")
+if failures:
+    print(f'FAIL: NS3-G visual QA reports {len(failures)} failures')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'Q2W9 cross-browser visual QA is green'; else fail 'Q2W9 visual QA is red'; fi
+else
+  warn 'NS3-G candidate visual QA not generated on this machine'
+fi
+if [[ -f .local/newsletter-studio/qa/ns3g/q2w9-v4-print-summary.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/newsletter-studio/qa/ns3g/q2w9-v4-print-summary.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: Q2W9 v4 print evidence unreadable: {exc}')
+    sys.exit(2)
+print(f"PASS: Q2W9 v4 print {data.get('status')} pages={data.get('pages')} size={data.get('pageSize')} findings={len(data.get('findings') or [])}")
+if data.get('status') != 'PASS' or data.get('findings'):
+    print('FAIL: Q2W9 v4 print certification is not PASS')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'Q2W9 v4 print certification is green'; else fail 'Q2W9 v4 print certification is red'; fi
+else
+  warn 'Q2W9 v4 print certification not generated on this machine'
+fi
+if [[ -f .local/ns3g/editorial-register.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/ns3g/editorial-register.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: editorial register unreadable: {exc}')
+    sys.exit(2)
+claims = data.get('claims') or []
+verified = [c for c in claims if c.get('status') == 'VERIFIED']
+conflicts = [c for c in claims if c.get('status') == 'CONFLICT']
+print(f"PASS: editorial register {len(claims)} claims, {len(verified)} verified, {len(conflicts)} documented conflict(s)")
+if not claims:
+    print('FAIL: editorial register has no claims')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'Q2W9 editorial register is present'; else fail 'Q2W9 editorial register is red'; fi
+else
+  warn 'Q2W9 editorial register not generated on this machine'
 fi
 
 section 'Discoverability'
@@ -513,6 +610,8 @@ grep -Fq -- 'newsletter-studio-3e.md' docs/programs/homeroom-newsletter-producti
   && pass 'production guide links the NS3-E readiness workflow' || fail 'production guide missing the NS3-E link'
 grep -Fq -- 'newsletter-studio-3f.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-F verification phase' || fail 'production guide missing the NS3-F link'
+grep -Fq -- 'newsletter-studio-3g.md' docs/programs/homeroom-newsletter-production-guide.md \
+  && pass 'production guide links the NS3-G editorial phase' || fail 'production guide missing the NS3-G link'
 grep -Fq -- '--newsletter-studio-status' bin/chief-of-staff \
   && pass 'CLI exposes --newsletter-studio-status' || fail 'CLI missing --newsletter-studio-status'
 grep -Fq -- '"--newsletter-studio-status"' assistant/chief-of-staff/v1/command-surface-manifest.json \
@@ -527,6 +626,8 @@ grep -Fq -- 'newsletter-studio-3e.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-E studio doc' || fail 'command index missing the NS3-E studio doc'
 grep -Fq -- 'newsletter-studio-3f.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-F studio doc' || fail 'command index missing the NS3-F studio doc'
+grep -Fq -- 'newsletter-studio-3g.md' docs/chief-of-staff-command-index-v1.md \
+  && pass 'command index links the NS3-G studio doc' || fail 'command index missing the NS3-G studio doc'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-B' docs/build-queue.md \
   && pass 'build queue records the NS3-B milestone' || fail 'build queue missing the NS3-B milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-C' docs/build-queue.md \
@@ -537,6 +638,8 @@ grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-E' docs/build-queue.md \
   && pass 'build queue records the NS3-E milestone' || fail 'build queue missing the NS3-E milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-F' docs/build-queue.md \
   && pass 'build queue records the NS3-F milestone' || fail 'build queue missing the NS3-F milestone'
+grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-G' docs/build-queue.md \
+  && pass 'build queue records the NS3-G milestone' || fail 'build queue missing the NS3-G milestone'
 
 section 'Governance'
 grep -Fq -- 'newsletter-studio ' config/apps-allowlist.txt \

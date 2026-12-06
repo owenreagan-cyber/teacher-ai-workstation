@@ -34,7 +34,9 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def artifact_dir(week: str) -> Path:
+def artifact_dir(week: str, override: str | Path | None = None) -> Path:
+    if override:
+        return Path(override).expanduser()
     return targets.OUTBOX_ROOT / week.lower() / "premium-candidate-gold"
 
 
@@ -48,9 +50,9 @@ def _read_json(path: Path) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def load_artifact(week: str) -> dict[str, Any]:
-    """Load and hash-verify the canonical candidate for a week."""
-    directory = artifact_dir(week)
+def load_artifact(week: str, artifact_override: str | Path | None = None) -> dict[str, Any]:
+    """Load and hash-verify a candidate artifact for a week."""
+    directory = artifact_dir(week, artifact_override)
     html_path = directory / "Homeroom.html"
     manifest = _read_json(directory / "homeroom-manifest.json") or {}
     if not html_path.exists():
@@ -86,14 +88,14 @@ def _section_ids(html: str) -> list[str]:
     return re.findall(r'data-hn-section="([^"]+)"', html)
 
 
-def build_preview(week: str, artifact: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_preview(week: str, artifact: dict[str, Any] | None = None, *, artifact_override: str | Path | None = None) -> dict[str, Any]:
     """Build a freeze payload from the byte-exact canonical artifact.
 
     The studio's seeded render can differ from the generated candidate when a
     private source (for example the birthday roster) is unavailable. Freezing the
     artifact avoids silently dropping a section.
     """
-    artifact = artifact or load_artifact(week)
+    artifact = artifact or load_artifact(week, artifact_override)
     html = artifact["html"]
     fingerprint = integrity.fingerprint(html)
     print_html = print_edition.render_print_document(html, title=f"{week} Homeroom Newsletter")
@@ -142,9 +144,15 @@ def build_preview(week: str, artifact: dict[str, Any] | None = None) -> dict[str
     }
 
 
-def freeze_canonical_candidate(week: str, contract: dict[str, Any], *, print_certification: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Freeze the exact canonical artifact against the verified live target."""
-    artifact = load_artifact(week)
+def freeze_canonical_candidate(
+    week: str,
+    contract: dict[str, Any],
+    *,
+    print_certification: dict[str, Any] | None = None,
+    artifact_override: str | Path | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Freeze an exact candidate artifact against the verified live target."""
+    artifact = load_artifact(week, artifact_override)
     preview_payload = build_preview(week, artifact)
     plan = service.state(week).get("draft") or {}
     preparation = service.preparation(week)
@@ -206,8 +214,9 @@ def build_packet(
     proposed_announcement_title: str | None = None,
     print_certification: dict[str, Any] | None = None,
     candidate_id: str | None = None,
+    artifact_override: str | Path | None = None,
 ) -> dict[str, Any]:
-    artifact = load_artifact(week)
+    artifact = load_artifact(week, artifact_override)
     preview_payload = build_preview(week, artifact)
     plan = service.state(week).get("draft") or {}
     preparation = service.preparation(week)
@@ -278,7 +287,9 @@ def build_packet(
         )
     if not candidate_public:
         warn("CANDIDATE_NOT_FROZEN", "Candidate not frozen", "Freeze the verified artifact before requesting owner approval.")
-    block("TEACHER_APPROVAL_REQUIRED", "Teacher approval not issued", "An approval packet is not an approval. Neither PAGE_BODY_UPDATE nor FRONT_PAGE_SELECTION is authorized.")
+    # Teacher approval is the next step, not a content defect. The packet is
+    # explicitly not an approval and carries no live authority.
+
     if proposed_announcement_title:
         duplicates = _announcement_duplicates(verification_report, proposed_announcement_title)
         if duplicates["sameTitleCount"]:
@@ -339,6 +350,17 @@ def build_packet(
             "readiness": (preparation.get("eventSummary") or {}).get("readiness"),
             "eventSummary": preparation.get("eventSummary"),
             "unresolvedVerification": unresolved,
+            "verificationRegister": [
+                {
+                    "id": item.get("id"),
+                    "item": item.get("item"),
+                    "detail": item.get("detail"),
+                    "status": item.get("status"),
+                    "source": item.get("source"),
+                    "effectiveDate": item.get("effectiveDate"),
+                }
+                for item in plan.get("verification") or [] if isinstance(item, dict)
+            ],
             "internalWording": internal,
             "theme": (plan.get("theme") or {}).get("id"),
             "layout": plan.get("layout"),
@@ -347,8 +369,25 @@ def build_packet(
         "announcement": duplicates,
         "print": {
             "certification": print_certification,
-            "note": "Actual print certification is NOT RUN unless a certification block is present.",
+            "note": "Print certification is bound to the frozen print artifact by hash." if print_certification else "Print certification has not been supplied.",
         },
+        "nextSteps": [
+            {
+                "code": "TEACHER_APPROVAL_REQUIRED",
+                "label": "Teacher approval",
+                "detail": "Review the exact candidate and target, then approve PAGE_BODY_UPDATE separately. This packet is not an approval.",
+            },
+            *([{
+                "code": "FRONT_PAGE_DECISION",
+                "label": "Front-page decision",
+                "detail": "Decide whether Q2W9 should become the course front page; if yes, approve FRONT_PAGE_SELECTION separately.",
+            }] if contract.get("frontPageSelectionRequired") else []),
+            {
+                "code": "ANNOUNCEMENT_DECISION",
+                "label": "Announcement decision",
+                "detail": "Decide whether a separate announcement is needed; if yes, prepare and approve ANNOUNCEMENT_CREATE.",
+            },
+        ],
         "operations": {
             "required": ["PAGE_BODY_UPDATE"],
             "optionalSeparateOwnerDecision": ["FRONT_PAGE_SELECTION"] if contract.get("frontPageSelectionRequired") else [],
@@ -358,9 +397,9 @@ def build_packet(
         "blockers": blockers,
         "warnings": warnings,
         "evidence": {
-            "candidateValidationReport": str(artifact_dir(week) / "validation-report.json"),
-            "candidateChecklist": str(artifact_dir(week) / "content-checklist.md"),
-            "candidateDifferenceReport": str(artifact_dir(week) / "difference-report.md"),
+            "candidateValidationReport": str(artifact_dir(week, artifact_override) / "validation-report.json"),
+            "candidateChecklist": str(artifact_dir(week, artifact_override) / "content-checklist.md"),
+            "candidateDifferenceReport": str(artifact_dir(week, artifact_override) / "difference-report.md"),
             "studioRender": "studio preview differs when a private source (for example the birthday roster) is unavailable; this packet freezes the canonical artifact instead",
         },
         "redaction": {
@@ -428,6 +467,14 @@ def render_redacted_markdown(packet: dict[str, Any]) -> str:
         for item in editorial["unresolvedVerification"]:
             lines.append(f"- {item.get('item')}: {item.get('detail')} ({item.get('status')})")
         lines.append("")
+    register = [item for item in editorial.get("verificationRegister") or [] if item.get("status")]
+    if register:
+        lines.append("### Verification register")
+        lines.append("")
+        for item in register:
+            source = f" · source: {item.get('source')}" if item.get("source") else ""
+            lines.append(f"- **{item.get('status')}** — {item.get('item')}: {item.get('detail')}{source}")
+        lines.append("")
     if editorial.get("internalWording"):
         lines.append("### Internal wording present in the candidate")
         lines.append("")
@@ -462,6 +509,11 @@ def render_redacted_markdown(packet: dict[str, Any]) -> str:
             lines.append(f"- **{item['code']}** — {item['label']}" + (f": {item['detail']}" if item.get("detail") else ""))
     else:
         lines.append("- None")
+    lines.append("")
+    lines.append("## Next teacher decisions")
+    lines.append("")
+    for item in packet.get("nextSteps") or []:
+        lines.append(f"- **{item['code']}** — {item['label']}: {item['detail']}")
     lines.extend([
         "",
         "## Redaction",
@@ -489,6 +541,7 @@ def _cli(argv: list[str]) -> int:
     parser.add_argument("--announcement-title", default=None)
     parser.add_argument("--no-freeze", action="store_true")
     parser.add_argument("--print-certification", default=None, help="path to a print certification JSON")
+    parser.add_argument("--artifact-dir", default=None, help="explicit versioned candidate artifact directory")
     parser.add_argument("--status", action="store_true", help="print cached verification/contract/packet status (no network)")
     args = parser.parse_args(argv)
 
@@ -543,7 +596,10 @@ def _cli(argv: list[str]) -> int:
     candidate_id = None
     if not args.no_freeze and contract_check and contract_check.get("valid") and contract.get("status") == "VERIFIED_TARGET":
         try:
-            candidate, _artifact = freeze_canonical_candidate(args.week, contract, print_certification=print_cert)
+            candidate, _artifact = freeze_canonical_candidate(
+                args.week, contract, print_certification=print_cert,
+                artifact_override=args.artifact_dir,
+            )
             candidate_id = candidate["candidateId"]
         except PublishingError as exc:
             print(json.dumps({"week": args.week, "status": STATUS_BLOCKED, "reason": f"{exc.code}: {exc}"}, indent=2))
@@ -552,6 +608,7 @@ def _cli(argv: list[str]) -> int:
         args.week, contract=contract, contract_check=contract_check,
         verification_report=report, proposed_announcement_title=args.announcement_title,
         print_certification=print_cert, candidate_id=candidate_id,
+        artifact_override=args.artifact_dir,
     )
     paths = write_packet(packet)
     print(json.dumps({

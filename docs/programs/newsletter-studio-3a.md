@@ -3,6 +3,7 @@
 Status: implemented foundation (local drafts + preview + export)
 Owner: Owen Reagan
 Canonical requirements: `docs/programs/homeroom-newsletter-standard-v2.md`
+Design studio extension: `docs/programs/newsletter-studio-3b.md` (NS3-B)
 
 Newsletter Studio is the teacher-facing workspace for the Homeroom newsletter.
 NS3-A is a real editor over the existing newsletter engine. It adds no second
@@ -62,7 +63,8 @@ the Canvas fragment inside `render_preview_document`, loaded into an iframe with
 The theme registry is read from `config/curriculum/canvas/themes/homeroom-theme-registry-2026-2027.json`.
 Selection is a weekly override of the monthly default. Changing the theme alters
 presentation only; content, dates, links, policies, and section order are
-unchanged.
+unchanged. NS3-B adds layout presets and custom themes on top of this registry
+without replacing it.
 
 ## Validation
 
@@ -87,8 +89,9 @@ explains that it is the accepted historical baseline. The studio never touches
 - Announcement creation
 - Editing permanent policy wording in the UI (a policy change request is
   required; the standard governs it)
-- Styling beyond the registered themes
-- Automated browser QA inside the app
+- Styling beyond the registered themes (see NS3-B: layout presets, palette
+  overrides, and local custom themes)
+- Automated browser QA inside the app (see NS3-B: external isolated runner)
 - Multi-user or remote access
 
 ## Tests

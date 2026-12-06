@@ -104,6 +104,7 @@ def _checklist_markdown(model: dict[str, Any], validation: dict[str, Any], diff:
     week = model["meta"]["week"]
     lines = [f"# {week} Homeroom Content Checklist — {model['meta']['display']}", ""]
     lines.append(f"Theme: `{model['theme'].theme_id}` ({model['theme'].label})")
+    lines.append(f"Layout: `{model.get('layout', 'classic-editorial')}`")
     lines.append("")
     lines.append("## Required sections")
     present = set(validation["sections"]["found"])
@@ -249,7 +250,9 @@ def command_generate(args: argparse.Namespace) -> int:
         verification_items=verification,
     )
 
-    theme_man = theme_manifest(model["theme"], week=model["meta"]["week"])
+    theme_man = theme_manifest(
+        model["theme"], week=model["meta"]["week"], design=model.get("design"),
+    )
     candidate_hash = sha256_text(fragment)
     baseline_hash = sha256_text(baseline_body) if baseline_body else None
     reference_hash = sha256_text(reference_html) if reference_html else None
@@ -275,6 +278,10 @@ def command_generate(args: argparse.Namespace) -> int:
             "id": model["theme"].theme_id,
             "label": model["theme"].label,
             "selectionMode": model["theme"].mode,
+        },
+        "layout": {
+            "id": model.get("layout", "classic-editorial"),
+            "design": model.get("design") or {},
         },
         "files": {
             "html": str(out / "Homeroom.html"),

@@ -168,6 +168,10 @@ class Handler(BaseHTTPRequestHandler):
                         self._send_json(200, studio.state(week))
                     elif sub == "history":
                         self._send_json(200, {"history": studio.history(week)})
+                    elif sub == "themes":
+                        self._send_json(200, studio.list_themes())
+                    elif sub == "qa":
+                        self._send_json(200, studio.design_qa_evidence())
                     else:
                         self._send_json(404, {"error": "not found"})
                 except studio.StudioError as exc:
@@ -257,6 +261,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(200, studio.export_candidate(week))
                 elif sub == "reset":
                     self._send_json(200, studio.reset_draft(week))
+                elif sub == "theme":
+                    self._send_json(200, studio.save_custom_theme(body))
                 else:
                     self._send_json(404, {"error": "not found"})
             except studio.StudioError as exc:

@@ -534,7 +534,7 @@ Developer and Cursor Workflow:
                                        Show agent builder compatibility and external tool governance status and exit.
   --agents-governance-status           Show repo-wide AGENTS.md governance status and exit.
   --homeroom-newsletter-status         Show Homeroom Newsletter Standard v2.0 status and exit.
-  --newsletter-studio-status           Show Newsletter Studio 3.0 (NS3-A) status and exit.
+  --newsletter-studio-status           Show Newsletter Studio 3.0 (NS3-A/NS3-B) status and exit.
   --artifact-quality-status            Show Instructional Artifact Quality System foundation status and exit.
   --curriculum-production-status       Show Curriculum Production Engine foundation status and exit.
   --lesson-package-status              Show manual curriculum intake and lesson package workflow status and exit.

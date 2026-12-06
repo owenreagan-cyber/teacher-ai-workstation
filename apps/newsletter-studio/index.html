@@ -29,6 +29,7 @@
     <span id="status-chip" class="chip chip-draft" role="status">DRAFT</span>
   </div>
   <div class="actions">
+    <span id="design-preview-chip" class="chip chip-previewing" hidden>Previewing design</span>
     <span id="dirty-dot" class="dirty" hidden>Unsaved changes</span>
     <button id="revert" class="btn ghost" type="button">Revert</button>
     <button id="save" class="btn secondary" type="button">Save draft</button>
@@ -58,9 +59,11 @@
       </ul>
     </div>
     <div class="rail-group">
-      <h2>Seasonal</h2>
+      <h2>Design</h2>
       <ul class="nav-list">
-        <li><a class="nav-link" href="#theme">Theme</a></li>
+        <li><a class="nav-link" href="#theme">Theme library</a></li>
+        <li><a class="nav-link" href="#design">Design studio</a></li>
+        <li><a class="nav-link" href="#custom-themes">Custom themes</a></li>
         <li><a class="nav-link" href="#birthdays">Birthdays</a></li>
       </ul>
     </div>
@@ -68,6 +71,7 @@
 
   <section id="editor" class="editor" aria-label="Newsletter editor">
     <div id="load-error" class="alert error" hidden></div>
+    <div id="theme-store-warning" class="alert info" hidden></div>
 
     <article class="panel" id="greeting">
       <header class="panel-head">
@@ -114,11 +118,83 @@
 
     <article class="panel" id="theme">
       <header class="panel-head">
-        <div><h2>Theme</h2><p>Presentation only. Wording, dates, links, and order never change.</p></div>
-        <span class="badge seasonal">Seasonal</span>
+        <div><h2>Theme library</h2><p>Seasonal palettes and the teacher's custom themes. Presentation only.</p></div>
+        <span class="badge seasonal">Design</span>
       </header>
       <div id="theme-grid" class="theme-grid" role="radiogroup" aria-label="Newsletter theme"></div>
       <p class="hint" id="theme-hint"></p>
+    </article>
+
+    <article class="panel" id="design">
+      <header class="panel-head">
+        <div><h2>Design studio</h2><p>Layout, palette, typography, decoration, borders, and density. Every control renders through the real newsletter engine.</p></div>
+        <span class="badge seasonal">Design</span>
+      </header>
+
+      <div class="design-block">
+        <h3>Layout preset</h3>
+        <div id="layout-grid" class="layout-grid" role="radiogroup" aria-label="Layout preset"></div>
+      </div>
+
+      <div class="design-block">
+        <h3>Palette &amp; semantic tokens</h3>
+        <div id="palette-grid" class="palette-grid"></div>
+        <p class="hint">Colours are WCAG-checked by the validator. Custom themes must meet AA before they can be saved.</p>
+      </div>
+
+      <div class="design-columns">
+        <fieldset class="design-group">
+          <legend>Typography &amp; heading hierarchy</legend>
+          <label class="field"><span>Type pairing</span><select id="design-typography"></select></label>
+          <label class="field"><span>Heading scale</span><select id="design-heading-scale"></select></label>
+          <label class="field"><span>Heading tracking</span><select id="design-heading-tracking"></select></label>
+        </fieldset>
+
+        <fieldset class="design-group">
+          <legend>Spacing, borders &amp; decoration</legend>
+          <label class="field"><span>Layout density</span><select id="design-density"></select></label>
+          <label class="field"><span>Background treatment</span><select id="design-background"></select></label>
+          <label class="field"><span>Section accents</span><select id="design-section-accent"></select></label>
+          <label class="field"><span>Borders</span><select id="design-border"></select></label>
+          <label class="field"><span>Dividers</span><select id="design-divider"></select></label>
+          <label class="field"><span>Date tiles</span><select id="design-date-layout"></select></label>
+          <label class="field"><span>Quick links</span><select id="design-quick-links"></select></label>
+          <label class="field"><span>Class motto</span><select id="design-motto"></select></label>
+          <label class="field"><span>Footer</span><select id="design-footer"></select></label>
+          <label class="field"><span>Decorative level</span><select id="design-ornament"></select></label>
+        </fieldset>
+      </div>
+
+      <div class="design-actions">
+        <span id="design-state" class="design-state" role="status">Matches saved draft</span>
+        <button id="design-apply" class="btn secondary" type="button">Apply design</button>
+        <button id="design-discard" class="btn ghost" type="button">Discard preview</button>
+        <button id="design-reset" class="btn ghost" type="button">Restore theme defaults</button>
+      </div>
+      <p class="hint" id="design-hint"></p>
+    </article>
+
+    <article class="panel" id="custom-themes">
+      <header class="panel-head">
+        <div><h2>Custom themes</h2><p>Create, duplicate, rename, save, restore, and preview locally. Built-in themes are protected.</p></div>
+        <span class="badge seasonal">Local</span>
+      </header>
+      <div id="custom-theme-list" class="custom-list"></div>
+      <div class="custom-form">
+        <label class="field"><span>Theme name</span><input id="custom-name" type="text" maxlength="56" placeholder="Room 4A Winter"></label>
+        <label class="field"><span>Based on</span><select id="custom-base"></select></label>
+      </div>
+      <div class="action-row">
+        <button id="custom-new" class="btn ghost" type="button">New from current</button>
+        <button id="custom-duplicate" class="btn ghost" type="button">Duplicate selected</button>
+        <button id="custom-preview" class="btn secondary" type="button">Preview theme</button>
+        <button id="custom-save" class="btn primary" type="button">Save theme</button>
+        <button id="custom-rename" class="btn ghost" type="button">Rename</button>
+        <button id="custom-apply" class="btn secondary" type="button">Apply to week</button>
+        <button id="custom-restore" class="btn ghost" type="button">Restore defaults</button>
+        <button id="custom-delete" class="btn ghost danger" type="button">Delete</button>
+      </div>
+      <p id="custom-status" class="hint" role="status"></p>
     </article>
 
     <article class="panel" id="birthdays">
@@ -136,17 +212,19 @@
   <aside class="side" aria-label="Preview and readiness">
     <section class="panel preview-panel">
       <header class="panel-head compact">
-        <div><h2>Live preview</h2><p id="preview-meta">Waiting for a draft…</p></div>
+        <div><h2>Live design preview</h2><p id="preview-meta">Waiting for a draft…</p></div>
         <div class="segmented" role="group" aria-label="Preview size">
           <button class="seg is-active" data-device="desktop" type="button">Desktop</button>
           <button class="seg" data-device="tablet" type="button">Tablet</button>
           <button class="seg" data-device="mobile" type="button">Mobile</button>
+          <button class="seg" data-device="print" type="button">Print</button>
         </div>
       </header>
       <div id="preview-frame-wrap" class="preview-frame-wrap">
         <iframe id="preview-frame" class="preview-frame" title="Newsletter preview" sandbox=""></iframe>
       </div>
       <div id="preview-error" class="alert error" hidden></div>
+      <p class="hint" id="preview-design-line"></p>
     </section>
 
     <section class="panel">

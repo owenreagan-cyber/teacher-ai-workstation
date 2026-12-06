@@ -9,6 +9,7 @@ No Canvas transport, no network, no credentials.
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import io
 import json
@@ -23,6 +24,8 @@ from scripts.canvas_llm_rollover import birthdays as birthday_roster
 from scripts.homeroom_newsletter import cli as newsletter_cli
 from scripts.homeroom_newsletter import content, content_integrity, render, theme_engine, validate
 from scripts.instructional_weeks import load_weeks, week_range
+from scripts.newsletter_studio import integrity
+from scripts.newsletter_studio import themes as theme_store
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STUDIO_HOME = Path(os.environ.get("NEWSLETTER_STUDIO_HOME") or (REPO_ROOT / ".local" / "newsletter-studio"))
@@ -30,6 +33,9 @@ OUTBOX_ROOT = Path(os.environ.get("NEWSLETTER_STUDIO_OUTBOX") or (REPO_ROOT / ".
 EXPORT_ROOT = Path(os.environ.get("NEWSLETTER_STUDIO_EXPORT_ROOT") or OUTBOX_ROOT)
 DRAFT_ROOT = STUDIO_HOME / "drafts"
 PLAN_ROOT = STUDIO_HOME / "plans"
+THEME_ROOT = STUDIO_HOME / "themes"
+THEME_STORE_PATH = THEME_ROOT / "custom-themes.json"
+QA_REPORT_PATH = STUDIO_HOME / "qa" / "ns3b" / "design-qa.json"
 BASELINE_WEEKS = {"Q2W8"}
 MAX_TEXT = 1600
 MAX_DATES = 14
@@ -132,6 +138,8 @@ def _plan_from_week(record: dict[str, Any]) -> dict[str, Any]:
         "slug": f"{record['code'].lower()}-{record['display'].lower().replace('–', '-').replace(',', '').replace(' ', '-')}",
         "dates": {"start": record["start"], "end": record["end"], "display": record["display"]},
         "theme": {"id": "christmas-evergreen", "mode": "weekly-override", "overrides": None},
+        "layout": "classic-editorial",
+        "design": {},
         "teacherGreeting": {
             "salutation": "Hound Families,",
             "paragraphs": [""],
@@ -148,6 +156,17 @@ def _plan_from_week(record: dict[str, Any]) -> dict[str, Any]:
         "verification": [],
         "sourceNotes": ["Started in Newsletter Studio 3.0"],
     }
+
+
+def _with_design_defaults(plan: dict[str, Any]) -> dict[str, Any]:
+    """Give the UI a complete presentation selection without mutating storage."""
+    result = copy.deepcopy(plan)
+    result.setdefault("layout", "classic-editorial")
+    if not isinstance(result.get("design"), dict):
+        result["design"] = {}
+    if not isinstance(result.get("theme"), dict):
+        result["theme"] = {"id": "classic-school", "mode": "weekly-override", "overrides": None}
+    return result
 
 
 def _seed_plan(record: dict[str, Any]) -> dict[str, Any] | None:
@@ -234,10 +253,33 @@ def _normalise_plan(record: dict[str, Any], payload: dict[str, Any], *, previous
         raise StudioError("draft must be an object", code="BAD_DRAFT")
     base = _seed_plan(record) or _plan_from_week(record)
     theme = payload.get("theme") if isinstance(payload.get("theme"), dict) else {}
-    theme_id = str(theme.get("id") or base["theme"]["id"])
+    requested_theme = dict(theme)
+    requested_theme["id"] = str(theme.get("id") or base["theme"].get("id") or "classic-school")
     registry = theme_engine.load_registry()
-    if theme_id not in registry["themes"]:
-        raise StudioError(f"unknown theme: {theme_id}", code="UNKNOWN_THEME")
+    layout_registry = theme_engine.load_layout_registry()
+    try:
+        theme_selection = theme_store.resolve_selection(
+            registry=registry, store_path=THEME_STORE_PATH, theme_payload=requested_theme
+        )
+    except theme_store.ThemeStoreError as exc:
+        raise StudioError(str(exc), code=exc.code, status=exc.status) from exc
+    custom_design = theme_selection.pop("_design", {})
+    theme_id = str(theme_selection.get("customId") or theme_selection["id"])
+
+    layout_id = str(payload.get("layout") or base.get("layout") or layout_registry.get("defaultLayoutId") or "classic-editorial")
+    if layout_id not in layout_registry["layouts"]:
+        raise StudioError(f"unknown layout: {layout_id}", code="UNKNOWN_LAYOUT")
+    design_payload = payload.get("design")
+    if design_payload is None:
+        design_payload = base.get("design") if isinstance(base.get("design"), dict) else {}
+    if not isinstance(design_payload, dict):
+        raise StudioError("design must be an object", code="BAD_DESIGN")
+    design = {**custom_design, **design_payload}
+    try:
+        design = theme_engine.validate_design_shape(design)
+    except theme_engine.ThemeError as exc:
+        raise StudioError(str(exc), code="BAD_DESIGN") from exc
+
     greeting = payload.get("teacherGreeting") if isinstance(payload.get("teacherGreeting"), dict) else {}
     note = payload.get("teacherNote") if isinstance(payload.get("teacherNote"), dict) else {}
     birthdays = payload.get("birthdays") if isinstance(payload.get("birthdays"), dict) else {}
@@ -259,7 +301,9 @@ def _normalise_plan(record: dict[str, Any], payload: dict[str, Any], *, previous
             "salutation": _normalise_text(note.get("salutation") or base["teacherNote"].get("salutation"), field="closing salutation", limit=80),
             "paragraphs": _normalise_paragraphs(note.get("paragraphs"), field="closing paragraph", limit=6),
         },
-        "theme": {"id": theme_id, "mode": "weekly-override", "overrides": None},
+        "theme": theme_selection,
+        "layout": layout_id,
+        "design": design,
         "sectionsToHighlight": ["important-dates"],
         "holidayTrackOut": {
             "lead": _normalise_text(holiday.get("lead"), field="holiday lead", limit=240),
@@ -337,12 +381,12 @@ def _evaluate(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
         model = content.build_model(plan, roster=roster)
         fragment = render.render_html(model)
         validation = validate.validate_candidate(fragment, model, candidate_path=None)
-        integrity = content_integrity.check(fragment, plan)
+        integrity_report = content_integrity.check(fragment, plan)
         gaps = content.describe_gaps(model)
     except (content.ContentError, theme_engine.ThemeError, ValueError) as exc:
         return _failed_evaluation(str(exc), verification=verification, birthdays_available=birthdays_available)
     live = _live_evidence(record)
-    passed = validation["result"] == "PASS" and integrity["result"] == "PASS"
+    passed = validation["result"] == "PASS" and integrity_report["result"] == "PASS"
     if live and passed:
         status = "LIVE VERIFIED"
     elif passed and not verification:
@@ -356,8 +400,9 @@ def _evaluate(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
     return {
         "model": model,
         "fragment": fragment,
+        "fingerprint": integrity.fingerprint(fragment),
         "validation": validation,
-        "integrity": integrity,
+        "integrity": integrity_report,
         "gaps": gaps,
         "verification": verification,
         "live": live,
@@ -372,6 +417,10 @@ def _failed_evaluation(message: str, *, verification: list[dict[str, Any]], birt
     return {
         "model": None,
         "fragment": "",
+        "fingerprint": {
+            "contentHash": "", "structureHash": "", "sectionCount": 0,
+            "sections": [], "linkCount": 0, "textLength": 0,
+        },
         "validation": {
             "result": "FAIL",
             "counts": {"checks": 0, "passed": 0, "errors": 1, "warnings": 0},
@@ -394,9 +443,20 @@ def _failed_evaluation(message: str, *, verification: list[dict[str, Any]], birt
 
 def _summary(evaluation: dict[str, Any]) -> dict[str, Any]:
     validation = evaluation["validation"]
+    fingerprint = evaluation.get("fingerprint") or {}
+    model = evaluation.get("model") or {}
+    design = model.get("design") or {}
     return {
         "status": evaluation["status"],
         "validationResult": validation["result"],
+        "contentHash": fingerprint.get("contentHash", ""),
+        "structureHash": fingerprint.get("structureHash", ""),
+        "sectionCount": fingerprint.get("sectionCount", 0),
+        "linkCount": fingerprint.get("linkCount", 0),
+        "layout": design.get("layoutId"),
+        "typography": design.get("typography"),
+        "density": design.get("density"),
+        "themeId": (model.get("theme").theme_id if model.get("theme") else None),
         "counts": validation["counts"],
         "sections": {
             "found": len(validation["sections"]["found"]),
@@ -426,35 +486,60 @@ def _summary(evaluation: dict[str, Any]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- public API
 
 
+def design_qa_evidence() -> dict[str, Any]:
+    """Read the external browser QA report if this machine produced one."""
+    if not QA_REPORT_PATH.exists():
+        return {"available": False, "path": str(QA_REPORT_PATH)}
+    try:
+        report = _read_json(QA_REPORT_PATH)
+    except (OSError, json.JSONDecodeError):
+        return {"available": False, "path": str(QA_REPORT_PATH), "error": "unreadable"}
+    checks = report.get("checks") or []
+    failures = report.get("failures") or []
+    layouts = sorted({
+        str(item.get("id")) for item in (report.get("layouts") or [])
+        if isinstance(item, dict) and item.get("id")
+    })
+    return {
+        "available": True,
+        "path": str(QA_REPORT_PATH),
+        "generatedAt": report.get("generatedAt"),
+        "browsers": report.get("browsers") or [],
+        "layouts": layouts,
+        "checks": len(checks),
+        "failures": failures,
+        "result": "PASS" if not failures else "FAIL",
+        "print": report.get("print") or {},
+    }
+
+
+def list_themes() -> dict[str, Any]:
+    registry = theme_engine.load_registry()
+    layouts = theme_engine.load_layout_registry()
+    return theme_store.catalog(registry, store_path=THEME_STORE_PATH, layout_registry=layouts)
+
+
 def state(code: str | None = None) -> dict[str, Any]:
     record = find_week(code or "Q2W9")
     week_code = record["code"]
     read_only = week_code in BASELINE_WEEKS
     stored, corruption = _load_draft_state(week_code)
-    plan = stored or _seed_plan(record) or _plan_from_week(record)
+    plan = _with_design_defaults(stored or _seed_plan(record) or _plan_from_week(record))
     evaluation = _evaluate(record, plan)
     registry = theme_engine.load_registry()
-    themes = [
-        {
-            "id": theme_id,
-            "label": data.get("label"),
-            "status": data.get("status"),
-            "months": data.get("months") or [],
-            "swatch": {
-                "banner": data["tokens"]["bannerSolid"],
-                "surface": data["tokens"]["cardSurface"],
-                "accent": data["tokens"]["headingAccent"],
-            },
-        }
-        for theme_id, data in registry["themes"].items()
-    ]
+    theme_catalog = list_themes()
     return {
         "week": record,
         "readOnly": read_only,
         "readOnlyReason": "Q2W8 is the accepted historical baseline." if read_only else None,
         "draft": plan,
         "corruption": corruption,
-        "themes": themes,
+        "themes": theme_catalog["themes"],
+        "customThemes": theme_catalog["customThemes"],
+        "layouts": theme_catalog["layouts"],
+        "designOptions": theme_catalog["designOptions"],
+        "themeStore": theme_catalog.get("warning"),
+        "designQa": design_qa_evidence(),
         "monthlyDefault": registry.get("monthlyDefault", {}).get(str(record["startMonth"])),
         "registrySections": [
             {
@@ -508,6 +593,7 @@ def save_draft(code: str, payload: dict[str, Any]) -> dict[str, Any]:
         "status": evaluation["status"],
         "savedAt": plan["savedAt"],
         "revision": plan["revision"],
+        "fingerprint": evaluation["fingerprint"],
     }
 
 
@@ -541,17 +627,89 @@ def preview(code: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         stored, corruption = _load_draft_state(record["code"])
         if corruption:
             raise StudioError(corruption["message"], code="CORRUPT_DRAFT", status=409)
-        plan = stored or _seed_plan(record) or _plan_from_week(record)
+        plan = _with_design_defaults(stored or _seed_plan(record) or _plan_from_week(record))
     evaluation = _evaluate(record, plan)
     document = render.render_preview_document(evaluation["fragment"], title=f"{record['code']} preview")
+    fingerprint = evaluation["fingerprint"]
     return {
         "week": record,
         "html": evaluation["fragment"],
         "preview": document,
         "summary": _summary(evaluation),
         "generatedAt": _now(),
-        "semanticHash": hashlib.sha256(re.sub(r"\s+", " ", validate._visible_text(evaluation["fragment"])).encode()).hexdigest(),
+        "layout": plan.get("layout"),
+        "design": plan.get("design") or {},
+        "theme": plan.get("theme"),
+        "fingerprint": fingerprint,
+        "semanticHash": fingerprint.get("contentHash") or hashlib.sha256(
+            re.sub(r"\s+", " ", validate._visible_text(evaluation["fragment"])).encode()
+        ).hexdigest(),
     }
+
+
+# --------------------------------------------------------------------------- theme management
+
+
+def _theme_catalog_response(action: str, record: dict[str, Any] | None = None) -> dict[str, Any]:
+    catalog = list_themes()
+    return {"action": action, "theme": record, **catalog}
+
+
+def save_custom_theme(payload: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise StudioError("theme payload must be an object", code="BAD_THEME")
+    action = str(payload.get("action") or "create").strip().lower()
+    registry = theme_engine.load_registry()
+    try:
+        if action == "create":
+            record = theme_store.create(
+                registry=registry,
+                store_path=THEME_STORE_PATH,
+                label=payload.get("label"),
+                base_theme_id=payload.get("baseThemeId") or payload.get("baseTheme") or "classic-school",
+                tokens=payload.get("tokens"),
+                design=payload.get("design"),
+            )
+        elif action == "update":
+            record = theme_store.update(
+                registry=registry,
+                store_path=THEME_STORE_PATH,
+                theme_id=payload.get("id"),
+                label=payload.get("label"),
+                tokens=payload.get("tokens"),
+                design=payload.get("design"),
+            )
+        elif action == "duplicate":
+            record = theme_store.duplicate(
+                registry=registry,
+                store_path=THEME_STORE_PATH,
+                theme_id=payload.get("id") or payload.get("themeId"),
+                label=payload.get("label"),
+            )
+        elif action == "rename":
+            record = theme_store.rename(
+                store_path=THEME_STORE_PATH,
+                theme_id=payload.get("id") or payload.get("themeId"),
+                label=payload.get("label"),
+            )
+        elif action == "delete":
+            theme_store.delete(
+                store_path=THEME_STORE_PATH,
+                registry=registry,
+                theme_id=payload.get("id") or payload.get("themeId"),
+            )
+            return _theme_catalog_response("delete", None)
+        elif action == "restore":
+            record = theme_store.restore(
+                registry=registry,
+                store_path=THEME_STORE_PATH,
+                theme_id=payload.get("id") or payload.get("themeId"),
+            )
+        else:
+            raise StudioError(f"unknown theme action: {action}", code="BAD_THEME_ACTION")
+    except theme_store.ThemeStoreError as exc:
+        raise StudioError(str(exc), code=exc.code, status=exc.status) from exc
+    return _theme_catalog_response(action, record)
 
 
 def export_candidate(code: str) -> dict[str, Any]:
@@ -594,6 +752,8 @@ def export_candidate(code: str) -> dict[str, Any]:
             "title": manifest.get("title"),
             "slug": manifest.get("slug"),
             "theme": manifest.get("theme"),
+            "layout": (manifest.get("layout") or {}).get("id"),
+            "design": (manifest.get("layout") or {}).get("design"),
             "status": manifest.get("status"),
             "candidateSha256": manifest.get("hashes", {}).get("candidateSha256"),
             "validation": manifest.get("validation", {}).get("result"),
@@ -658,6 +818,9 @@ def command_self_test() -> int:
     assert record["start"] == "2026-12-14" and record["end"] == "2026-12-18", record
     skeleton = _plan_from_week(record)
     assert skeleton["title"].startswith("Q2W9 - December 14")
+    assert skeleton["layout"] == "classic-editorial"
+    layouts = theme_engine.load_layout_registry()
+    assert len(layouts["layouts"]) == 4, layouts
     try:
         find_week("W99")
         raise AssertionError("bad week accepted")

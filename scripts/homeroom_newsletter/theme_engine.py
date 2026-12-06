@@ -23,7 +23,52 @@ REGISTRY_PATH = (
     REPO_ROOT / "config" / "curriculum" / "canvas" / "themes"
     / "homeroom-theme-registry-2026-2027.json"
 )
+LAYOUT_REGISTRY_PATH = (
+    REPO_ROOT / "config" / "curriculum" / "canvas" / "themes"
+    / "homeroom-layout-presets-2026-2027.json"
+)
 FALLBACK_THEME_ID = "classic-school"
+DEFAULT_LAYOUT_ID = "classic-editorial"
+
+# Design fields are presentation-only. Every enum is closed so a plan, a custom
+# theme, or a URL payload can never invent a style the renderer does not know.
+DESIGN_ENUMS: dict[str, tuple[str, ...]] = {
+    "typography": (
+        "editorial-serif", "festive-display", "warm-sans", "modern-sans",
+        "classic-print", "elegant-serif",
+    ),
+    "density": ("compact", "comfortable", "spacious"),
+    "background": ("solid", "wash", "paper", "crisp"),
+    "sectionAccent": ("left-rule", "top-rule", "badge", "none"),
+    "border": ("hairline", "soft", "defined", "none"),
+    "divider": ("gradient", "hairline", "double", "none"),
+    "ornament": ("minimal", "balanced", "festive"),
+    "dateLayout": ("grid", "list", "magazine"),
+    "quickLinks": ("dark-panel", "light-panel", "outline"),
+    "motto": ("band", "card", "outline"),
+    "footer": ("centered", "rule", "split"),
+    "heroAlign": ("center", "left"),
+    "radius": ("soft", "square", "round"),
+    "headingTracking": ("normal", "airy"),
+}
+DESIGN_NUMBERS = {"headingScale": (0.85, 1.25)}
+DEFAULT_DESIGN: dict[str, Any] = {
+    "typography": "editorial-serif",
+    "headingScale": 1.0,
+    "density": "comfortable",
+    "background": "paper",
+    "sectionAccent": "left-rule",
+    "border": "soft",
+    "divider": "gradient",
+    "ornament": "balanced",
+    "dateLayout": "grid",
+    "quickLinks": "dark-panel",
+    "motto": "band",
+    "footer": "centered",
+    "heroAlign": "center",
+    "radius": "soft",
+    "headingTracking": "normal",
+}
 
 _HEX_RE = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -41,6 +86,7 @@ class Theme:
     month: int | None = None
     mode: str = "monthly-default"
     overrides_applied: dict[str, Any] = field(default_factory=dict)
+    design: dict[str, Any] = field(default_factory=dict)
 
     def token(self, *path: str) -> Any:
         value: Any = self.tokens
@@ -66,6 +112,84 @@ def load_registry(path: Path | None = None) -> dict[str, Any]:
 
 def theme_ids(registry: dict[str, Any]) -> list[str]:
     return sorted(registry["themes"])
+
+
+def load_layout_registry(path: Path | None = None) -> dict[str, Any]:
+    p = Path(path) if path is not None else LAYOUT_REGISTRY_PATH
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ThemeError(f"layout registry unavailable: {p}") from exc
+    except json.JSONDecodeError as exc:
+        raise ThemeError(f"layout registry is not valid JSON: {p}") from exc
+    layouts = data.get("layouts")
+    if not isinstance(layouts, dict) or not layouts:
+        raise ThemeError("layout registry has no layouts")
+    return data
+
+
+def layout_ids(registry: dict[str, Any]) -> list[str]:
+    return list(registry["layouts"])
+
+
+def design_options(layout_registry: dict[str, Any]) -> dict[str, Any]:
+    """Closed option lists for the visual editor, derived from the schema."""
+    return {
+        "enums": {key: list(values) for key, values in DESIGN_ENUMS.items()},
+        "numbers": {
+            key: {"min": bounds[0], "max": bounds[1], "step": 0.05}
+            for key, bounds in DESIGN_NUMBERS.items()
+        },
+        "defaultLayoutId": layout_registry.get("defaultLayoutId") or DEFAULT_LAYOUT_ID,
+    }
+
+
+def validate_design_shape(design: dict[str, Any]) -> dict[str, Any]:
+    """Validate only explicitly supplied fields; unknown fields are refused."""
+    if not isinstance(design, dict):
+        raise ThemeError("design must be an object")
+    cleaned: dict[str, Any] = {}
+    for key, value in design.items():
+        if key in DESIGN_ENUMS:
+            if value not in DESIGN_ENUMS[key]:
+                raise ThemeError(
+                    f"design.{key} must be one of {', '.join(DESIGN_ENUMS[key])}"
+                )
+            cleaned[key] = value
+        elif key in DESIGN_NUMBERS:
+            try:
+                number = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ThemeError(f"design.{key} must be a number") from exc
+            low, high = DESIGN_NUMBERS[key]
+            if number < low or number > high:
+                raise ThemeError(f"design.{key} must be between {low} and {high}")
+            cleaned[key] = round(number, 2)
+        else:
+            raise ThemeError(f"unknown design field: {key}")
+    return cleaned
+
+
+def resolve_design(
+    layout_registry: dict[str, Any],
+    *,
+    layout_id: str | None = None,
+    theme_design: dict[str, Any] | None = None,
+    overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve presentation: defaults <- layout preset <- theme <- weekly override."""
+    chosen = layout_id or layout_registry.get("defaultLayoutId") or DEFAULT_LAYOUT_ID
+    layouts = layout_registry["layouts"]
+    if chosen not in layouts:
+        raise ThemeError(f"unknown layout: {chosen!r}")
+    design = copy.deepcopy(DEFAULT_DESIGN)
+    design.update(copy.deepcopy(layouts[chosen].get("design") or {}))
+    if theme_design:
+        design.update(validate_design_shape(theme_design))
+    if overrides:
+        design.update(validate_design_shape(overrides))
+    design["layoutId"] = chosen
+    return design
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -125,6 +249,7 @@ def resolve_theme(
         month=expected_month,
         mode=mode,
         overrides_applied=applied,
+        design=copy.deepcopy(record.get("design") or {}),
     )
 
 
@@ -265,7 +390,7 @@ def contrast_report(tokens: dict[str, Any]) -> list[dict[str, Any]]:
     return required_contrast_pairs(tokens)
 
 
-def theme_manifest(theme: Theme, *, week: str) -> dict[str, Any]:
+def theme_manifest(theme: Theme, *, week: str, design: dict[str, Any] | None = None) -> dict[str, Any]:
     pairs = required_contrast_pairs(theme.tokens)
     return {
         "week": week,
@@ -277,6 +402,8 @@ def theme_manifest(theme: Theme, *, week: str) -> dict[str, Any]:
         "seasonal": theme.meta.get("seasonal"),
         "description": theme.meta.get("description"),
         "decoration": theme.meta.get("decoration"),
+        "design": design or {},
+        "layoutId": (design or {}).get("layoutId"),
         "tokens": theme.tokens,
         "contrast": {
             "pairs": pairs,
@@ -329,9 +456,43 @@ def command_self_test() -> int:
         theme = resolve_theme(registry, month=1, override_id=theme_id)
         failures = [p for p in required_contrast_pairs(theme.tokens) if not p["passes"]]
         assert not failures, (theme_id, failures)
+        assert set(theme.design) <= set(DESIGN_ENUMS) | set(DESIGN_NUMBERS), (theme_id, theme.design)
+        if theme.design:
+            validate_design_shape(theme.design)
 
     try:
         resolve_theme(registry, month=12, override_id="not-a-theme")
+        raise AssertionError("expected ThemeError")
+    except ThemeError:
+        pass
+
+    layouts = load_layout_registry()
+    assert set(layout_ids(layouts)) == {
+        "classic-editorial", "festive-magazine", "modern-classroom", "elegant-minimal",
+    }, layout_ids(layouts)
+    resolved = resolve_design(layouts, layout_id="modern-classroom")
+    assert resolved["typography"] == "modern-sans"
+    assert resolved["layoutId"] == "modern-classroom"
+    overridden = resolve_design(
+        layouts, layout_id="classic-editorial",
+        theme_design={"ornament": "minimal"},
+        overrides={"density": "spacious", "headingScale": 1.1},
+    )
+    assert overridden["ornament"] == "minimal"
+    assert overridden["density"] == "spacious"
+    assert overridden["headingScale"] == 1.1
+    try:
+        resolve_design(layouts, layout_id="not-a-layout")
+        raise AssertionError("expected ThemeError")
+    except ThemeError:
+        pass
+    try:
+        resolve_design(layouts, overrides={"density": "enormous"})
+        raise AssertionError("expected ThemeError")
+    except ThemeError:
+        pass
+    try:
+        resolve_design(layouts, overrides={"unknown": "value"})
         raise AssertionError("expected ThemeError")
     except ThemeError:
         pass

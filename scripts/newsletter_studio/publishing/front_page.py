@@ -230,6 +230,12 @@ def execute_front_page_release(
             report["displayStatus"] = DISPLAY_STATUS["ALREADY_FRONT_PAGE"]
             report["completedAt"] = _now()
             atomic_write(RELEASE_ROOT / candidate["week"] / f"{release_id}.json", report)
+            audit.record(
+                "RELEASE_FINALIZED", week=candidate["week"], candidate_id=candidate_id,
+                scope=scopes.FRONT_PAGE_SELECTION, operation=scopes.OPERATION_SET_FRONT_PAGE,
+                target=target, approval_id=report["approvalId"], transport=report["transport"],
+                result="ALREADY_FRONT_PAGE", detail="page was already the front page; no write",
+            )
             return report
         approvals.consume_nonce(approval_state["approval"], actor="front-page-release")
         audit.record(

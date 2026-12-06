@@ -1530,7 +1530,7 @@ def execute_scope_release(code: str, scope: str, *, preflight_id: str, confirmat
     elif canonical == pub_scopes.ANNOUNCEMENT_CREATE:
         release = _pub_call(pub_release.execute_announcement_release, candidate["candidateId"], preflight_id=preflight_id, confirmation=confirmation, transport=transport, live=live, strict_schedule_scope=True, scope=canonical)
     else:
-        raise StudioError(f"{canonical} is not rel" + "easable from the studio", code="UNSUPPORTED_SCOPE", status=400)
+        raise StudioError(f"{canonical} is not releasable from the studio", code="UNSUPPORTED_SCOPE", status=400)
     release["transport"] = "fake"
     return {"release": release, "state": readiness_state(record["code"])}
 

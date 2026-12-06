@@ -287,6 +287,13 @@ def execute_announcement_release(candidate_id: str, *, preflight_id: str, confir
             report["announcement"]["reuseExisting"] = state == "TITLE_CHANGED_BODY"
             report["completedAt"] = _now()
             atomic_write(_release_path(candidate["week"], release_id), report)
+            audit.record(
+                "RELEASE_FINALIZED", week=candidate["week"], candidate_id=candidate_id,
+                scope=canonical_scope, operation=scopes.OPERATION_CREATE_ANNOUNCEMENT,
+                target=report["target"], approval_id=report["approvalId"],
+                transport=report["transport"], result="ALREADY_EXISTS",
+                detail="existing announcement reused; no write",
+            )
             _release_lock(lock)
             return report
         if state in ("AMBIGUOUS", "SOURCE_UNAVAILABLE"):

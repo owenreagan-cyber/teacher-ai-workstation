@@ -71,6 +71,12 @@ grep -Fq -- '"--newsletter-studio-status"' assistant/chief-of-staff/v1/command-s
 grep -Fq -- 'newsletter-studio-3a.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the studio doc' || fail 'command index missing the studio doc'
 
+section 'Governance'
+grep -Fq -- 'newsletter-studio ' config/apps-allowlist.txt \
+  && pass 'apps allowlist registers newsletter-studio' || fail 'apps allowlist missing newsletter-studio'
+grep -Fq -- 'Newsletter Studio 3.0' docs/build-queue.md \
+  && pass 'build queue records the studio milestone' || fail 'build queue missing the studio milestone'
+
 section 'Summary'
 printf 'PASS: %s\n' "${PASS_COUNT}"
 printf 'WARN: %s\n' "${WARN_COUNT}"

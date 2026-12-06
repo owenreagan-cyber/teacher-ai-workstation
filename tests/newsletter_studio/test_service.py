@@ -13,7 +13,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-WORK = Path(tempfile.mkdtemp(prefix="ns3a-test-", dir=REPO_ROOT / ".local" / "tmp"))
+WORK_PARENT = REPO_ROOT / ".local" / "tmp"
+WORK_PARENT.mkdir(parents=True, exist_ok=True)
+WORK = Path(tempfile.mkdtemp(prefix="ns3a-test-", dir=WORK_PARENT))
 os.environ["NEWSLETTER_STUDIO_HOME"] = str(WORK / "studio")
 WORK.mkdir(parents=True, exist_ok=True)
 os.environ["NEWSLETTER_STUDIO_OUTBOX"] = str(WORK / "outbox")

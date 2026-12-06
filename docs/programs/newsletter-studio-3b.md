@@ -4,6 +4,7 @@ Status: implemented design studio (advanced themes, four layouts, custom themes)
 Owner: Owen Reagan
 Canonical requirements: `docs/programs/homeroom-newsletter-standard-v2.md`
 Foundation: `docs/programs/newsletter-studio-3a.md`
+Weekly workflow and print edition: `docs/programs/newsletter-studio-3c.md` (NS3-C)
 
 NS3-B turns Newsletter Studio into a premium visual design environment without
 rebuilding the editor, renderer, or publication boundary. Every preview and

@@ -172,6 +172,10 @@ class Handler(BaseHTTPRequestHandler):
                         self._send_json(200, studio.list_themes())
                     elif sub == "qa":
                         self._send_json(200, studio.design_qa_evidence())
+                    elif sub == "prepare":
+                        self._send_json(200, studio.preparation(week))
+                    elif sub == "events":
+                        self._send_json(200, studio.event_bundle(week))
                     else:
                         self._send_json(404, {"error": "not found"})
                 except studio.StudioError as exc:
@@ -263,6 +267,16 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(200, studio.reset_draft(week))
                 elif sub == "theme":
                     self._send_json(200, studio.save_custom_theme(body))
+                elif sub == "prepare":
+                    self._send_json(200, studio.apply_preparation(week, body))
+                elif sub == "event":
+                    self._send_json(200, studio.review_event(
+                        week,
+                        str(body.get("eventId") or ""),
+                        str(body.get("action") or ""),
+                        note=str(body.get("note") or ""),
+                        resolution=body.get("resolution") if isinstance(body.get("resolution"), dict) else None,
+                    ))
                 else:
                     self._send_json(404, {"error": "not found"})
             except studio.StudioError as exc:

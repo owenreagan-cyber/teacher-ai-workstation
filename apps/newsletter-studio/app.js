@@ -51,6 +51,7 @@ const PALETTE = [
 
 const state = {
   week: "Q2W9",
+  weekRecord: null,
   weeks: [],
   readOnly: false,
   draft: null,
@@ -70,6 +71,11 @@ const state = {
   designWorking: null,
   customWorking: { id: null, label: "", baseThemeId: "classic-school", tokens: null, design: {} },
   selectedCustomId: null,
+  preparation: null,
+  events: [],
+  lastPreview: null,
+  lastFetchMs: null,
+  performance: [],
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -299,13 +305,31 @@ function previewDesign() {
 async function refreshPreview() {
   if (!state.draft) return;
   const sequence = ++state.previewSeq;
+  const started = performance.now();
   try {
     const result = await api("/api/newsletter/preview", {
       method: "POST",
       body: JSON.stringify({ week: state.week, draft: payloadFor(state.designWorking || designFromDraft()) }),
     });
     if (sequence !== state.previewSeq) return; // a newer request already won
+    state.lastFetchMs = Math.round((performance.now() - started) * 10) / 10;
+    state.lastPreview = result;
     state.summary = result.summary;
+    state.performance.push({
+      at: new Date().toISOString(),
+      device: state.device,
+      fetchMs: state.lastFetchMs,
+      totalMs: (result.timings && result.timings.totalMs) || null,
+    });
+    state.performance = state.performance.slice(-30);
+    window.__studioPreviewDone = sequence;
+    window.__studioLastTiming = {
+      at: new Date().toISOString(),
+      fetchMs: state.lastFetchMs,
+      totalMs: (result.timings && result.timings.totalMs) || null,
+      device: state.device,
+    };
+    window.__studioPerf = state.performance;
     renderReadiness(result.summary, result.generatedAt);
     if (!result.html) {
       $("#preview-frame").srcdoc = "";
@@ -319,6 +343,7 @@ async function refreshPreview() {
     renderPreview(result);
   } catch (error) {
     if (sequence !== state.previewSeq) return;
+    state.lastPreview = null;
     $("#preview-frame").srcdoc = "";
     const box = $("#preview-error");
     box.hidden = false;
@@ -328,13 +353,20 @@ async function refreshPreview() {
 }
 
 function renderPreview(result) {
-  $("#preview-frame").srcdoc = result.preview || "";
+  const printMode = state.device === "print";
+  $("#preview-frame").srcdoc = (printMode ? result.printPreview : result.preview) || "";
   const layout = layoutRecord((result.design && result.design.layoutId) || (result.layout || ""));
   const label = layout ? layout.label : (result.layout || "Layout");
-  $("#preview-meta").textContent = `${result.week.title} · ${label} · rendered ${new Date(result.generatedAt).toLocaleTimeString()}`;
+  const edition = printMode ? "Compact print edition · US Letter" : label;
+  $("#preview-meta").textContent = `${result.week.title} · ${edition} · ${new Date(result.generatedAt).toLocaleTimeString()}`;
   const line = $("#preview-design-line");
   if (line && result.fingerprint) {
-    line.textContent = `Content hash ${String(result.fingerprint.contentHash).slice(0, 12)} · ${result.fingerprint.sectionCount} sections · ${result.fingerprint.linkCount} links. Theme changes cannot alter this hash.`;
+    line.textContent = `Content hash ${String(result.fingerprint.contentHash).slice(0, 12)} · ${result.fingerprint.sectionCount} sections · ${result.fingerprint.linkCount} links. Digital and print editions share this fingerprint.`;
+  }
+  const perf = $("#preview-performance-line");
+  if (perf) {
+    const timings = result.timings || {};
+    perf.textContent = `Preview render ${timings.totalMs ?? "?"} ms · round trip ${state.lastFetchMs ?? "?"} ms · fetched ${new Date(result.generatedAt).toLocaleTimeString()}`;
   }
 }
 
@@ -345,6 +377,7 @@ async function loadWeek(week) {
   try {
     const data = await api(`/api/newsletter/state?week=${encodeURIComponent(week)}`);
     state.week = data.week.code;
+    state.weekRecord = data.week;
     state.weeks = data.weeks;
     state.readOnly = data.readOnly;
     state.draft = data.draft;
@@ -354,6 +387,8 @@ async function loadWeek(week) {
     state.designOptions = data.designOptions;
     state.themeStore = data.themeStore;
     state.designQa = data.designQa;
+    state.preparation = data.preparation;
+    state.events = (data.preparation && data.preparation.events) || [];
     state.monthlyDefault = data.monthlyDefault;
     state.saved = serialise(data.draft);
     state.summary = data.summary;
@@ -370,6 +405,7 @@ async function loadWeek(week) {
     renderPalette();
     renderDesignControls();
     renderCustomThemes();
+    renderDashboard();
     $("#birthdays-include").checked = data.draft.birthdays.include !== false;
     applyReadOnly();
     renderReadiness(data.summary, data.draft.savedAt);
@@ -391,6 +427,7 @@ async function loadWeek(week) {
     markDirty();
     applyDevice();
     refreshPreview();
+    if (!data.corruption) loadPreparation();
     state.booted = true;
   } catch (error) {
     const box = $("#load-error");
@@ -460,6 +497,417 @@ function renderHistory(items) {
       }),
     ]));
   });
+}
+
+/* ------------------------------------------------------------------ NS3-C preparation */
+
+function statusChip(status) {
+  const value = String(status || "NOT_RUN");
+  const label = value.replace(/_/g, " ");
+  return el("span", { class: `status-chip ${value}`, text: label });
+}
+
+function formatComparisonValue(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "string") return value.length > 180 ? `${value.slice(0, 177)}…` : value;
+  if (Array.isArray(value)) {
+    const text = value.map((item) => {
+      if (item && typeof item === "object" && item.event) return `${item.event} (${item.dateLabel || "date"})`;
+      return String(item);
+    }).join(" · ");
+    return text.length > 220 ? `${text.slice(0, 217)}…` : `${value.length} item(s): ${text}`;
+  }
+  if (typeof value === "object") {
+    if (value.id) return `${value.id}${value.customId ? ` (${value.customId})` : ""}`;
+    if (Array.isArray(value.paragraphs)) {
+      const first = value.paragraphs.find((item) => String(item).trim()) || "";
+      return `${value.paragraphs.length} paragraph(s)${value.title ? ` · ${value.title}` : ""}${first ? ` · ${first}` : ""}`;
+    }
+    if (value.lead || value.items) {
+      const items = Array.isArray(value.items) ? value.items : [];
+      return `${items.length} item(s)${value.lead ? ` · ${value.lead}` : ""}${items.length ? ` · ${items[0]}` : ""}`;
+    }
+    return JSON.stringify(value).slice(0, 220);
+  }
+  return String(value);
+}
+
+function themeById(id) {
+  return state.themes.find((theme) => theme.id === id) || null;
+}
+
+function renderDashboard() {
+  const grid = $("#dashboard-grid");
+  if (!grid) return;
+  grid.innerHTML = "";
+  const prep = state.preparation || {};
+  const eventSummary = prep.eventSummary || {};
+  const summary = state.summary || {};
+  const sections = summary.sections || {};
+  const week = state.weekRecord || {};
+  const suggestion = prep.themeSuggestion || {};
+  const theme = themeById(suggestion.customId || suggestion.id) || null;
+  const layout = layoutRecord((state.draft || {}).layout);
+  const cards = [
+    ["Week", week.title || state.week, `${week.display || ""}${prep.calendar && prep.calendar.instructionalDays ? ` · ${prep.calendar.instructionalDays.length} instructional days` : ""}`],
+    ["Content", `${sections.found || 0} sections`, `${sections.required || 0} required · ${(sections.missing || []).length} missing`],
+    ["Events", `${eventSummary.verified || 0} verified`, `${eventSummary.needsVerification || 0} need review · ${eventSummary.conflicts || 0} conflict(s)`],
+    ["Theme", theme ? theme.label : (suggestion.id || "—"), `${layout ? layout.label : "Classic Editorial"} · ${suggestion.source || "monthly-default"}`],
+    ["Preview", "Digital + Print", "Compact US Letter edition uses the same fingerprint"],
+    ["Readiness", summary.status || "DRAFT", `Events: ${eventSummary.readiness || "NOT RUN"}`],
+  ];
+  cards.forEach(([label, value, detail]) => {
+    grid.append(el("div", { class: "dash-card" }, [
+      el("h3", { text: label }),
+      el("strong", { text: value }),
+      el("small", { text: detail }),
+    ]));
+  });
+  const unavailable = (prep.sources || []).filter((source) => source.status === "SOURCE_UNAVAILABLE");
+  const hint = $("#dashboard-hint");
+  if (hint) {
+    const bits = [];
+    if (prep.missing && prep.missing.length) bits.push(`Still missing: ${prep.missing.join(", ")}.`);
+    if (unavailable.length) bits.push(`Source unavailable: ${unavailable.map((source) => source.label).join(", ")}.`);
+    if (prep.replaceRequired) bits.push("Populated teacher fields differ from the imported proposal; review the comparison before replacing.");
+    hint.textContent = bits.join(" ") || "Use Prepare draft to refresh importing, then review events before exporting.";
+  }
+  ["prepare-draft", "review-events", "edit-content", "jump-preview", "save-dashboard", "export-dashboard"].forEach((id) => {
+    const button = $(`#${id}`);
+    if (button) button.disabled = state.readOnly && id !== "review-events" && id !== "edit-content" && id !== "jump-preview";
+  });
+}
+
+function renderPreparation() {
+  const prep = state.preparation;
+  const sourceList = $("#source-list");
+  const days = $("#calendar-days");
+  const suggestion = $("#theme-suggestion");
+  const comparison = $("#prep-comparison");
+  if (!prep) return;
+  sourceList.innerHTML = "";
+  (prep.sources || []).forEach((source) => {
+    sourceList.append(el("div", { class: "source-card" }, [
+      el("strong", { text: source.label || source.id }),
+      statusChip(source.status),
+      el("small", { text: source.detail || "" }),
+      source.sourceTimestamp ? el("small", { text: `Observed ${new Date(source.sourceTimestamp).toLocaleString()}` }) : null,
+      source.sourceFingerprint ? el("small", { text: `Fingerprint ${String(source.sourceFingerprint).slice(0, 16)}` }) : null,
+    ]));
+  });
+  days.innerHTML = "";
+  ((prep.calendar && prep.calendar.days) || []).forEach((day) => {
+    days.append(el("div", { class: `calendar-day${day.instructional ? "" : " is-noninstructional"}` }, [
+      el("strong", { text: `${day.weekday} ${day.date.slice(5)}` }),
+      el("small", { text: day.status }),
+    ]));
+  });
+  suggestion.innerHTML = "";
+  const theme = themeById((prep.themeSuggestion || {}).customId || (prep.themeSuggestion || {}).id);
+  if (theme) {
+    suggestion.append(el("span", { class: "swatch", "aria-hidden": "true" }, [
+      el("span", { style: `background:${theme.swatch.banner}` }),
+      el("span", { style: `background:${theme.swatch.surface}` }),
+      el("span", { style: `background:${theme.swatch.accent}` }),
+    ]));
+  }
+  suggestion.append(
+    el("div", {}, [
+      el("strong", { text: theme ? theme.label : ((prep.themeSuggestion || {}).id || "—") }),
+      el("small", {
+        class: "muted",
+        text: `${(prep.themeSuggestion || {}).source || "monthly-default"}${(prep.themeSuggestion || {}).fromWeek ? ` · from ${prep.themeSuggestion.fromWeek}` : ""}`,
+      }),
+    ]),
+    el("button", {
+      class: "btn secondary", type: "button", text: "Use suggested theme",
+      disabled: state.readOnly || !theme,
+      onclick: () => { if (theme) selectTheme(theme); },
+    }),
+  );
+  comparison.innerHTML = "";
+  (prep.comparison || []).forEach((item) => {
+    comparison.append(el("div", { class: "comparison-item" }, [
+      el("header", {}, [
+        el("strong", { text: item.label }),
+        item.wouldReplace ? statusChip("WARN") : statusChip("PASS"),
+        el("span", { class: "muted", text: item.wouldReplace ? "Would replace populated work" : item.changed ? "Will import" : "No change" }),
+      ]),
+      el("div", { class: "comparison-values" }, [
+        el("div", { class: "current" }, [
+          el("div", { class: "label", text: "Current" }),
+          el("div", { text: formatComparisonValue(item.current) }),
+        ]),
+        el("div", { class: "proposed" }, [
+          el("div", { class: "label", text: "Proposed" }),
+          el("div", { text: formatComparisonValue(item.proposed) }),
+        ]),
+      ]),
+    ]));
+  });
+  const replaceWrap = $("#replace-confirm-wrap");
+  if (replaceWrap) replaceWrap.hidden = !prep.replaceRequired;
+  const merge = $("#prep-merge");
+  const replace = $("#prep-replace");
+  if (merge) merge.disabled = state.readOnly;
+  if (replace) replace.disabled = state.readOnly || (prep.replaceRequired && !$("#replace-confirm").checked);
+  const status = $("#prep-status");
+  if (status) {
+    status.textContent = `${prep.hasStoredDraft ? "Existing draft found." : "No saved draft yet."} Source plan: ${(prep.sourcePlan || {}).source || "none"}. Events: ${(prep.eventSummary || {}).readiness || "NOT RUN"}. ${prep.missing && prep.missing.length ? `Missing: ${prep.missing.join(", ")}.` : "Required draft fields are present."}`;
+  }
+}
+
+function eventStatusClass(status) {
+  if (status === "VERIFIED") return "is-verified";
+  if (status === "CONFLICT") return "is-conflict";
+  if (status === "SOURCE_UNAVAILABLE") return "is-unavailable";
+  return "";
+}
+
+function renderEvents() {
+  const summary = $("#event-summary");
+  const list = $("#event-list");
+  if (!summary || !list) return;
+  const prep = state.preparation || {};
+  const eventSummary = prep.eventSummary || {};
+  summary.innerHTML = "";
+  [
+    ["Verified", eventSummary.verified || 0, "VERIFIED"],
+    ["Needs review", eventSummary.needsVerification || 0, "NEEDS_VERIFICATION"],
+    ["Conflicts", eventSummary.conflicts || 0, "CONFLICT"],
+    ["Not applicable", eventSummary.notApplicable || 0, "NOT_APPLICABLE"],
+    ["Sources unavailable", eventSummary.unavailableSources || 0, "SOURCE_UNAVAILABLE"],
+  ].forEach(([label, count, status]) => {
+    summary.append(el("span", { class: "event-summary-item", title: label }, [
+      statusChip(status),
+      el("strong", { text: String(count) }),
+    ]));
+  });
+  list.innerHTML = "";
+  if (!state.events.length) {
+    list.append(el("p", { class: "hint", text: "No events were found in an authorized local source for this week. Calendar context may still be available above." }));
+    return;
+  }
+  state.events.forEach((event) => {
+    const approved = event.approval && event.approval.status === "APPROVED";
+    const issues = [...(event.conflicts || []), ...(event.warnings || [])]
+      .filter((issue) => !approved || issue.severity === "FAIL");
+    const card = el("div", { class: `event-card ${eventStatusClass(event.verification)}` }, [
+      el("header", {}, [
+        el("strong", { text: event.title }),
+        statusChip(event.verification),
+        event.contextOnly ? el("span", { class: "muted", text: "Context only" }) : null,
+      ]),
+      el("div", { class: "event-meta" }, [
+        el("span", { text: `${event.effectiveStart}${event.effectiveEnd !== event.effectiveStart ? ` – ${event.effectiveEnd}` : ""}` }),
+        event.effectiveTime ? el("span", { text: event.effectiveTime }) : null,
+        el("span", { text: event.source }),
+        el("span", { text: event.timezone }),
+      ]),
+      el("div", { class: "event-evidence" }, [
+        `Evidence: ${event.sourcePath || "local source"} · fingerprint ${String(event.sourceFingerprint || "").slice(0, 16)} · version ${String(event.versionHash || "").slice(0, 12)}`,
+      ]),
+      event.approval ? el("div", { class: "event-approval" }, [
+        `Teacher decision: ${event.approval.status}${event.approval.stale ? " · STALE, re-review required" : ""}${event.approval.note ? ` · ${event.approval.note}` : ""}`,
+      ]) : null,
+      issues.length ? el("ul", { class: "event-issues" }, issues.map((issue) => {
+        const resolved = approved && issue.severity === "FAIL";
+        return el("li", {
+          class: resolved ? "is-resolved" : "",
+          text: `${resolved ? "RESOLVED" : (issue.severity || "WARN")}: ${issue.message || issue.code}`,
+        });
+      })) : null,
+    ]);
+    const actions = el("div", { class: "event-actions" });
+    const addAction = (label, action, extra = {}) => {
+      actions.append(el("button", {
+        class: "btn ghost", type: "button", text: label,
+        disabled: state.readOnly,
+        onclick: () => reviewEvent(event.eventId, action, extra),
+      }));
+    };
+    if (event.verification !== "NOT_APPLICABLE") addAction("Approve", "approve");
+    addAction("Exclude", "exclude");
+    addAction("Request correction", "request-correction");
+    addAction("Reopen", "reopen");
+    card.append(actions);
+    if (event.verification === "CONFLICT") {
+      const start = el("input", { type: "date", id: `resolve-start-${event.eventId}`, value: event.effectiveStart, "aria-label": `Resolved start date for ${event.title}` });
+      const end = el("input", { type: "date", id: `resolve-end-${event.eventId}`, value: event.effectiveEnd, "aria-label": `Resolved end date for ${event.title}` });
+      card.append(el("div", { class: "resolve-form" }, [
+        el("label", {}, ["Resolved start", start]),
+        el("label", {}, ["Resolved end", end]),
+        el("button", {
+          class: "btn secondary", type: "button", text: "Resolve dates",
+          disabled: state.readOnly,
+          onclick: () => reviewEvent(event.eventId, "resolve", {
+            resolution: { start: start.value, end: end.value, time: event.effectiveTime || "", note: $("#event-note").value },
+          }),
+        }),
+      ]));
+    }
+    list.append(card);
+  });
+}
+
+async function loadPreparation() {
+  try {
+    const data = await api(`/api/newsletter/prepare?week=${encodeURIComponent(state.week)}`);
+    state.preparation = data;
+    state.events = data.events || [];
+    $("#preparation-error").hidden = true;
+    renderDashboard();
+    renderPreparation();
+    renderEvents();
+    renderReadiness(state.summary, data.generatedAt);
+  } catch (error) {
+    const box = $("#preparation-error");
+    box.hidden = false;
+    box.textContent = `Preparation sources unavailable: ${error.message}`;
+  }
+}
+
+function eventDateLabel(start, end) {
+  const months = ["", "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+  const first = new Date(`${start}T12:00:00`);
+  const last = new Date(`${end || start}T12:00:00`);
+  const weekday = first.toLocaleDateString("en-US", { weekday: "long" }).toUpperCase();
+  if (start === (end || start)) return `${weekday}, ${months[first.getMonth() + 1]} ${first.getDate()}`;
+  if (first.getMonth() === last.getMonth()) return `${months[first.getMonth() + 1]} ${first.getDate()}–${last.getDate()}`;
+  return `${months[first.getMonth() + 1]} ${first.getDate()} – ${months[last.getMonth() + 1]} ${last.getDate()}`;
+}
+
+function monthDay(iso) {
+  const months = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const date = new Date(`${iso}T12:00:00`);
+  return `${months[date.getMonth() + 1]} ${date.getDate()}`;
+}
+
+function applyTrackOutProse(text, event, resolution) {
+  const value = String(text || "");
+  if (!/track\s*out/i.test(value)) return value;
+  const oldStart = monthDay(event.start);
+  const oldEnd = monthDay(event.end);
+  const newStart = monthDay(resolution.start);
+  const newEnd = monthDay(resolution.end || resolution.start);
+  return value.split(oldStart).join(newStart).split(oldEnd).join(newEnd);
+}
+
+function applyResolutionToDraft(event, resolution) {
+  if (!event || !resolution || !resolution.start) return false;
+  const label = eventDateLabel(resolution.start, resolution.end || resolution.start);
+  const title = String(event.title || "").trim().toLowerCase();
+  const group = state.events.filter((item) => String(item.title || "").trim().toLowerCase() === title);
+  const oldEvents = group.length ? group : [event];
+  let changed = false;
+  (state.draft.importantDates || []).forEach((entry) => {
+    if (String(entry.event || "").trim().toLowerCase() === title) {
+      entry.dateLabel = label;
+      entry.verificationRequired = false;
+      oldEvents.forEach((source) => {
+        if (entry.note) entry.note = applyTrackOutProse(entry.note, source, resolution);
+      });
+      changed = true;
+    }
+  });
+  const holiday = state.draft.holidayTrackOut || {};
+  ["lead", "closing"].forEach((key) => {
+    if (holiday[key]) {
+      let next = holiday[key];
+      oldEvents.forEach((source) => { next = applyTrackOutProse(next, source, resolution); });
+      if (next !== holiday[key]) { holiday[key] = next; changed = true; }
+    }
+  });
+  if (Array.isArray(holiday.items)) {
+    holiday.items = holiday.items.map((item) => {
+      let next = item;
+      oldEvents.forEach((source) => { next = applyTrackOutProse(next, source, resolution); });
+      if (next !== item) changed = true;
+      return next;
+    });
+  }
+  if (changed) {
+    renderDates();
+    renderHoliday();
+    markDirty();
+    schedulePreview();
+  }
+  return changed;
+}
+
+async function reviewEvent(eventId, action, extra = {}) {
+  try {
+    const body = {
+      week: state.week,
+      eventId,
+      action,
+      note: $("#event-note").value || "",
+      ...(extra.resolution ? { resolution: extra.resolution } : {}),
+    };
+    const data = await api("/api/newsletter/event", { method: "POST", body: JSON.stringify(body) });
+    state.events = data.events || [];
+    if (state.preparation) {
+      state.preparation.events = data.events || [];
+      state.preparation.eventSummary = data.summary || state.preparation.eventSummary;
+      state.preparation.sources = data.sources || state.preparation.sources;
+      state.preparation.calendar = data.calendar || state.preparation.calendar;
+    }
+    renderEvents();
+    renderDashboard();
+    $("#event-status").textContent = `Event review recorded: ${action.replace("-", " ")}.`;
+    if (action === "resolve" && extra.resolution) {
+      const event = state.events.find((item) => item.eventId === eventId);
+      const changed = applyResolutionToDraft(event, extra.resolution);
+      toast(changed ? "Resolution recorded. Save draft to update the newsletter." : "Resolution recorded.");
+      return;
+    }
+    await loadPreparation();
+    toast("Event review saved locally.");
+  } catch (error) {
+    $("#event-status").textContent = `Event review failed: ${error.message}`;
+    toast(`Event review failed: ${error.message}`);
+  }
+}
+
+async function applyPreparation(decision) {
+  try {
+    $("#preparation-error").hidden = true;
+    const confirmReplace = $("#replace-confirm").checked;
+    const result = await api("/api/newsletter/prepare", {
+      method: "POST",
+      body: JSON.stringify({ week: state.week, decision, confirmReplace }),
+    });
+    if (result.applied === false) {
+      toast("Preparation proposal discarded.");
+      return;
+    }
+    state.draft = { ...result.draft };
+    state.saved = serialise(state.draft);
+    syncDesignWorking();
+    renderThemes();
+    renderLayouts();
+    renderPalette();
+    renderDesignControls();
+    renderGreeting();
+    renderDates();
+    renderHoliday();
+    renderClosing();
+    markDirty();
+    renderReadiness(result.summary, result.savedAt);
+    await loadPreparation();
+    refreshPreview();
+    toast(decision === "replace" ? "Draft replaced with imported content." : "Draft prepared with merge-only imports.");
+  } catch (error) {
+    const box = $("#preparation-error");
+    box.hidden = false;
+    box.textContent = error.message;
+    toast(`Preparation failed: ${error.message}`);
+  }
+}
+
+function scrollToPanel(id) {
+  const node = document.getElementById(id);
+  if (node) node.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 /* ------------------------------------------------------------------ content editor */
@@ -1055,6 +1503,7 @@ function renderReadiness(summary, generatedAt) {
     row("Canvas HTML safety", summary.counts.errors ? "FAIL" : "PASS", "inline styles, no scripts"),
     row("Section identity", summary.sectionCount ? "PASS" : "WARN", `${summary.sectionCount} sections`),
     row("Structure hash", summary.structureHash ? "PASS" : "WARN", String(summary.structureHash || "").slice(0, 12)),
+    row("Print edition fingerprint", summary.contentHash ? "PASS" : "WARN", "digital + compact print share one hash"),
     row("Layout preset", summary.layout ? "PASS" : "NOT_RUN", summary.layout || "not selected"),
     row("Typography", summary.typography ? "PASS" : "NOT_RUN", summary.typography || "not selected"),
     row("In-app browser telemetry", "NOT_RUN", "isolated runner required"),
@@ -1113,6 +1562,7 @@ async function saveDraft() {
     renderReadiness(result.summary, result.savedAt);
     toast(`Draft saved · revision ${result.revision}`);
     loadHistory();
+    loadPreparation();
   } catch (error) {
     toast(`Save failed: ${error.message}`);
   }
@@ -1221,6 +1671,26 @@ function bind() {
   $("#save").addEventListener("click", saveDraft);
   $("#revert").addEventListener("click", revertDraft);
   $("#export").addEventListener("click", exportCandidate);
+  $("#save-dashboard").addEventListener("click", saveDraft);
+  $("#export-dashboard").addEventListener("click", exportCandidate);
+  $("#prepare-draft").addEventListener("click", async () => {
+    scrollToPanel("preparation");
+    await loadPreparation();
+  });
+  $("#review-events").addEventListener("click", () => scrollToPanel("events"));
+  $("#edit-content").addEventListener("click", () => scrollToPanel("greeting"));
+  $("#jump-preview").addEventListener("click", () => scrollToPanel("preview-frame-wrap"));
+  $("#prep-refresh").addEventListener("click", async () => {
+    await loadPreparation();
+    toast("Preparation sources refreshed.");
+  });
+  $("#prep-merge").addEventListener("click", () => applyPreparation("merge"));
+  $("#prep-replace").addEventListener("click", () => applyPreparation("replace"));
+  $("#prep-discard").addEventListener("click", async () => {
+    await loadPreparation();
+    toast("Proposal refreshed from the saved draft.");
+  });
+  $("#replace-confirm").addEventListener("change", renderPreparation);
 
   $("#design-apply").addEventListener("click", () => {
     if (!state.designWorking || state.readOnly) return;
@@ -1285,6 +1755,7 @@ function bind() {
       button.classList.add("is-active");
       state.device = button.dataset.device;
       applyDevice();
+      if (state.lastPreview) renderPreview(state.lastPreview);
     });
   });
   window.addEventListener("resize", applyDevice);

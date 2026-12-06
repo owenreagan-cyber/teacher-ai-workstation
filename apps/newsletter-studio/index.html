@@ -52,7 +52,10 @@
     <div class="rail-group">
       <h2>Weekly</h2>
       <ul class="nav-list">
-        <li><a class="nav-link is-active" href="#greeting">Teacher introduction</a></li>
+        <li><a class="nav-link is-active" href="#dashboard">Preparation dashboard</a></li>
+        <li><a class="nav-link" href="#preparation">Prepare draft</a></li>
+        <li><a class="nav-link" href="#events">Event verification</a></li>
+        <li><a class="nav-link" href="#greeting">Teacher introduction</a></li>
         <li><a class="nav-link" href="#dates">Important dates</a></li>
         <li><a class="nav-link" href="#holiday">Holiday &amp; track-out</a></li>
         <li><a class="nav-link" href="#closing">Personal closing</a></li>
@@ -72,6 +75,68 @@
   <section id="editor" class="editor" aria-label="Newsletter editor">
     <div id="load-error" class="alert error" hidden></div>
     <div id="theme-store-warning" class="alert info" hidden></div>
+    <div id="preparation-error" class="alert error" role="alert" hidden></div>
+
+    <article class="panel dashboard" id="dashboard">
+      <header class="panel-head">
+        <div><h2>Weekly preparation</h2><p>Verified sources, event review, design reuse, and local candidate readiness.</p></div>
+        <span class="badge weekly">NS3-C</span>
+      </header>
+      <div id="dashboard-grid" class="dashboard-grid"></div>
+      <div class="action-row dashboard-actions">
+        <button id="prepare-draft" class="btn primary" type="button">Prepare draft</button>
+        <button id="review-events" class="btn secondary" type="button">Review events</button>
+        <button id="edit-content" class="btn ghost" type="button">Edit content</button>
+        <button id="jump-preview" class="btn ghost" type="button">Preview</button>
+        <button id="save-dashboard" class="btn ghost" type="button">Save draft</button>
+        <button id="export-dashboard" class="btn ghost" type="button">Export candidate</button>
+      </div>
+      <p class="hint" id="dashboard-hint"></p>
+    </article>
+
+    <article class="panel" id="preparation">
+      <header class="panel-head">
+        <div><h2>Prepare from verified sources</h2><p>Merge only fills empty fields. Replacing populated teacher work requires explicit confirmation.</p></div>
+        <span class="badge weekly">Sources</span>
+      </header>
+      <div id="source-list" class="source-list"></div>
+      <div class="prep-grid">
+        <section class="prep-block" aria-labelledby="calendar-heading">
+          <h3 id="calendar-heading">Instructional calendar</h3>
+          <div id="calendar-days" class="calendar-days"></div>
+        </section>
+        <section class="prep-block" aria-labelledby="theme-suggestion-heading">
+          <h3 id="theme-suggestion-heading">Weekly theme reuse</h3>
+          <div id="theme-suggestion" class="theme-suggestion"></div>
+        </section>
+      </div>
+      <section class="prep-block" aria-labelledby="comparison-heading">
+        <h3 id="comparison-heading">Comparison before applying</h3>
+        <div id="prep-comparison" class="comparison-list"></div>
+      </section>
+      <div class="action-row">
+        <button id="prep-refresh" class="btn ghost" type="button">Refresh sources</button>
+        <button id="prep-merge" class="btn primary" type="button">Apply merge (keep my edits)</button>
+        <button id="prep-replace" class="btn secondary" type="button" disabled>Replace with imported</button>
+        <button id="prep-discard" class="btn ghost" type="button">Discard proposal</button>
+      </div>
+      <label class="toggle prep-confirm" id="replace-confirm-wrap" hidden>
+        <input id="replace-confirm" type="checkbox">
+        <span>I understand replacing populated fields will overwrite my current wording.</span>
+      </label>
+      <p id="prep-status" class="hint" role="status"></p>
+    </article>
+
+    <article class="panel" id="events">
+      <header class="panel-head">
+        <div><h2>Editorial verification center</h2><p>Approve, exclude, correct, or reopen each event. Approval is bound to the event version and source fingerprint.</p></div>
+        <span class="badge seasonal">Events</span>
+      </header>
+      <div id="event-summary" class="event-summary"></div>
+      <label class="field"><span>Review note (optional)</span><input id="event-note" type="text" maxlength="240" placeholder="Why are you approving or correcting this event?"></label>
+      <div id="event-list" class="event-list"></div>
+      <p id="event-status" class="hint" role="status"></p>
+    </article>
 
     <article class="panel" id="greeting">
       <header class="panel-head">
@@ -225,6 +290,7 @@
       </div>
       <div id="preview-error" class="alert error" hidden></div>
       <p class="hint" id="preview-design-line"></p>
+      <p class="hint" id="preview-performance-line"></p>
     </section>
 
     <section class="panel">

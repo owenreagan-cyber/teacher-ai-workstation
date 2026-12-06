@@ -1,7 +1,7 @@
 # Homeroom Newsletter Production Guide (2026–2027)
 
 Canonical requirements: **`docs/programs/homeroom-newsletter-standard-v2.md`**
-**Newsletter Studio 3.0 (NS3-A/NS3-B):** `docs/programs/newsletter-studio-3a.md` (editor foundation) and `docs/programs/newsletter-studio-3b.md` (Advanced Theme & Design Studio) — local editor, layout presets, palette/typography/spacing controls, custom themes, live desktop/tablet/mobile/print preview, validation, and candidate export. Launch with `python3 -m scripts.teacher_workstation.server` and open `http://127.0.0.1:4310/studio`. Status: `bin/chief-of-staff --newsletter-studio-status`.
+**Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C):** `docs/programs/newsletter-studio-3a.md` (editor foundation), `docs/programs/newsletter-studio-3b.md` (Advanced Theme & Design Studio), and `docs/programs/newsletter-studio-3c.md` (weekly preparation, event verification, compact print edition) — local editor, source comparison, event approval, layout presets, palette/typography/spacing controls, custom themes, live digital/tablet/mobile/print preview, validation, and candidate export. Launch with `python3 -m scripts.teacher_workstation.server` and open `http://127.0.0.1:4310/studio`. Status: `bin/chief-of-staff --newsletter-studio-status`.
  (Homeroom Newsletter Standard v2.0). Status check: `bin/chief-of-staff --homeroom-newsletter-status`.
 
 ```text
@@ -55,7 +55,14 @@ explains how study packets come home; it is not a weekly curriculum update.
 | `scripts/homeroom_newsletter/content_integrity.py` | Policy-detail preservation and subject-leakage checks |
 | `scripts/newsletter_studio/themes.py` | Atomic local custom-theme store with built-in protection |
 | `scripts/newsletter_studio/integrity.py` | Cross-layout normalized content fingerprints |
+| `scripts/newsletter_studio/calendar.py` | Canonical calendar parsing and instructional-day context |
+| `scripts/newsletter_studio/events.py` | Normalized event sources, conflicts, approvals |
+| `scripts/newsletter_studio/prepare.py` | Merge/replace weekly preparation comparison |
+| `scripts/newsletter_studio/print_edition.py` | Compact US Letter wrapper around the canonical fragment |
+| `scripts/newsletter_studio/print_certify.py` | Page-image, page-size, font, and ink certification |
 | `tests/newsletter_studio/design_qa.cjs` | Chromium/Firefox/WebKit layout, accessibility, and print QA |
+| `tests/newsletter_studio/ns3c_qa.cjs` | Weekly workflow, event resolution, performance, and print QA |
+| `tests/newsletter_studio/make_print_fixtures.py` | Deterministic print stress fixtures |
 | `tests/homeroom-newsletter-premium-test.py` | Deterministic test suite (100+ assertions) |
 
 Candidate output is always private:
@@ -65,6 +72,15 @@ Candidate output is always private:
 ```
 
 ## Weekly workflow
+
+### 0. Prepare in Newsletter Studio
+
+Open `/studio`, select the canonical week, and use **Prepare draft**. Review the
+source cards, calendar context, and comparison. **Apply merge** fills only empty
+fields; **Replace with imported** requires explicit confirmation. Review every
+event in the **Editorial verification center**, resolve conflicts with source
+evidence, and approve or exclude events. Then edit, preview the digital and
+compact print editions, save, and export the local candidate.
 
 ### 1. Start from the example plan
 

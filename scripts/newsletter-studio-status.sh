@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Newsletter Studio 3.0 (NS3-A foundation + NS3-B design studio) status.
+# Newsletter Studio 3.0 (NS3-A foundation + NS3-B design + NS3-C workflow) status.
 # Static, repo-local, read-only.
 set -uo pipefail
 
@@ -22,13 +22,22 @@ for file in apps/newsletter-studio/index.html \
             scripts/newsletter_studio/service.py \
             scripts/newsletter_studio/themes.py \
             scripts/newsletter_studio/integrity.py \
+            scripts/newsletter_studio/calendar.py \
+            scripts/newsletter_studio/events.py \
+            scripts/newsletter_studio/prepare.py \
+            scripts/newsletter_studio/print_edition.py \
+            scripts/newsletter_studio/print_certify.py \
             config/curriculum/canvas/themes/homeroom-layout-presets-2026-2027.json \
             tests/newsletter_studio/test_service.py \
             tests/newsletter_studio/test_design.py \
+            tests/newsletter_studio/test_ns3c.py \
             tests/newsletter_studio/ui_test.cjs \
             tests/newsletter_studio/design_qa.cjs \
+            tests/newsletter_studio/ns3c_qa.cjs \
+            tests/newsletter_studio/make_print_fixtures.py \
             docs/programs/newsletter-studio-3a.md \
-            docs/programs/newsletter-studio-3b.md; do
+            docs/programs/newsletter-studio-3b.md \
+            docs/programs/newsletter-studio-3c.md; do
   check_file "$file"
 done
 
@@ -127,6 +136,31 @@ fi
 grep -Fq -- 'HTML_REJECTED' scripts/newsletter_studio/service.py \
   && pass 'raw HTML input is rejected' || fail 'raw HTML rejection missing'
 
+section 'NS3-C weekly workflow'
+grep -Fq -- 'studio.preparation(week)' scripts/teacher_workstation/server.py \
+  && pass 'server exposes GET /api/newsletter/prepare' || fail 'prepare GET route missing'
+grep -Fq -- 'studio.apply_preparation(week, body)' scripts/teacher_workstation/server.py \
+  && pass 'server exposes POST /api/newsletter/prepare' || fail 'prepare POST route missing'
+grep -Fq -- 'studio.event_bundle(week)' scripts/teacher_workstation/server.py \
+  && pass 'server exposes GET /api/newsletter/events' || fail 'events GET route missing'
+grep -Fq -- 'studio.review_event(' scripts/teacher_workstation/server.py \
+  && pass 'server exposes POST /api/newsletter/event' || fail 'event review route missing'
+for marker in 'SOURCE_UNAVAILABLE' 'CONFLICT' 'NEEDS_VERIFICATION' 'NOT_APPLICABLE' \
+              'versionHash' 'sourceFingerprint' 'approval-stale' 'conflicting-event-dates'; do
+  grep -Fq -- "$marker" scripts/newsletter_studio/events.py \
+    && pass "event intelligence covers ${marker}" || fail "event intelligence missing ${marker}"
+done
+grep -Fq -- 'REPLACE_NOT_CONFIRMED' scripts/newsletter_studio/service.py \
+  && pass 'populated-field replacement requires confirmation' || fail 'replace confirmation missing'
+grep -Fq -- 'printPreview' scripts/newsletter_studio/service.py \
+  && pass 'preview returns the compact print edition' || fail 'print preview missing'
+grep -Fq -- 'fingerprint' scripts/newsletter_studio/print_edition.py \
+  && pass 'print edition documents fingerprint reuse' || warn 'print edition fingerprint comment missing'
+grep -Fq -- 'data-hn-theme' scripts/newsletter_studio/print_edition.py \
+  && pass 'print edition consumes the canonical fragment' || fail 'print edition does not target canonical fragment'
+grep -Fq -- 'verification/approvals.json' docs/programs/newsletter-studio-3c.md \
+  && pass 'approval history location documented' || fail 'approval history not documented'
+
 section 'NS3-B QA evidence'
 check_file tests/newsletter_studio/test_design.py
 check_file tests/newsletter_studio/design_qa.cjs
@@ -152,17 +186,52 @@ else
   warn 'external design QA evidence not generated on this machine'
 fi
 
+section 'NS3-C QA evidence'
+check_file tests/newsletter_studio/test_ns3c.py
+check_file tests/newsletter_studio/ns3c_qa.cjs
+if [[ -f .local/newsletter-studio/qa/ns3c/ns3c-qa.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/newsletter-studio/qa/ns3c/ns3c-qa.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'WARN: NS3-C QA report unreadable: {exc}')
+    sys.exit(0)
+failures = data.get('failures') or []
+checks = data.get('checks') or []
+browsers = data.get('browsers') or []
+actual = (data.get('print') or {}).get('actual') or {}
+pages = actual.get('pages')
+print(f"PASS: NS3-C QA evidence {len(checks) - len(failures)}/{len(checks)} checks, browsers {browsers}, actual print pages {pages}")
+if failures:
+    print(f"FAIL: NS3-C QA evidence reports {len(failures)} failures")
+    sys.exit(1)
+if actual and actual.get('status') != 'PASS':
+    print('FAIL: actual print certification is not PASS')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'weekly workflow and print QA evidence is green'; else fail 'weekly workflow and print QA evidence is red'; fi
+else
+  warn 'NS3-C browser/print QA evidence not generated on this machine'
+fi
+
 section 'Discoverability'
 grep -Fq -- 'newsletter-studio-3b.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-B design studio' || fail 'production guide missing the NS3-B studio link'
+grep -Fq -- 'newsletter-studio-3c.md' docs/programs/homeroom-newsletter-production-guide.md \
+  && pass 'production guide links the NS3-C weekly workflow' || fail 'production guide missing the NS3-C link'
 grep -Fq -- '--newsletter-studio-status' bin/chief-of-staff \
   && pass 'CLI exposes --newsletter-studio-status' || fail 'CLI missing --newsletter-studio-status'
 grep -Fq -- '"--newsletter-studio-status"' assistant/chief-of-staff/v1/command-surface-manifest.json \
   && pass 'manifest lists --newsletter-studio-status' || fail 'manifest missing the studio command'
 grep -Fq -- 'newsletter-studio-3b.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-B studio doc' || fail 'command index missing the NS3-B studio doc'
+grep -Fq -- 'newsletter-studio-3c.md' docs/chief-of-staff-command-index-v1.md \
+  && pass 'command index links the NS3-C studio doc' || fail 'command index missing the NS3-C studio doc'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-B' docs/build-queue.md \
   && pass 'build queue records the NS3-B milestone' || fail 'build queue missing the NS3-B milestone'
+grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-C' docs/build-queue.md \
+  && pass 'build queue records the NS3-C milestone' || fail 'build queue missing the NS3-C milestone'
 
 section 'Governance'
 grep -Fq -- 'newsletter-studio ' config/apps-allowlist.txt \

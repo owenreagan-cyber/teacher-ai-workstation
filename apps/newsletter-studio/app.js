@@ -132,6 +132,7 @@ function payloadFor(working) {
     birthdays: { include: draft.birthdays.include !== false },
     teacherNote: draft.teacherNote,
     holidayTrackOut: draft.holidayTrackOut,
+    sectionsToHighlight: draft.sectionsToHighlight || ["important-dates"],
   };
 }
 

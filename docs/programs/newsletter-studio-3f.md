@@ -1,5 +1,9 @@
 # Newsletter Studio 3.0 — Phase NS3-F: Production Verification and First-Release Readiness
 
+> **Historical phase note:** this document records NS3-F. The Q2W9 packet has
+> since been completed and is now `READY_FOR_OWNER_REVIEW` under NS3-G. See
+> `docs/programs/newsletter-studio-3g.md` for the current candidate and packet.
+
 ```text
 Status: verified read-only certification complete
 Phase: NS3-F (follows NS3-E, PR #479 / merge 4124087)

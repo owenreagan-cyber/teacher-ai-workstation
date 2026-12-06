@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import os
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -70,7 +71,24 @@ def load_authorization(path: Path | None = None) -> dict[str, Any]:
     return data
 
 
+ROSTER_PATH_ENV = "HOMEROOM_BIRTHDAY_ROSTER_PATH"
+
+
 def resolve_roster_path(authorization: dict[str, Any] | None = None) -> Path:
+    """Resolve the private roster without copying it into another checkout.
+
+    An explicit absolute path via ``HOMEROOM_BIRTHDAY_ROSTER_PATH`` lets an
+    isolated worktree render the same authorized content in place. The default
+    remains the authorization file's private path under this repository.
+    """
+    override = (os.environ.get(ROSTER_PATH_ENV) or "").strip()
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            raise BirthdayRosterError("birthday roster override must be an absolute path")
+        if not path.exists():
+            raise BirthdayRosterError("birthday roster override is unavailable")
+        return path
     auth = authorization or load_authorization()
     path = Path(auth["privateRosterPath"])
     return path if path.is_absolute() else REPO_ROOT / path

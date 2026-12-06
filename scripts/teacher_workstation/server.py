@@ -182,6 +182,12 @@ class Handler(BaseHTTPRequestHandler):
                             self._send_json(200, studio.publishing_state(week))
                         elif action == "history":
                             self._send_json(200, studio.publication_history(week))
+                        elif action == "readiness":
+                            self._send_json(200, studio.readiness_state(week))
+                        elif action == "verify":
+                            self._send_json(200, studio.verification_state(week))
+                        elif action == "audit":
+                            self._send_json(200, studio.audit_state())
                         else:
                             self._send_json(404, {"error": "not found"})
                     else:
@@ -290,6 +296,38 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(200, studio.reconcile_publication(week, str(body.get("releaseId") or "")))
                 elif action == "recovery":
                     self._send_json(200, studio.prepare_publication_recovery(week, str(body.get("releaseId") or "")))
+                elif action == "readiness":
+                    self._send_json(200, studio.readiness_state(week))
+                elif action == "verify":
+                    self._send_json(200, studio.verification_state(week))
+                elif action == "audit":
+                    self._send_json(200, studio.audit_state())
+                elif action == "automation":
+                    self._send_json(200, studio.run_weekly_preparation(week))
+                elif action == "scope-approval":
+                    if str(body.get("mode") or "approve").lower() == "revoke":
+                        self._send_json(200, studio.revoke_scope(week, str(body.get("scope") or ""), candidate_id=body.get("candidateId")))
+                    else:
+                        self._send_json(200, studio.approve_scope(week, str(body.get("scope") or ""), payload=body))
+                elif action == "scope-preflight":
+                    self._send_json(200, studio.run_scope_preflight(week, str(body.get("scope") or ""), candidate_id=body.get("candidateId")))
+                elif action == "scope-release":
+                    self._send_json(200, studio.execute_scope_release(
+                        week, str(body.get("scope") or ""),
+                        preflight_id=str(body.get("preflightId") or ""),
+                        confirmation=str(body.get("confirmation") or ""),
+                        live=bool(body.get("live")),
+                    ))
+                elif action == "recovery-state":
+                    self._send_json(200, studio.recovery_state(week, str(body.get("releaseId") or "")))
+                elif action == "rollback-prepare":
+                    self._send_json(200, studio.prepare_rollback(week, str(body.get("releaseId") or "")))
+                elif action == "rollback":
+                    self._send_json(200, studio.execute_rollback(
+                        week, str(body.get("releaseId") or ""),
+                        confirmation=str(body.get("confirmation") or ""),
+                        live=bool(body.get("live")),
+                    ))
                 else:
                     self._send_json(404, {"error": "not found"})
             except studio.StudioError as exc:

@@ -77,6 +77,8 @@ const state = {
   lastFetchMs: null,
   performance: [],
   publishing: null,
+  readiness: null,
+  lastPreflight: null,
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -430,6 +432,7 @@ async function loadWeek(week) {
     refreshPreview();
     if (!data.corruption) loadPreparation();
     loadPublishing();
+    loadReadiness();
     state.booted = true;
   } catch (error) {
     const box = $("#load-error");
@@ -1614,12 +1617,21 @@ async function publishApi(action, payload = {}) {
 }
 
 function publishRow(label, value, extra) {
+  const valueNode = el("span", { class: "publish-value", text: value === null || value === undefined || value === "" ? "—" : String(value) });
+  if (typeof extra === "string") valueNode.classList.add(`tone-${extra}`);
   const node = el("div", { class: "publish-row" }, [
     el("span", { class: "publish-label", text: label }),
-    el("span", { class: "publish-value", text: value === null || value === undefined || value === "" ? "—" : String(value) }),
+    valueNode,
   ]);
-  if (extra) node.append(extra);
+  if (extra && typeof extra !== "string") node.append(extra);
   return node;
+}
+
+function readinessTone(value) {
+  const text = String(value || "");
+  if (/VERIFIED|PASS|VALID|READY|MATCHED|FROZEN|AVAILABLE/i.test(text)) return "pass";
+  if (/FAIL|BLOCK|INVALID|DISABLED|PARTIAL|UNKNOWN|TAMPER|UNAVAILABLE/i.test(text)) return "fail";
+  return "warn";
 }
 
 function publishChip(status) {
@@ -1921,6 +1933,348 @@ function applyReadOnly() {
   }
 }
 
+/* ------------------------------------------------------------------ NS3-E readiness */
+
+const SCOPE_CONFIRMATIONS = {
+  PAGE_BODY_UPDATE: (week) => `PUBLISH ${week} PAGE`,
+  FRONT_PAGE_SELECTION: (week) => `SET ${week} FRONT PAGE`,
+  ANNOUNCEMENT_CREATE: (week) => `PUBLISH ${week} ANNOUNCEMENT`,
+  ANNOUNCEMENT_UPDATE: (week) => `UPDATE ${week} ANNOUNCEMENT`,
+  ANNOUNCEMENT_SCHEDULE: (week) => `RESCHEDULE ${week} ANNOUNCEMENT`,
+  ROLLBACK_EXECUTE: (week) => `ROLLBACK ${week} PAGE`,
+};
+
+async function readinessApi(action, payload = {}) {
+  return api(`/api/newsletter/publish/${action}`, {
+    method: "POST",
+    body: JSON.stringify({ week: state.week, ...payload }),
+  });
+}
+
+function readinessError(message) {
+  const box = $("#readiness-error");
+  if (!message) { box.hidden = true; box.textContent = ""; return; }
+  box.hidden = false;
+  box.textContent = message;
+}
+
+function readinessChip(status) {
+  const value = String(status || "UNKNOWN");
+  const tone = /VERIFIED|PASS|VALID|READY|MATCHED|ADOPTED/i.test(value) ? "pass"
+    : /FAIL|BLOCK|INVALID|DISABLED|PARTIAL|UNKNOWN|TAMPER/i.test(value) ? "fail" : "warn";
+  return el("span", { class: `publish-chip ${tone}`, text: value.replace(/_/g, " ") });
+}
+
+function renderReadinessPreparation(data) {
+  const box = $("#readiness-prep");
+  box.innerHTML = "";
+  const prep = data.weeklyPreparation || {};
+  box.append(
+    publishRow("Readiness", String(prep.readiness || "NOT RUN").replace(/_/g, " "), readinessTone(prep.readiness || "NOT RUN")),
+    publishRow("Next teacher action", prep.nextTeacherAction || "Run weekly preparation."),
+    publishRow("Instructional days", (prep.instructionalDays || []).length),
+    publishRow("Draft", (prep.checks || []).find((item) => item.id === "draft-state")?.detail || "—"),
+    publishRow("Required sections", (prep.checks || []).find((item) => item.id === "required-sections")?.detail || "—"),
+    publishRow("Editorial verification", (prep.checks || []).find((item) => item.id === "editorial-verification")?.detail || "—"),
+    publishRow("Theme", (prep.checks || []).find((item) => item.id === "theme")?.detail || "—"),
+  );
+  (prep.warnings || []).forEach((item) => box.append(publishRow(`Warning · ${item.label}`, item.detail || "review", "warn")));
+}
+
+function renderReadinessDesign(data) {
+  const box = $("#readiness-design");
+  box.innerHTML = "";
+  const design = data.designCertification || {};
+  const content = design.content || {};
+  const print = design.printCertification || {};
+  box.append(
+    publishRow("Content validation", content.validationResult || "—"),
+    publishRow("Family Quick Links", `${content.quickLinks ?? "—"}/11`),
+    publishRow("Sections / links", `${content.sectionCount ?? "—"} / ${content.linkCount ?? "—"}`),
+    publishRow("Contrast failures", content.contrastFailures ?? "—"),
+    publishRow("Design QA", (design.designQa || {}).status || "—"),
+    publishRow("Print PDF certification", print.status || "NOT_RUN"),
+  );
+}
+
+function renderReadinessTarget(data) {
+  const box = $("#readiness-target");
+  box.innerHTML = "";
+  const target = (data.canvasTarget || {}).target || {};
+  const verify = (data.canvasTarget || {}).verification || {};
+  box.append(
+    publishRow("Verification", verify.targetStatus || "SOURCE UNAVAILABLE", readinessTone(verify.targetStatus || "SOURCE UNAVAILABLE")),
+    publishRow("Evidence", `${verify.evidence || "none"} · live verified ${verify.liveVerified ? "yes" : "no"}`),
+    publishRow("Course", target.course ? `${target.course.courseName} (${target.courseId})` : (target.courseId || "—")),
+    publishRow("Page id / slug", `${target.pageId || "—"} · ${target.pageSlug || "—"}`),
+    publishRow("Front page", (verify.frontPage || {}).currentFrontPageId || "none recorded"),
+    publishRow("Canvas writes", verify.canvasWrites ?? 0),
+  );
+  if (verify.detail) box.append(el("p", { class: "muted", text: verify.detail }));
+}
+
+function renderReadinessApproval(data) {
+  const box = $("#readiness-approval");
+  box.innerHTML = "";
+  const approval = data.approval || {};
+  const states = approval.states || {};
+  const candidate = approval.candidate;
+  box.append(
+    publishRow("Candidate", candidate ? `${candidate.candidateId} · rev ${candidate.revision}` : "Not frozen"),
+  );
+  const scopes = approval.scopes || [];
+  scopes.forEach((scope) => {
+    const state = states[scope.scope];
+    const label = scope.scope.replace(/_/g, " ");
+    if (!state) { box.append(publishRow(label, "Not approved")); return; }
+    box.append(publishRow(label, state.valid ? "VALID" : "INVALID / REVIEW", state.valid ? "pass" : "fail"));
+    if (!state.valid && state.reasons && state.reasons.length) {
+      box.append(el("p", { class: "publish-reasons", text: `${label}: ${state.reasons.join("; ")}` }));
+    }
+  });
+}
+
+function renderReadinessRelease(data) {
+  const box = $("#readiness-release");
+  box.innerHTML = "";
+  const release = data.release || {};
+  const latest = release.latest;
+  box.append(
+    publishRow("Mode", data.mode || "SIMULATION / LIVE DISABLED", "fail"),
+    publishRow("Latest release", latest ? `${latest.scope} · ${latest.displayStatus || latest.status}` : "None"),
+    publishRow("Transport", latest ? (latest.transport || "fake") : "—"),
+    publishRow("Canvas writes", latest ? (latest.canvasWrites ?? 0) : 0),
+    publishRow("Recovery state", (release.recovery || {}).status || "—"),
+  );
+}
+
+function renderReadinessAudit(data) {
+  const box = $("#readiness-audit");
+  box.innerHTML = "";
+  const health = (data.audit || {}).health || {};
+  box.append(
+    publishRow("Ledger", health.status || "UNKNOWN", readinessTone(health.status || "UNKNOWN")),
+    publishRow("Events verified", health.events ?? 0),
+    publishRow("Head hash", String(health.headHash || "").slice(0, 16)),
+    publishRow("Detail", health.detail || "—"),
+  );
+}
+
+function renderAuditStatus(data) {
+  const box = $("#audit-status");
+  if (!box) return;
+  box.innerHTML = "";
+  const health = (data && data.health) || {};
+  box.append(
+    publishRow("Ledger status", health.status || "UNKNOWN", readinessTone(health.status || "UNKNOWN")),
+    publishRow("Assurance", health.assurance || "LOCAL TAMPER EVIDENT"),
+    publishRow("Events verified", health.events ?? 0),
+    publishRow("Last sequence", health.lastSequence ?? 0),
+    publishRow("Head hash", String(health.headHash || "").slice(0, 24)),
+    publishRow("Detail", health.detail || "—"),
+  );
+  if (data && data.caveat) box.append(el("p", { class: "muted", text: data.caveat }));
+}
+
+function renderScopeStatus(data) {
+  const box = $("#scope-status");
+  box.innerHTML = "";
+  const approval = (data && data.approval) || {};
+  const states = approval.states || {};
+  const entries = Object.keys(states);
+  if (!entries.length) {
+    box.append(el("p", { class: "muted", text: "No operation-specific approvals yet for this candidate." }));
+    return;
+  }
+  entries.forEach((scope) => {
+    const state = states[scope];
+    box.append(publishRow(scope.replace(/_/g, " "), state.valid ? "VALID" : "INVALID / REVIEW", state.valid ? "pass" : "fail"));
+    if (!state.valid && state.reasons && state.reasons.length) {
+      box.append(el("p", { class: "publish-reasons", text: state.reasons.join("; ") }));
+    }
+  });
+}
+
+function renderAuditEvents(data) {
+  const box = $("#audit-events");
+  box.innerHTML = "";
+  const events = data.events || [];
+  if (!events.length) {
+    box.append(el("p", { class: "muted", text: "No audit events recorded yet." }));
+    return;
+  }
+  events.slice(0, 12).forEach((event) => {
+    box.append(el("div", { class: "audit-event" }, [
+      el("span", { class: "audit-seq", text: `#${event.sequence}` }),
+      el("span", { class: "audit-type", text: String(event.type || "").replace(/_/g, " ") }),
+      el("span", { class: "audit-detail", text: event.detail || "" }),
+      el("span", { class: "audit-time", text: event.at ? new Date(event.at).toLocaleString() : "" }),
+    ]));
+  });
+}
+
+function renderReadinessDashboard(data) {
+  state.readiness = data;
+  renderReadinessPreparation(data);
+  renderReadinessDesign(data);
+  renderReadinessTarget(data);
+  renderReadinessApproval(data);
+  renderReadinessRelease(data);
+  renderReadinessAudit(data);
+  renderAuditStatus(data.audit);
+  renderScopeStatus(data);
+  if (data.audit) renderAuditEvents({ events: data.audit.recent || data.audit.events || [] });
+}
+
+async function loadReadiness() {
+  try {
+    const data = await readinessApi("readiness");
+    renderReadinessDashboard(data);
+  } catch (error) {
+    readinessError(error.message);
+  }
+}
+
+async function readinessAction(action, payload, successMessage) {
+  readinessError("");
+  try {
+    const data = await readinessApi(action, payload);
+    if (data.state) renderReadinessDashboard(data.state);
+    if (data.preflight) renderScopeChecks(data.preflight);
+    if (data.release) renderScopeRelease(data.release);
+    if (data.rollback) renderRecovery(data.rollback, data.state);
+    if (data.recovery) renderRecovery(data.recovery, data.state);
+    if (data.evaluation) renderRecoveryState(data.evaluation, data.backup);
+    if (data.verification) renderVerification(data.verification);
+    if (data.health) { renderAuditEvents(data); renderReadinessAudit({ audit: data }); renderAuditStatus(data); }
+    if (successMessage) toast(typeof successMessage === "function" ? successMessage(data) : successMessage);
+    return data;
+  } catch (error) {
+    readinessError(error.message);
+    toast(`Action blocked: ${error.message}`);
+    return null;
+  }
+}
+
+function renderScopeChecks(preflight) {
+  const box = $("#scope-checks");
+  box.innerHTML = "";
+  if (!preflight) return;
+  box.append(el("div", { class: "publish-preflight-head" }, [
+    readinessChip(preflight.ready ? "READY" : "BLOCKED"),
+    el("span", { class: "muted", text: `${preflight.scope || ""} · ${preflight.canvasWrites ?? 0} Canvas writes` }),
+  ]));
+  (preflight.checks || []).forEach((check) => {
+    box.append(el("div", { class: "publish-check" }, [
+      el("span", { class: `publish-check-status ${check.status}`, text: check.status }),
+      el("span", { class: "publish-check-label", text: check.label }),
+      el("span", { class: "publish-check-detail", text: check.detail || "" }),
+    ]));
+  });
+  state.lastPreflight = preflight;
+}
+
+function renderScopeRelease(release) {
+  const box = $("#scope-release-status");
+  box.innerHTML = "";
+  if (!release) return;
+  box.append(
+    el("div", { class: "publish-release-head" }, [readinessChip(release.displayStatus || release.status)]),
+    publishRow("Operation", `${release.scope} · ${release.operation}`),
+    publishRow("Transport", release.transport || "fake"),
+    publishRow("Canvas writes", release.canvasWrites ?? 0),
+    publishRow("Readback", release.readback ? "recorded" : "none"),
+  );
+  (release.errors || []).forEach((error) => box.append(el("p", { class: "publish-reasons", text: error })));
+}
+
+function renderVerification(verification) {
+  const box = $("#readiness-target");
+  const data = (state.readiness || {});
+  data.canvasTarget = data.canvasTarget || {};
+  data.canvasTarget.verification = verification;
+  renderReadinessTarget(data);
+}
+
+function renderRecoveryState(evaluation, backup) {
+  const box = $("#recovery-status");
+  box.innerHTML = "";
+  box.append(
+    publishRow("Release state", evaluation.status || "UNKNOWN", readinessChip(evaluation.status || "UNKNOWN")),
+    publishRow("Detail", evaluation.detail || "—"),
+    publishRow("Backup", backup ? `${backup.sha256 ? String(backup.sha256).slice(0, 16) : "—"} · ${backup.exists ? "present" : "missing"}` : "—"),
+  );
+}
+
+function renderRecovery(recovery, data) {
+  const box = $("#recovery-status");
+  box.innerHTML = "";
+  const record = recovery.releaseId ? recovery : (recovery.recovery || recovery);
+  box.append(
+    publishRow("Plan / rollback", record.rollbackId || record.recoveryId || "—"),
+    publishRow("Status", String(record.status || "—").replace(/_/g, " "), readinessTone(record.status || "UNKNOWN")),
+    publishRow("Live write authorized", record.liveWriteAuthorized ? "yes" : "no"),
+    publishRow("Readback", (record.readback || {}).matchesBackup === undefined ? (record.readback ? "recorded" : "—") : ((record.readback || {}).matchesBackup ? "matches backup" : "mismatch")),
+  );
+  (record.errors || []).forEach((error) => box.append(el("p", { class: "publish-reasons", text: error })));
+  if (data) renderReadinessDashboard(data);
+}
+
+async function runWeeklyPreparation() {
+  await readinessAction("automation", {}, (data) => `Weekly preparation ${data.preparation.readiness}.`);
+}
+
+async function verifyCanvasTarget() {
+  await readinessAction("verify", {}, (data) => `Target: ${data.verification.targetStatus} (${data.verification.evidence}).`);
+}
+
+async function approveScope() {
+  const scope = $("#scope-select").value;
+  await readinessAction("scope-approval", { scope }, `${scope.replace(/_/g, " ")} approval recorded.`);
+}
+
+async function revokeScope() {
+  const scope = $("#scope-select").value;
+  await readinessAction("scope-approval", { scope, mode: "revoke" }, `${scope.replace(/_/g, " ")} approval revoked.`);
+}
+
+async function preflightScope() {
+  const scope = $("#scope-select").value;
+  await readinessAction("scope-preflight", { scope }, (data) => data.preflight.ready ? `${scope} preflight ready.` : `${scope} preflight blocked.`);
+}
+
+async function releaseScope() {
+  const scope = $("#scope-select").value;
+  const preflight = state.lastPreflight;
+  if (!preflight || preflight.scope !== scope) { toast("Run the preflight for this operation first."); return; }
+  const phrase = SCOPE_CONFIRMATIONS[scope](state.week);
+  const typed = $("#scope-confirm").value;
+  if ((typed || "").trim().toUpperCase() !== phrase) { toast(`Confirmation phrase must be exactly: ${phrase}`); return; }
+  await readinessAction("scope-release", { scope, preflightId: preflight.preflightId, confirmation: typed }, (data) => data.release.displayStatus);
+}
+
+async function evaluateRecovery() {
+  const latest = ((state.readiness || {}).release || {}).latest;
+  if (!latest) { toast("No release to evaluate."); return; }
+  await readinessAction("recovery-state", { releaseId: latest.releaseId }, "Release state checked (read-only).");
+}
+
+async function prepareRollback() {
+  const latest = ((state.readiness || {}).release || {}).latest;
+  if (!latest) { toast("No release to recover."); return; }
+  await readinessAction("rollback-prepare", { releaseId: latest.releaseId }, "Rollback approval and plan prepared (not executed).");
+}
+
+async function executeRollback() {
+  const latest = ((state.readiness || {}).release || {}).latest;
+  if (!latest) { toast("No release to recover."); return; }
+  await readinessAction("rollback", { releaseId: latest.releaseId, confirmation: $("#recovery-confirm").value }, "Simulated rollback complete.");
+}
+
+async function refreshAudit() {
+  await readinessAction("audit", {}, (data) => `Audit ledger ${data.health.status}.`);
+}
+
 /* ------------------------------------------------------------------ wiring */
 
 function bind() {
@@ -1995,6 +2349,22 @@ function bind() {
   $("#publish-announcement-approve").addEventListener("click", () => approvePublication("announcement"));
   $("#publish-announcement-preflight").addEventListener("click", () => runPreflight("announcement"));
   $("#publish-announcement-release").addEventListener("click", () => executeRelease("announcement"));
+  $("#readiness-run-prep").addEventListener("click", runWeeklyPreparation);
+  $("#readiness-verify").addEventListener("click", verifyCanvasTarget);
+  $("#scope-approve").addEventListener("click", approveScope);
+  $("#scope-revoke").addEventListener("click", revokeScope);
+  $("#scope-preflight").addEventListener("click", preflightScope);
+  $("#scope-release").addEventListener("click", releaseScope);
+  $("#scope-select").addEventListener("change", () => {
+    state.lastPreflight = null;
+    $("#scope-checks").innerHTML = "";
+    $("#scope-release-status").innerHTML = "";
+    $("#scope-confirm").placeholder = SCOPE_CONFIRMATIONS[$("#scope-select").value](state.week);
+  });
+  $("#recovery-evaluate").addEventListener("click", evaluateRecovery);
+  $("#recovery-prepare").addEventListener("click", prepareRollback);
+  $("#recovery-rollback").addEventListener("click", executeRollback);
+  $("#audit-refresh").addEventListener("click", refreshAudit);
   $("#prepare-draft").addEventListener("click", async () => {
     scrollToPanel("preparation");
     await loadPreparation();

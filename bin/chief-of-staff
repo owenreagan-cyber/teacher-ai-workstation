@@ -534,7 +534,9 @@ Developer and Cursor Workflow:
                                        Show agent builder compatibility and external tool governance status and exit.
   --agents-governance-status           Show repo-wide AGENTS.md governance status and exit.
   --homeroom-newsletter-status         Show Homeroom Newsletter Standard v2.0 status and exit.
-  --newsletter-studio-status           Show Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C/NS3-D) status and exit.
+  --newsletter-studio-status           Show Newsletter Studio 3.0 (NS3-A/B/C/D + NS3-E) status and exit.
+  --newsletter-studio-ledger-status    Verify the NS3-E release audit ledger hash chain (read-only) and exit.
+  --newsletter-weekly-prep-status      Show NS3-E weekly preparation automation status (read-only) and exit.
   --artifact-quality-status            Show Instructional Artifact Quality System foundation status and exit.
   --curriculum-production-status       Show Curriculum Production Engine foundation status and exit.
   --lesson-package-status              Show manual curriculum intake and lesson package workflow status and exit.
@@ -3741,6 +3743,18 @@ while [[ $# -gt 0 ]]; do
       fi
       bash "${newsletter_studio_status_script}"
       exit 0
+      ;;
+    --newsletter-studio-ledger-status)
+      repo_root="$(resolve_repo_root)"
+      cd "${repo_root}" || die "cannot enter repo root"
+      PYTHONPATH="${repo_root}" python3 -m scripts.newsletter_studio.publishing.audit --verify
+      exit $?
+      ;;
+    --newsletter-weekly-prep-status)
+      repo_root="$(resolve_repo_root)"
+      cd "${repo_root}" || die "cannot enter repo root"
+      PYTHONPATH="${repo_root}" python3 -m scripts.newsletter_studio.automation --status
+      exit $?
       ;;
     --artifact-quality-status)
       repo_root="$(resolve_repo_root)"

@@ -56,6 +56,7 @@
         <li><a class="nav-link is-active" href="#dashboard">Preparation dashboard</a></li>
         <li><a class="nav-link" href="#preparation">Prepare draft</a></li>
         <li><a class="nav-link" href="#events">Event verification</a></li>
+        <li><a class="nav-link" href="#readiness">Production readiness</a></li>
         <li><a class="nav-link" href="#publishing">Approval &amp; release</a></li>
         <li><a class="nav-link" href="#greeting">Teacher introduction</a></li>
         <li><a class="nav-link" href="#dates">Important dates</a></li>
@@ -139,6 +140,97 @@
       <label class="field"><span>Review note (optional)</span><input id="event-note" type="text" maxlength="240" placeholder="Why are you approving or correcting this event?"></label>
       <div id="event-list" class="event-list"></div>
       <p id="event-status" class="hint" role="status"></p>
+    </article>
+
+    <article class="panel" id="readiness">
+      <header class="panel-head">
+        <div><h2>Production readiness</h2><p>Six areas of evidence before a teacher-approved release: preparation, design, Canvas target, operation approval, release, and audit.</p></div>
+        <span class="badge seasonal">NS3-E</span>
+      </header>
+      <div class="alert info" id="readiness-mode" role="status">
+        <strong>Mode: SIMULATION / LIVE DISABLED.</strong>
+        <span>Operation approvals on this screen are local and single-use. No live Canvas write can be authorized here.</span>
+      </div>
+      <div id="readiness-error" class="alert error" role="alert" hidden></div>
+      <div class="readiness-areas">
+        <section class="readiness-area" aria-labelledby="readiness-prep-heading">
+          <h3 id="readiness-prep-heading">Weekly preparation</h3>
+          <div id="readiness-prep" class="publish-list"></div>
+          <div class="action-row">
+            <button id="readiness-run-prep" class="btn secondary" type="button">Run weekly preparation</button>
+          </div>
+        </section>
+        <section class="readiness-area" aria-labelledby="readiness-design-heading">
+          <h3 id="readiness-design-heading">Design certification</h3>
+          <div id="readiness-design" class="publish-list"></div>
+        </section>
+        <section class="readiness-area" aria-labelledby="readiness-target-heading">
+          <h3 id="readiness-target-heading">Canvas target</h3>
+          <div id="readiness-target" class="publish-list"></div>
+          <div class="action-row">
+            <button id="readiness-verify" class="btn ghost" type="button">Check Canvas target (read-only)</button>
+          </div>
+        </section>
+        <section class="readiness-area" aria-labelledby="readiness-approval-heading">
+          <h3 id="readiness-approval-heading">Approval</h3>
+          <div id="readiness-approval" class="publish-list"></div>
+        </section>
+        <section class="readiness-area" aria-labelledby="readiness-release-heading">
+          <h3 id="readiness-release-heading">Release</h3>
+          <div id="readiness-release" class="publish-list"></div>
+        </section>
+        <section class="readiness-area" aria-labelledby="readiness-audit-heading">
+          <h3 id="readiness-audit-heading">Audit</h3>
+          <div id="readiness-audit" class="publish-list"></div>
+        </section>
+      </div>
+      <section class="prep-block">
+        <h3>Operation-specific approval</h3>
+        <p class="hint">Each operation is separate. A page-body approval never selects a front page, and a create approval never edits an existing announcement.</p>
+        <label class="field">
+          <span>Operation scope</span>
+          <select id="scope-select">
+            <option value="PAGE_BODY_UPDATE">PAGE_BODY_UPDATE — page body only</option>
+            <option value="FRONT_PAGE_SELECTION">FRONT_PAGE_SELECTION — choose the course front page</option>
+            <option value="ANNOUNCEMENT_CREATE">ANNOUNCEMENT_CREATE — one new announcement</option>
+            <option value="ANNOUNCEMENT_UPDATE">ANNOUNCEMENT_UPDATE — edit an existing announcement</option>
+            <option value="ANNOUNCEMENT_SCHEDULE">ANNOUNCEMENT_SCHEDULE — change delivery time</option>
+            <option value="ROLLBACK_EXECUTE">ROLLBACK_EXECUTE — restore a page from backup</option>
+          </select>
+        </label>
+        <div class="action-row">
+          <button id="scope-approve" class="btn secondary" type="button">Approve selected operation</button>
+          <button id="scope-revoke" class="btn ghost danger" type="button">Revoke selected operation</button>
+          <button id="scope-preflight" class="btn ghost" type="button">Preflight selected operation</button>
+        </div>
+        <div id="scope-status" class="publish-list"></div>
+        <div id="scope-checks" class="publish-checks"></div>
+        <label class="field"><span>Operation confirmation phrase</span><input id="scope-confirm" type="text" autocomplete="off" placeholder="PUBLISH Q2W9 PAGE"></label>
+        <div class="action-row">
+          <button id="scope-release" class="btn primary" type="button">Run simulated operation release</button>
+        </div>
+        <div id="scope-release-status" class="publish-list"></div>
+      </section>
+      <section class="prep-block">
+        <h3>Recovery preparation</h3>
+        <p class="hint">Rollback is a separate operation with its own approval and confirmation. NS3-E simulates it only.</p>
+        <div class="action-row">
+          <button id="recovery-evaluate" class="btn ghost" type="button">Check current release state</button>
+          <button id="recovery-prepare" class="btn ghost" type="button">Prepare rollback approval and plan</button>
+          <button id="recovery-rollback" class="btn ghost danger" type="button">Simulate rollback</button>
+        </div>
+        <label class="field"><span>Rollback confirmation phrase</span><input id="recovery-confirm" type="text" autocomplete="off" placeholder="ROLLBACK Q2W9 PAGE"></label>
+        <div id="recovery-status" class="publish-list"></div>
+      </section>
+      <section class="prep-block">
+        <h3>Audit ledger</h3>
+        <p class="hint">Append-only and hash-chained. Verification failure blocks publication authorization.</p>
+        <div class="action-row">
+          <button id="audit-refresh" class="btn ghost" type="button">Refresh audit ledger</button>
+        </div>
+        <div id="audit-status" class="publish-list"></div>
+        <div id="audit-events" class="audit-events"></div>
+      </section>
     </article>
 
     <article class="panel" id="publishing">

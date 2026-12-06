@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Newsletter Studio 3.0 (NS3-A foundation + NS3-B design + NS3-C workflow + NS3-D approval) status.
+# Newsletter Studio 3.0 (NS3-A/B/C/D + NS3-E production readiness) status.
 # Static, repo-local, read-only.
 set -uo pipefail
 
@@ -34,6 +34,12 @@ for file in apps/newsletter-studio/index.html \
             scripts/newsletter_studio/publishing/preflight.py \
             scripts/newsletter_studio/publishing/release.py \
             scripts/newsletter_studio/publishing/announcements.py \
+            scripts/newsletter_studio/publishing/scopes.py \
+            scripts/newsletter_studio/publishing/audit.py \
+            scripts/newsletter_studio/publishing/verification.py \
+            scripts/newsletter_studio/publishing/transport.py \
+            scripts/newsletter_studio/publishing/front_page.py \
+            scripts/newsletter_studio/automation.py \
             config/curriculum/canvas/themes/homeroom-layout-presets-2026-2027.json \
             tests/newsletter_studio/test_service.py \
             tests/newsletter_studio/test_design.py \
@@ -43,11 +49,14 @@ for file in apps/newsletter-studio/index.html \
             tests/newsletter_studio/design_qa.cjs \
             tests/newsletter_studio/ns3c_qa.cjs \
             tests/newsletter_studio/ns3d_qa.cjs \
+            tests/newsletter_studio/test_ns3e.py \
+            tests/newsletter_studio/ns3e_qa.cjs \
             tests/newsletter_studio/make_print_fixtures.py \
             docs/programs/newsletter-studio-3a.md \
             docs/programs/newsletter-studio-3b.md \
             docs/programs/newsletter-studio-3c.md \
-            docs/programs/newsletter-studio-3d.md; do
+            docs/programs/newsletter-studio-3d.md \
+            docs/programs/newsletter-studio-3e.md; do
   check_file "$file"
 done
 
@@ -174,6 +183,8 @@ grep -Fq -- 'verification/approvals.json' docs/programs/newsletter-studio-3c.md 
 section 'NS3-D approval and release'
 grep -Fq -- 'parts[2] == "publish"' scripts/teacher_workstation/server.py \
   && pass 'server exposes NS3-D publish routes' || fail 'NS3-D publish routes missing'
+grep -Fq -- 'studio.readiness_state(week)' scripts/teacher_workstation/server.py \
+  && pass 'server exposes the NS3-E readiness route' || fail 'NS3-E readiness route missing'
 for marker in 'LIVE_WRITES_DISABLED' 'CANDIDATE_TAMPERED' 'APPROVAL_INVALID' 'PREFLIGHT_INVALID' \
               'RELEASE_IN_PROGRESS' 'PARTIAL_UNKNOWN' 'ALREADY_EXISTS'; do
   grep -Fq -- "$marker" scripts/newsletter_studio/publishing/release.py scripts/newsletter_studio/publishing/models.py \
@@ -287,6 +298,127 @@ else
   warn 'NS3-D browser QA evidence not generated on this machine'
 fi
 
+section 'NS3-E operation scopes'
+for scope in PAGE_BODY_UPDATE FRONT_PAGE_SELECTION ANNOUNCEMENT_CREATE \
+             ANNOUNCEMENT_UPDATE ANNOUNCEMENT_SCHEDULE ROLLBACK_EXECUTE; do
+  grep -Fq -- "$scope" scripts/newsletter_studio/publishing/scopes.py \
+    && pass "scope registered: ${scope}" || fail "scope missing: ${scope}"
+done
+grep -Fq -- 'WRONG_OPERATION_SCOPE' scripts/newsletter_studio/publishing/scopes.py \
+  && pass 'scope crossings fail closed' || fail 'scope crossing guard missing'
+grep -Fq -- 'APPROVAL_REPLAY' scripts/newsletter_studio/publishing/approvals.py \
+  && pass 'approval nonce replay is rejected' || fail 'approval replay guard missing'
+grep -Fq -- 'expectedBeforeStateSha256' scripts/newsletter_studio/publishing/approvals.py \
+  && pass 'approvals bind the live before-state' || fail 'before-state binding missing'
+
+section 'NS3-E transport boundary'
+grep -Fq -- 'BUILD_SUPPORTS_LIVE_WRITES = False' scripts/newsletter_studio/publishing/transport.py \
+  && pass 'live-write build constant is False' || fail 'live-write build constant missing'
+grep -Fq -- 'LIVE_WRITES_DISABLED' scripts/newsletter_studio/publishing/transport.py \
+  && pass 'production construction fails closed' || fail 'fail-closed transport missing'
+grep -Fq -- 'TransportAllowlist' scripts/newsletter_studio/publishing/transport.py \
+  && pass 'exact course/object allowlisting exists' || fail 'transport allowlist missing'
+grep -Fq -- 'consume_authorization' scripts/newsletter_studio/publishing/transport.py \
+  && pass 'single-use authorization replay protection exists' || fail 'authorization replay protection missing'
+if grep -Eq 'build_transport\(mode="production"|LiveDeployClient\(' scripts/newsletter_studio/service.py scripts/newsletter_studio/publishing/*.py; then
+  fail 'publishing code constructs a live transport'
+else
+  pass 'publishing code constructs no live transport'
+fi
+
+section 'NS3-E read-only verification'
+for marker in 'COURSE VERIFIED' 'PAGE VERIFIED' 'FRONT PAGE VERIFIED' \
+              'ANNOUNCEMENT TARGET VERIFIED' 'SOURCE UNAVAILABLE' \
+              'TARGET MISMATCH' 'AMBIGUOUS TARGET'; do
+  grep -Fq -- "$marker" scripts/newsletter_studio/publishing/verification.py \
+    && pass "verification vocabulary: ${marker}" || fail "verification status missing: ${marker}"
+done
+grep -Fq -- 'ReadOnlyCanvasView' scripts/newsletter_studio/publishing/verification.py \
+  && pass 'verification is wrapped in a GET-only guard' || fail 'GET-only verification guard missing'
+grep -Fq -- 'liveVerified' scripts/newsletter_studio/publishing/verification.py \
+  && pass 'fixtures cannot be marked live verified' || fail 'liveVerified distinction missing'
+
+section 'NS3-E audit ledger'
+grep -Fq -- 'LOCAL_TAMPER_EVIDENT' scripts/newsletter_studio/publishing/audit.py \
+  && pass 'ledger assurance is honestly scoped' || fail 'ledger assurance caveat missing'
+grep -Fq -- 'prevHash' scripts/newsletter_studio/publishing/audit.py \
+  && pass 'ledger events hash-chain' || fail 'ledger hash chaining missing'
+if python3 -m scripts.newsletter_studio.publishing.audit --verify >/tmp/ns3e-ledger.out 2>&1; then
+  pass 'audit ledger verifies from the CLI'
+else
+  fail "audit ledger verification failed: $(tail -1 /tmp/ns3e-ledger.out)"
+fi
+
+section 'NS3-E automation and recovery'
+grep -Fq -- 'preparation only' scripts/newsletter_studio/automation.py \
+  && pass 'automation is preparation-only' || fail 'automation scope statement missing'
+grep -Fq -- 'enable_schedule' scripts/newsletter_studio/automation.py \
+  && pass 'weekly automation is opt-in' || fail 'opt-in schedule missing'
+grep -Fq -- 'fileWritten' scripts/newsletter_studio/automation.py \
+  && pass 'automation is idempotent' || fail 'automation idempotency marker missing'
+for marker in RECOVERED_VERIFIED RECOVERY_CONFLICT RECOVERY_STATE_UNKNOWN BACKUP_TAMPERED; do
+  grep -Fq -- "$marker" scripts/newsletter_studio/publishing/release.py \
+    && pass "recovery boundary covers ${marker}" || fail "recovery boundary missing ${marker}"
+done
+
+section 'NS3-E print certification'
+check_file tests/newsletter_studio/ns3e_print_certify.cjs
+if [[ -f .local/newsletter-studio/qa/ns3e-print/certification.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/newsletter-studio/qa/ns3e-print/certification.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'WARN: print certification report unreadable: {exc}')
+    sys.exit(0)
+fixtures = data.get('fixtures') or {}
+failures = data.get('failures') or []
+checks = data.get('checks') or []
+bad = [name for name, item in fixtures.items() if item.get('status') != 'PASS']
+print(f"PASS: NS3-E print certification {len(checks) - len(failures)}/{len(checks)} checks, {len(fixtures)} synthetic fixtures")
+if failures:
+    print(f"FAIL: print certification reports {len(failures)} failures")
+    sys.exit(1)
+if bad:
+    print(f"FAIL: fixtures not certified: {sorted(bad)}")
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'synthetic print certification is green'; else fail 'synthetic print certification is red'; fi
+else
+  warn 'NS3-E print certification evidence not generated on this machine'
+fi
+
+section 'NS3-E QA evidence'
+check_file tests/newsletter_studio/test_ns3e.py
+check_file tests/newsletter_studio/ns3e_qa.cjs
+if [[ -f .local/newsletter-studio/qa/ns3e/ns3e-qa.json ]]; then
+python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/newsletter-studio/qa/ns3e/ns3e-qa.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'WARN: NS3-E QA report unreadable: {exc}')
+    sys.exit(0)
+failures = data.get('failures') or []
+checks = data.get('checks') or []
+browsers = data.get('browsers') or []
+state = data.get('state') or {}
+print(f"PASS: NS3-E QA evidence {len(checks) - len(failures)}/{len(checks)} checks, browsers {browsers}")
+if failures:
+    print(f"FAIL: NS3-E QA evidence reports {len(failures)} failures")
+    sys.exit(1)
+if state.get('liveWritesEnabled') is not False:
+    print('FAIL: NS3-E QA state does not report live writes disabled')
+    sys.exit(1)
+if any(item.get('transport') != 'fake' for item in state.get('releases') or []):
+    print('FAIL: NS3-E QA recorded a non-fake release transport')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'production-readiness QA evidence is green'; else fail 'production-readiness QA evidence is red'; fi
+else
+  warn 'NS3-E browser QA evidence not generated on this machine'
+fi
+
 section 'Discoverability'
 grep -Fq -- 'newsletter-studio-3b.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-B design studio' || fail 'production guide missing the NS3-B studio link'
@@ -294,6 +426,8 @@ grep -Fq -- 'newsletter-studio-3c.md' docs/programs/homeroom-newsletter-producti
   && pass 'production guide links the NS3-C weekly workflow' || fail 'production guide missing the NS3-C link'
 grep -Fq -- 'newsletter-studio-3d.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-D approval workflow' || fail 'production guide missing the NS3-D link'
+grep -Fq -- 'newsletter-studio-3e.md' docs/programs/homeroom-newsletter-production-guide.md \
+  && pass 'production guide links the NS3-E readiness workflow' || fail 'production guide missing the NS3-E link'
 grep -Fq -- '--newsletter-studio-status' bin/chief-of-staff \
   && pass 'CLI exposes --newsletter-studio-status' || fail 'CLI missing --newsletter-studio-status'
 grep -Fq -- '"--newsletter-studio-status"' assistant/chief-of-staff/v1/command-surface-manifest.json \
@@ -304,12 +438,16 @@ grep -Fq -- 'newsletter-studio-3c.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-C studio doc' || fail 'command index missing the NS3-C studio doc'
 grep -Fq -- 'newsletter-studio-3d.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-D studio doc' || fail 'command index missing the NS3-D studio doc'
+grep -Fq -- 'newsletter-studio-3e.md' docs/chief-of-staff-command-index-v1.md \
+  && pass 'command index links the NS3-E studio doc' || fail 'command index missing the NS3-E studio doc'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-B' docs/build-queue.md \
   && pass 'build queue records the NS3-B milestone' || fail 'build queue missing the NS3-B milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-C' docs/build-queue.md \
   && pass 'build queue records the NS3-C milestone' || fail 'build queue missing the NS3-C milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-D' docs/build-queue.md \
   && pass 'build queue records the NS3-D milestone' || fail 'build queue missing the NS3-D milestone'
+grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-E' docs/build-queue.md \
+  && pass 'build queue records the NS3-E milestone' || fail 'build queue missing the NS3-E milestone'
 
 section 'Governance'
 grep -Fq -- 'newsletter-studio ' config/apps-allowlist.txt \

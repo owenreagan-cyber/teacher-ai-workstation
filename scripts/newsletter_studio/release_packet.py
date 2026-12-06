@@ -1,0 +1,564 @@
+"""NS3-F first-release approval packet (local, read-only, not an approval).
+
+Builds a precise packet for the next intended Homeroom publication from:
+- a live read-only target contract,
+- the canonical candidate artifact (byte-exact),
+- the studio's local editorial verification state,
+- live announcement duplicate metadata.
+
+The packet is explicitly NOT AUTHORIZED FOR LIVE PUBLICATION. It never issues an
+approval, never creates a live authorization, and never writes to Canvas.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from scripts.homeroom_newsletter import content
+from scripts.newsletter_studio import integrity, print_edition, service
+from scripts.newsletter_studio.publishing import models, targets
+from scripts.newsletter_studio.publishing.models import PublishingError
+
+PACKET_ROOT = models.STUDIO_HOME / "release-packet"
+
+STATUS_READY = "READY_FOR_OWNER_REVIEW"
+STATUS_NOT_READY = "NOT_READY"
+STATUS_BLOCKED = "BLOCKED_TARGET"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def artifact_dir(week: str) -> Path:
+    return targets.OUTBOX_ROOT / week.lower() / "premium-candidate-gold"
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def load_artifact(week: str) -> dict[str, Any]:
+    """Load and hash-verify the canonical candidate for a week."""
+    directory = artifact_dir(week)
+    html_path = directory / "Homeroom.html"
+    manifest = _read_json(directory / "homeroom-manifest.json") or {}
+    if not html_path.exists():
+        raise PublishingError(f"canonical candidate artifact not found for {week}", code="ARTIFACT_MISSING", status=404)
+    html = html_path.read_text(encoding="utf-8")
+    sha = hashlib.sha256(html.encode("utf-8")).hexdigest()
+    expected = (manifest.get("hashes") or {}).get("candidateSha256")
+    if expected and expected != sha:
+        raise PublishingError("canonical candidate changed after generation", code="ARTIFACT_TAMPERED", status=409)
+    validation = _read_json(directory / "validation-report.json") or manifest.get("validation") or {}
+    return {
+        "week": week,
+        "path": str(html_path),
+        "sha256": sha,
+        "htmlLength": len(html),
+        "manifest": manifest,
+        "validation": validation,
+        "html": html,
+    }
+
+
+def _family_quick_links(html: str) -> int:
+    marker = 'data-hn-section="family-quick-links"'
+    start = html.find(marker)
+    if start < 0:
+        return 0
+    next_section = html.find('data-hn-section="', start + len(marker))
+    block = html[start: next_section if next_section > 0 else len(html)]
+    return len(re.findall(r"<a\b", block, re.I))
+
+
+def _section_ids(html: str) -> list[str]:
+    return re.findall(r'data-hn-section="([^"]+)"', html)
+
+
+def build_preview(week: str, artifact: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Build a freeze payload from the byte-exact canonical artifact.
+
+    The studio's seeded render can differ from the generated candidate when a
+    private source (for example the birthday roster) is unavailable. Freezing the
+    artifact avoids silently dropping a section.
+    """
+    artifact = artifact or load_artifact(week)
+    html = artifact["html"]
+    fingerprint = integrity.fingerprint(html)
+    print_html = print_edition.render_print_document(html, title=f"{week} Homeroom Newsletter")
+    section_ids = _section_ids(html)
+    registry = content.load_section_registry()
+    required = [item["id"] for item in registry.get("sections") or [] if item.get("requirement") == "required"]
+    missing = [item for item in required if item not in section_ids]
+    validation = artifact.get("validation") or {}
+    checks = validation.get("checks") or []
+    quick_links = _family_quick_links(html)
+    return {
+        "html": html,
+        "printPreview": print_html,
+        "fingerprint": fingerprint,
+        "printFingerprint": {"sourceFingerprint": fingerprint["contentHash"]},
+        "summary": {
+            "validationResult": validation.get("result") or "UNKNOWN",
+            "quickLinks": quick_links,
+            "contrastFailures": 0,
+            "checks": checks,
+            "sections": {
+                "required": len(required),
+                "found": len([item for item in required if item in section_ids]),
+                "missing": missing,
+                "duplicates": [],
+                "all": section_ids,
+            },
+        },
+    }
+
+
+def freeze_canonical_candidate(week: str, contract: dict[str, Any], *, print_certification: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Freeze the exact canonical artifact against the verified live target."""
+    artifact = load_artifact(week)
+    preview_payload = build_preview(week, artifact)
+    plan = service.state(week).get("draft") or {}
+    preparation = service.preparation(week)
+    target = targets.target_from_contract(contract)
+    candidate = models.freeze_candidate(
+        week=week, plan=plan, preview=preview_payload, preparation=preparation, target=target,
+        print_certification=print_certification,
+    )
+    return candidate, artifact
+
+
+def _unresolved_verification(week: str) -> list[dict[str, Any]]:
+    plan = service.state(week).get("draft") or {}
+    items = []
+    for item in plan.get("verification") or []:
+        if str(item.get("status") or "").upper() in ("NEEDS_VERIFICATION", "CONFLICT", "UNVERIFIED"):
+            items.append({"id": item.get("id"), "item": item.get("item"), "detail": item.get("detail"), "status": item.get("status")})
+    for event in plan.get("importantDates") or []:
+        if event.get("verificationRequired"):
+            items.append({
+                "id": f"date:{event.get('event')}",
+                "item": event.get("event"),
+                "detail": event.get("note"),
+                "status": "NEEDS_VERIFICATION",
+            })
+    return items
+
+
+def _internal_wording(html: str) -> list[str]:
+    phrases = []
+    for phrase in ("Verify with the school before publishing", "The school will confirm final uniform details"):
+        if phrase.lower() in html.lower():
+            phrases.append(phrase)
+    return phrases
+
+
+def _announcement_duplicates(report: dict[str, Any] | None, proposed_title: str | None) -> dict[str, Any]:
+    announcement = (report or {}).get("announcement") or {}
+    matches = announcement.get("matches") or []
+    return {
+        "liveAnnouncementCount": announcement.get("liveCount"),
+        "proposedTitle": proposed_title,
+        "sameTitleCount": announcement.get("sameTitleCount") if proposed_title else 0,
+        "sameTitleMatches": [
+            {"id": item.get("id"), "title": item.get("title"), "published": item.get("published")}
+            for item in matches
+        ] if proposed_title else [],
+        "duplicateStatus": announcement.get("status"),
+        "note": "Announcement titles for other weeks are not reproduced in the redacted packet.",
+    }
+
+
+def build_packet(
+    week: str,
+    *,
+    contract: dict[str, Any],
+    contract_check: dict[str, Any] | None = None,
+    verification_report: dict[str, Any] | None = None,
+    proposed_announcement_title: str | None = None,
+    print_certification: dict[str, Any] | None = None,
+    candidate_id: str | None = None,
+) -> dict[str, Any]:
+    artifact = load_artifact(week)
+    preview_payload = build_preview(week, artifact)
+    plan = service.state(week).get("draft") or {}
+    preparation = service.preparation(week)
+    candidate_public = None
+    if candidate_id:
+        candidate, _directory = models.load_candidate(candidate_id)
+        candidate_public = models.candidate_public(candidate)
+
+    blockers: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+
+    def block(code: str, label: str, detail: str = "") -> None:
+        blockers.append({"code": code, "label": label, "detail": detail})
+
+    def warn(code: str, label: str, detail: str = "") -> None:
+        warnings.append({"code": code, "label": label, "detail": detail})
+
+    if contract.get("status") != "VERIFIED_TARGET":
+        block("TARGET_NOT_VERIFIED", "Verified live target", "; ".join(contract.get("blockers") or []))
+    if contract_check is not None and not contract_check.get("valid"):
+        block("TARGET_CHANGED", "Target re-verification", "; ".join(contract_check.get("reasons") or []))
+    if contract.get("frontPageSelectionRequired"):
+        warn(
+            "FRONT_PAGE_SELECTION_REQUIRED",
+            "Q2W9 is not the current course front page",
+            f"Current front page is {contract.get('currentFrontPageSlug')}. Selecting Q2W9 as the front page is a separate FRONT_PAGE_SELECTION operation and an owner decision.",
+        )
+    unresolved = _unresolved_verification(week)
+    for item in unresolved:
+        block("UNRESOLVED_VERIFICATION", item.get("item") or item.get("id") or "verification item", item.get("detail") or "")
+    internal = _internal_wording(artifact["html"])
+    if internal:
+        block(
+            "INTERNAL_VERIFICATION_WORDING",
+            "Candidate contains internal verification language",
+            "; ".join(internal),
+        )
+    if (artifact.get("validation") or {}).get("result") != "PASS":
+        block("CANDIDATE_VALIDATION", "Canonical candidate validation", str((artifact.get("validation") or {}).get("result")))
+    if preview_payload["summary"]["sections"]["missing"]:
+        block("MISSING_SECTIONS", "Required sections", ", ".join(preview_payload["summary"]["sections"]["missing"]))
+    if preview_payload["summary"]["quickLinks"] != 11:
+        block("QUICK_LINKS", "Family Quick Links", f"{preview_payload['summary']['quickLinks']}/11")
+    if print_certification is None:
+        warnings.append({"code": "PRINT_NOT_CERTIFIED", "label": "Print PDF certification for this candidate", "detail": "NOT RUN in the packet build; run the print certification step before release."})
+    elif print_certification.get("status") != "PASS":
+        block("PRINT_CERTIFICATION", "Print PDF certification", str(print_certification.get("status")))
+    try:
+        studio_matches = service.preview(week).get("fingerprint", {}).get("contentHash") == preview_payload["fingerprint"]["contentHash"]
+    except Exception:  # noqa: BLE001 - a failed studio render is a packet warning, not a crash
+        studio_matches = False
+    if not studio_matches:
+        warn(
+            "STUDIO_RENDER_DIFFERS",
+            "Studio render differs from the canonical artifact",
+            "A private source is unavailable to the studio render (the birthday section is the observed difference). The packet freezes the byte-exact artifact; do not freeze from the studio preview for this week.",
+        )
+    if not candidate_public:
+        warn("CANDIDATE_NOT_FROZEN", "Candidate not frozen", "Freeze the verified artifact before requesting owner approval.")
+    block("TEACHER_APPROVAL_REQUIRED", "Teacher approval not issued", "An approval packet is not an approval. Neither PAGE_BODY_UPDATE nor FRONT_PAGE_SELECTION is authorized.")
+    if proposed_announcement_title:
+        duplicates = _announcement_duplicates(verification_report, proposed_announcement_title)
+        if duplicates["sameTitleCount"]:
+            block("ANNOUNCEMENT_DUPLICATE", "Announcement title already exists", str(duplicates["sameTitleCount"]))
+    else:
+        warn("ANNOUNCEMENT_NOT_PREPARED", "Announcement not prepared", "No announcement draft or title was proposed for this packet.")
+        duplicates = _announcement_duplicates(verification_report, None)
+
+    status = STATUS_BLOCKED if contract.get("status") != "VERIFIED_TARGET" else (STATUS_NOT_READY if blockers else STATUS_READY)
+    return {
+        "schemaVersion": 1,
+        "packetId": f"packet-{week.lower()}-{_now().replace(':', '').replace('-', '')[:15]}",
+        "generatedAt": _now(),
+        "week": week,
+        "status": status,
+        "authorization": {
+            "livePublicationAuthorized": False,
+            "teacherApprovalIssued": False,
+            "liveAuthorizationTokenIssued": False,
+            "statement": "NOT AUTHORIZED FOR LIVE PUBLICATION. This packet is evidence for owner review, not an approval.",
+        },
+        "target": {
+            "contractId": contract.get("contractId"),
+            "contractFingerprint": contract.get("contractFingerprint"),
+            "courseId": contract.get("courseId"),
+            "courseName": contract.get("courseName"),
+            "pageId": contract.get("pageId"),
+            "pageSlug": contract.get("pageSlug"),
+            "pageTitle": contract.get("pageTitle"),
+            "published": contract.get("published"),
+            "frontPage": contract.get("frontPage"),
+            "currentFrontPageId": contract.get("currentFrontPageId"),
+            "currentFrontPageSlug": contract.get("currentFrontPageSlug"),
+            "frontPageSelectionRequired": contract.get("frontPageSelectionRequired"),
+            "verifiedAt": contract.get("verifiedAt"),
+            "evidence": contract.get("evidence"),
+            "liveVerified": contract.get("liveVerified"),
+            "contractCheck": contract_check,
+        },
+        "candidate": {
+            "artifactId": artifact["sha256"],
+            "candidateId": (candidate_public or {}).get("candidateId"),
+            "revision": (candidate_public or {}).get("revision"),
+            "htmlSha256": artifact["sha256"],
+            "contentHash": preview_payload["fingerprint"]["contentHash"],
+            "structureHash": preview_payload["fingerprint"]["structureHash"],
+            "sectionCount": preview_payload["fingerprint"]["sectionCount"],
+            "linkCount": preview_payload["fingerprint"]["linkCount"],
+            "quickLinks": preview_payload["summary"]["quickLinks"],
+            "validationResult": preview_payload["summary"]["validationResult"],
+            "requiredSections": preview_payload["summary"]["sections"],
+            "printSourceFingerprint": preview_payload["printFingerprint"]["sourceFingerprint"],
+            "beforeStateSha256": contract.get("bodySha256"),
+            "expectedAfterStateSha256": artifact["sha256"],
+            "studioRenderMatchesArtifact": studio_matches,
+        },
+        "editorial": {
+            "readiness": (preparation.get("eventSummary") or {}).get("readiness"),
+            "eventSummary": preparation.get("eventSummary"),
+            "unresolvedVerification": unresolved,
+            "internalWording": internal,
+            "theme": (plan.get("theme") or {}).get("id"),
+            "layout": plan.get("layout"),
+            "instructionalDates": plan.get("dates"),
+        },
+        "announcement": duplicates,
+        "print": {
+            "certification": print_certification,
+            "note": "Actual print certification is NOT RUN unless a certification block is present.",
+        },
+        "operations": {
+            "required": ["PAGE_BODY_UPDATE"],
+            "optionalSeparateOwnerDecision": ["FRONT_PAGE_SELECTION"] if contract.get("frontPageSelectionRequired") else [],
+            "announcement": "ANNOUNCEMENT_CREATE only if a separate announcement is approved",
+            "note": "Each operation needs its own short-lived approval. None is granted by this packet.",
+        },
+        "blockers": blockers,
+        "warnings": warnings,
+        "evidence": {
+            "candidateValidationReport": str(artifact_dir(week) / "validation-report.json"),
+            "candidateChecklist": str(artifact_dir(week) / "content-checklist.md"),
+            "candidateDifferenceReport": str(artifact_dir(week) / "difference-report.md"),
+            "studioRender": "studio preview differs when a private source (for example the birthday roster) is unavailable; this packet freezes the canonical artifact instead",
+        },
+        "redaction": {
+            "studentDetailsIncluded": False,
+            "credentialsIncluded": False,
+            "liveCanvasMetadataLocation": ".local/newsletter-studio/verification",
+            "note": "Birthday and family names, if present in the candidate, are not reproduced in this packet or its redacted report.",
+        },
+    }
+
+
+def write_packet(packet: dict[str, Any]) -> dict[str, str]:
+    week = str(packet["week"]).lower()
+    directory = PACKET_ROOT / week
+    directory.mkdir(parents=True, exist_ok=True)
+    json_path = directory / "packet.json"
+    md_path = directory / "packet-redacted.md"
+    models.atomic_write(json_path, packet)
+    models.atomic_write_text(md_path, render_redacted_markdown(packet))
+    return {"json": str(json_path), "markdown": str(md_path)}
+
+
+def render_redacted_markdown(packet: dict[str, Any]) -> str:
+    target = packet["target"]
+    candidate = packet["candidate"]
+    editorial = packet["editorial"]
+    lines = [
+        f"# First-Release Approval Packet — {packet['week']}",
+        "",
+        f"**Status: {packet['status']}**",
+        "",
+        "> **NOT AUTHORIZED FOR LIVE PUBLICATION.** This packet is evidence for owner review. It is not an approval, and no live authorization token has been issued.",
+        "",
+        "## Target",
+        "",
+        f"- Course: {target.get('courseName')} ({target.get('courseId')})",
+        f"- Page: {target.get('pageTitle')} · `{target.get('pageSlug')}`",
+        f"- Published: {target.get('published')} · Front page: {target.get('frontPage')}",
+        f"- Current front page: `{target.get('currentFrontPageSlug')}`",
+        f"- Front-page selection required: {target.get('frontPageSelectionRequired')}",
+        f"- Verified: {target.get('verifiedAt')} · live={target.get('liveVerified')}",
+        f"- Contract: {target.get('contractId')}",
+        "",
+        "## Candidate",
+        "",
+        f"- Artifact SHA-256: `{candidate.get('htmlSha256')}`",
+        f"- Content fingerprint: `{candidate.get('contentHash')}`",
+        f"- Structure fingerprint: `{candidate.get('structureHash')}`",
+        f"- Sections: {candidate.get('sectionCount')} · links: {candidate.get('linkCount')} · Family Quick Links: {candidate.get('quickLinks')}/11",
+        f"- Validation: {candidate.get('validationResult')}",
+        f"- Before-state SHA-256: `{candidate.get('beforeStateSha256')}`",
+        f"- Expected after-state SHA-256: `{candidate.get('expectedAfterStateSha256')}`",
+        f"- Studio render matches artifact: {candidate.get('studioRenderMatchesArtifact')}",
+        "",
+        "## Editorial",
+        "",
+        f"- Readiness: {editorial.get('readiness')}",
+        f"- Theme: {editorial.get('theme')} · Layout: {editorial.get('layout')}",
+        f"- Instructional dates: {json.dumps(editorial.get('instructionalDates'))}",
+        "",
+    ]
+    if editorial.get("unresolvedVerification"):
+        lines.append("### Unresolved verification")
+        lines.append("")
+        for item in editorial["unresolvedVerification"]:
+            lines.append(f"- {item.get('item')}: {item.get('detail')} ({item.get('status')})")
+        lines.append("")
+    if editorial.get("internalWording"):
+        lines.append("### Internal wording present in the candidate")
+        lines.append("")
+        for phrase in editorial["internalWording"]:
+            lines.append(f"- `{phrase}`")
+        lines.append("")
+    lines.extend([
+        "## Announcement",
+        "",
+        f"- Live announcements: {packet['announcement'].get('liveAnnouncementCount')}",
+        f"- Proposed title: {packet['announcement'].get('proposedTitle') or 'none'}",
+        f"- Same-title matches: {packet['announcement'].get('sameTitleCount')}",
+        "",
+        "## Proposed operations",
+        "",
+        f"- Required: {', '.join(packet['operations']['required'])}",
+        f"- Separate owner decision: {', '.join(packet['operations']['optionalSeparateOwnerDecision']) or 'none'}",
+        "",
+        "## Blockers",
+        "",
+    ])
+    if packet["blockers"]:
+        for item in packet["blockers"]:
+            lines.append(f"- **{item['code']}** — {item['label']}" + (f": {item['detail']}" if item.get("detail") else ""))
+    else:
+        lines.append("- None")
+    lines.append("")
+    lines.append("## Warnings")
+    lines.append("")
+    if packet["warnings"]:
+        for item in packet["warnings"]:
+            lines.append(f"- **{item['code']}** — {item['label']}" + (f": {item['detail']}" if item.get("detail") else ""))
+    else:
+        lines.append("- None")
+    lines.extend([
+        "",
+        "## Redaction",
+        "",
+        "No student names, family details, credentials, or live Canvas tokens are included. Private live metadata stays under `.local/`.",
+        "",
+        "## Required approvals before any live release",
+        "",
+        "1. `PAGE_BODY_UPDATE` for the exact candidate and target above.",
+        "2. `FRONT_PAGE_SELECTION` only if the owner decides Q2W9 should become the course home page.",
+        "3. `ANNOUNCEMENT_CREATE` only if a separate announcement is approved.",
+        "",
+        "Each approval is short-lived, single-use, and bound to this candidate and target. Live writes remain disabled in the current build.",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def _cli(argv: list[str]) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="NS3-F local release packet (read-only, not an approval)")
+    parser.add_argument("--week", default="Q2W9")
+    parser.add_argument("--live", action="store_true", help="verify the target with the authorized read-only Canvas connection")
+    parser.add_argument("--announcement-title", default=None)
+    parser.add_argument("--no-freeze", action="store_true")
+    parser.add_argument("--print-certification", default=None, help="path to a print certification JSON")
+    parser.add_argument("--status", action="store_true", help="print cached verification/contract/packet status (no network)")
+    args = parser.parse_args(argv)
+
+    if args.status:
+        print(json.dumps(status_report(args.week), indent=2))
+        return 0
+
+    from scripts.newsletter_studio.publishing import verification
+
+    client = None
+    report = verification.verification_summary(args.week)
+    contract = verification.load_contract(args.week)
+    contract_check = None
+    if args.live:
+        client, error = verification.open_live_readonly_client()
+        if client is None:
+            print(json.dumps({"week": args.week, "status": STATUS_BLOCKED, "reason": error}, indent=2))
+            return 1
+        report = verification.verify_target(args.week, client=client, evidence="live")
+        if report.get("targetStatus") == verification.STATUS_PAGE_VERIFIED:
+            contract = verification.build_target_contract(report)
+            baseline = targets.baseline_evidence_path(args.week, str(contract.get("bodySha256") or ""))
+            if baseline:
+                contract["baselineEvidencePath"] = baseline
+            verification.save_contract(contract)
+            contract_check = verification.verify_contract(contract, client=client, cache=True)
+    if contract is None:
+        print(json.dumps({"week": args.week, "status": STATUS_BLOCKED, "reason": "no verified target contract; run with --live"}, indent=2))
+        return 1
+    print_cert = None
+    if args.print_certification:
+        try:
+            print_cert = json.loads(Path(args.print_certification).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            print_cert = None
+    candidate_id = None
+    if not args.no_freeze and contract.get("status") == "VERIFIED_TARGET":
+        try:
+            candidate, _artifact = freeze_canonical_candidate(args.week, contract, print_certification=print_cert)
+            candidate_id = candidate["candidateId"]
+        except PublishingError as exc:
+            print(json.dumps({"week": args.week, "status": STATUS_BLOCKED, "reason": f"{exc.code}: {exc}"}, indent=2))
+            return 1
+    packet = build_packet(
+        args.week, contract=contract, contract_check=contract_check,
+        verification_report=report, proposed_announcement_title=args.announcement_title,
+        print_certification=print_cert, candidate_id=candidate_id,
+    )
+    paths = write_packet(packet)
+    print(json.dumps({
+        "week": args.week,
+        "status": packet["status"],
+        "blockers": [item["code"] for item in packet["blockers"]],
+        "warnings": [item["code"] for item in packet["warnings"]],
+        "candidateId": candidate_id,
+        "packet": paths,
+    }, indent=2))
+    return 0
+
+
+def status_report(week: str = "Q2W9") -> dict[str, Any]:
+    """Read-only status of cached verification, contract, and packet (no network)."""
+    from scripts.newsletter_studio.publishing import verification
+
+    cached = verification.load_cached(week)
+    contract = verification.load_contract(week)
+    packet_path = PACKET_ROOT / week.lower() / "packet.json"
+    packet = _read_json(packet_path)
+    return {
+        "week": week,
+        "liveWritesEnabled": False,
+        "verification": None if not cached else {
+            "targetStatus": cached.get("targetStatus"),
+            "evidence": cached.get("evidence"),
+            "liveVerified": cached.get("liveVerified"),
+            "verifiedAt": cached.get("verifiedAt"),
+            "canvasWrites": cached.get("canvasWrites"),
+            "pageSlug": (cached.get("page") or {}).get("pageSlug"),
+            "frontPageSlug": (cached.get("frontPage") or {}).get("currentFrontPageSlug"),
+        },
+        "contract": None if not contract else {
+            "status": contract.get("status"),
+            "contractId": contract.get("contractId"),
+            "liveVerified": contract.get("liveVerified"),
+            "frontPageSelectionRequired": contract.get("frontPageSelectionRequired"),
+            "verifiedAt": contract.get("verifiedAt"),
+        },
+        "packet": None if not packet else {
+            "status": packet.get("status"),
+            "blockers": [item.get("code") for item in packet.get("blockers") or []],
+            "warnings": [item.get("code") for item in packet.get("warnings") or []],
+            "livePublicationAuthorized": (packet.get("authorization") or {}).get("livePublicationAuthorized"),
+            "path": str(packet_path),
+        },
+    }
+
+
+if __name__ == "__main__":
+    import sys
+
+    raise SystemExit(_cli(sys.argv[1:]))

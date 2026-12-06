@@ -13,6 +13,13 @@ from scripts.newsletter_studio.publishing import announcements, approvals, audit
 from scripts.newsletter_studio.publishing.models import RECOVERY_ROOT, RELEASE_ROOT, PublishingError, _now, atomic_write, load_candidate, sha_text
 from scripts.newsletter_studio.publishing.preflight import load_preflight, lock_path, validate_preflight
 
+def simulated_display(status: str, display: str, transport: Any) -> str:
+    """Prefix a verified simulation so it can never read as a live publication."""
+    if status.endswith("_VERIFIED") and getattr(transport, "transport", "") != "live" and "SIMULATED" not in display:
+        return f"SIMULATED VERIFIED — {display}"
+    return display
+
+
 DISPLAY_STATUS = {
     "PUBLISHED_VERIFIED": "PUBLISHED — READBACK VERIFIED",
     "SCHEDULED_VERIFIED": "SCHEDULED — READBACK VERIFIED",
@@ -240,6 +247,7 @@ def execute_page_release(candidate_id: str, *, preflight_id: str, confirmation: 
         report["reconciliationRequired"] = report["writeAttempted"]
     finally:
         _release_lock(lock)
+    report["displayStatus"] = simulated_display(report["status"], report["displayStatus"], transport)
     atomic_write(_release_path(candidate["week"], release_id), report)
     audit.record(
         "RELEASE_FINALIZED", week=candidate["week"], candidate_id=candidate_id,
@@ -362,6 +370,7 @@ def execute_announcement_release(candidate_id: str, *, preflight_id: str, confir
         report["completedAt"] = _now()
         report["reconciliationRequired"] = report["writeAttempted"]
     _release_lock(lock)
+    report["displayStatus"] = simulated_display(report["status"], report["displayStatus"], transport)
     atomic_write(_release_path(candidate["week"], release_id), report)
     return report
 
@@ -380,8 +389,9 @@ def reconcile(release_id: str, *, transport: Any) -> dict[str, Any]:
     if not record or not path:
         raise PublishingError("release record not found", code="RELEASE_NOT_FOUND", status=404)
     candidate, directory = load_candidate(record["candidateId"])
-    if record.get("scope") != "page":
-        raise PublishingError("reconciliation is implemented for page releases", code="RECONCILIATION_SCOPE")
+    record_scope = scopes.normalize_scope(record.get("canonicalScope") or record.get("scope"))
+    if record_scope != scopes.PAGE_BODY_UPDATE:
+        raise PublishingError("reconciliation is implemented for page-body releases", code="RECONCILIATION_SCOPE")
     try:
         page = transport.get_page(record["target"]["courseId"], record["target"]["pageId"])
         body = page.get("body") or ""
@@ -438,7 +448,7 @@ def history(week: str) -> list[dict[str, Any]]:
 
 
 UPDATE_DISPLAY_STATUS = {
-    "UPDATED_VERIFIED": "SIMULATED VERIFIED — ANNOUNCEMENT UPDATED",
+    "UPDATED_VERIFIED": "ANNOUNCEMENT UPDATED — READBACK VERIFIED",
     "SCHEDULED_VERIFIED": "SIMULATED VERIFIED — ANNOUNCEMENT SCHEDULED",
     "ALREADY_EXISTS": "ALREADY EXISTS — NO WRITE",
     "PARTIAL_UNKNOWN": "PARTIAL / UNKNOWN",
@@ -621,6 +631,7 @@ def execute_announcement_operation_release(
         report["reconciliationRequired"] = report["writeAttempted"]
     finally:
         _release_lock(lock)
+    report["displayStatus"] = simulated_display(report["status"], report["displayStatus"], transport)
     atomic_write(_release_path(candidate["week"], release_id), report)
     audit.record(
         "RELEASE_FINALIZED", week=candidate["week"], candidate_id=candidate_id, scope=canonical,

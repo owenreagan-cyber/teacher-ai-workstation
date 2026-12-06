@@ -95,6 +95,35 @@ class CanvasReadOnly:
         data = self._get(f"/api/v1/courses/{course_id}/pages?per_page=100")
         return data if isinstance(data, list) else []
 
+    # ---- strict GET variants (transport failures are never "not found") ----
+    def get_course_strict(self, course_id: int) -> dict[str, Any] | None:
+        """Strict course GET: 404 -> None, transport/HTTP failures raise."""
+        path = f"/api/v1/courses/{course_id}"
+        try:
+            return self._get_strict(path)
+        except CanvasTransportError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
+    def find_page_strict(self, course_id: int, slug: str) -> dict[str, Any] | None:
+        """Strict page GET: 404 -> None, transport/HTTP failures raise."""
+        path = f"/api/v1/courses/{course_id}/pages/{urllib.parse.quote(slug)}"
+        try:
+            return self._get_strict(path)
+        except CanvasTransportError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
+    def list_pages_strict(self, course_id: int) -> list[dict[str, Any]]:
+        """Strict page index GET: a failed read never becomes an empty list."""
+        path = f"/api/v1/courses/{course_id}/pages?per_page=100"
+        data = self._get_strict(path)
+        if not isinstance(data, list):
+            raise CanvasTransportError(path, reason="unexpected payload (expected list)")
+        return data
+
     def list_assignments(self, course_id: int) -> list[dict[str, Any]]:
         """Read every Canvas assignment page; fail closed on incomplete reads."""
         import re

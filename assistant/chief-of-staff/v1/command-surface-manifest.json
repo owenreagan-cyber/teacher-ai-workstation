@@ -279,6 +279,7 @@
         {"flag": "--homeroom-newsletter-status", "status": "implemented", "purpose": "Homeroom Newsletter Standard v2.0 status: standard, registries, guards, discoverability (read-only, no Canvas)"},
         {"flag": "--newsletter-studio-status", "status": "implemented", "purpose": "Newsletter Studio 3.0 (NS3-A/B/C/D + NS3-E) status: assets, server routes, renderer reuse, layout presets, custom-theme store, calendar/event verification, print certification, content fingerprints, immutable candidates, operation-specific scopes, read-only Canvas target verification, fake-transport release evidence, audit ledger, recovery boundary, weekly automation, baseline protection"},
         {"flag": "--newsletter-studio-ledger-status", "status": "implemented", "purpose": "Verify the NS3-E release audit ledger hash chain, rotation segments, and head (read-only)"},
+        {"flag": "--newsletter-studio-target-status", "status": "implemented", "purpose": "Show the cached NS3-F live target contract, front-page reconciliation, and release-packet status without network or writes"},
         {"flag": "--newsletter-weekly-prep-status", "status": "implemented", "purpose": "Show NS3-E weekly preparation automation readiness reports and opt-in schedule state (read-only)"}
       ]
     },

@@ -534,6 +534,7 @@ Developer and Cursor Workflow:
                                        Show agent builder compatibility and external tool governance status and exit.
   --agents-governance-status           Show repo-wide AGENTS.md governance status and exit.
   --homeroom-newsletter-status         Show Homeroom Newsletter Standard v2.0 status and exit.
+  --newsletter-studio-status           Show Newsletter Studio 3.0 (NS3-A) status and exit.
   --artifact-quality-status            Show Instructional Artifact Quality System foundation status and exit.
   --curriculum-production-status       Show Curriculum Production Engine foundation status and exit.
   --lesson-package-status              Show manual curriculum intake and lesson package workflow status and exit.
@@ -3730,6 +3731,15 @@ while [[ $# -gt 0 ]]; do
         die "Homeroom newsletter status script is missing: scripts/homeroom-newsletter-status.sh"
       fi
       bash "${homeroom_newsletter_status_script}"
+      exit 0
+      ;;
+    --newsletter-studio-status)
+      repo_root="$(resolve_repo_root)"
+      newsletter_studio_status_script="${repo_root}/scripts/newsletter-studio-status.sh"
+      if [[ ! -f "${newsletter_studio_status_script}" ]]; then
+        die "Newsletter Studio status script is missing: scripts/newsletter-studio-status.sh"
+      fi
+      bash "${newsletter_studio_status_script}"
       exit 0
       ;;
     --artifact-quality-status)

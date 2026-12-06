@@ -1,6 +1,8 @@
 # Homeroom Newsletter Production Guide (2026–2027)
 
-Canonical requirements: **`docs/programs/homeroom-newsletter-standard-v2.md`** (Homeroom Newsletter Standard v2.0). Status check: `bin/chief-of-staff --homeroom-newsletter-status`.
+Canonical requirements: **`docs/programs/homeroom-newsletter-standard-v2.md`**
+**Newsletter Studio 3.0 (NS3-A):** `docs/programs/newsletter-studio-3a.md` — local editor, live preview, validation, and candidate export. Launch with `python3 -m scripts.teacher_workstation.server` and open `http://127.0.0.1:4310/studio`. Status: `bin/chief-of-staff --newsletter-studio-status`.
+ (Homeroom Newsletter Standard v2.0). Status check: `bin/chief-of-staff --homeroom-newsletter-status`.
 
 ```text
 Status: active development tooling

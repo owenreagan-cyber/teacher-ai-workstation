@@ -109,6 +109,9 @@ Required before any live update:
 9. Print QA: no split cards, no orphan headings, no blank pages.
 10. Backup of the live body, post-write read-back, and a rollback body.
 
+Newsletter Studio 3.0 (`docs/programs/newsletter-studio-3a.md`) runs steps 2–9 through this same
+engine. It is an editor, not a publisher; it never writes to Canvas.
+
 ## J. Publication rules
 
 Publish only the intended Homeroom page. Never duplicate a weekly page. Verify

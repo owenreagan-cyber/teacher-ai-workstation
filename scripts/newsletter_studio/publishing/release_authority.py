@@ -394,7 +394,7 @@ def consume_signed_authorization(record: dict[str, Any], *, actor: str = "produc
     path = consumed_path(authorization_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
         raise ReleaseAuthorityError("release authorization replay detected", code="AUTHORIZATION_REPLAY") from exc
     os.write(fd, json.dumps({
@@ -418,6 +418,17 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
         except OSError:
             key_id = None
     private_reasons = _private_key_ok(private)
+    private_matches: bool | None = None
+    if public_present and not private_reasons:
+        probe = b"ns3-l authority status key-match probe"
+        try:
+            probe_signature = _sign(probe, private)
+            private_matches = not _verify(probe, probe_signature, public)
+        except ReleaseAuthorityError as exc:
+            private_reasons.append(f"owner private key self-test failed: {exc.code}")
+            private_matches = False
+        if private_matches is False and not any("does not match" in reason for reason in private_reasons):
+            private_reasons.append("owner private key does not match the pinned public key")
     blockers = []
     if not _openssl():
         blockers.append("openssl is unavailable")
@@ -427,12 +438,23 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
         blockers.append("BUILD_SUPPORTS_LIVE_WRITES is False in this build")
     if private_reasons:
         blockers.extend(private_reasons)
+    if private_matches is False:
+        display = "BLOCKED / KEY SELF-TEST FAILED / LIVE RELEASE NOT AUTHORIZED"
+    elif not public_present or not _openssl():
+        display = "BLOCKED"
+    elif private_reasons:
+        display = "ENGINEERING READY / KEY SETUP INCOMPLETE / LIVE RELEASE NOT AUTHORIZED"
+    else:
+        display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / LIVE RELEASE NOT AUTHORIZED"
     return {
         "mode": "PRODUCTION-CAPABLE / NOT ACTIVATED",
+        "displayStatus": display,
+        "liveReleaseAuthorized": False,
         "liveWritesEnabled": False,
         "buildSupportsLiveWrites": transport_boundary.BUILD_SUPPORTS_LIVE_WRITES,
         "publicKeyInstalled": public_present,
         "privateKeyReady": not private_reasons,
+        "privateKeyMatchesPin": private_matches,
         "keyId": key_id,
         "opensslAvailable": bool(_openssl()),
         "authorizationTtlSeconds": DEFAULT_TTL_SECONDS,

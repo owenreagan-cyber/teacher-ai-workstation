@@ -726,6 +726,16 @@ def test_audit_detects_tampering_and_deletion() -> None:
         tail = audit.verify()
         ok(not tail["ok"], "deleting the newest event breaks the head anchor")
         ok(any("head" in item.get("reason", "") for item in tail["failures"]), "tail truncation is explained as a head mismatch")
+        expect_error(lambda: audit.record("PREFLIGHT_STARTED", week=WEEK, result="RECORDED"), "AUDIT_LEDGER_ERROR", "tail truncation cannot be healed by appending")
+
+        path.write_bytes(original)
+        head_path = audit.HEAD_FILE
+        head_backup = head_path.read_bytes()
+        head_path.unlink()
+        missing_head = audit.verify()
+        ok(not missing_head["ok"], "a missing head anchor fails verification")
+        ok(missing_head.get("headAnchored") is False, "missing head is surfaced explicitly")
+        head_path.write_bytes(head_backup)
     finally:
         path.write_bytes(original)
     ok(audit.verify()["ok"], "ledger verifies again after restoration")
@@ -898,6 +908,29 @@ def test_rollback_restores_published_state() -> None:
     ok(rollback["status"] == "RECOVERED_VERIFIED", f"rollback verified: {rollback['status']}")
     ok(transport.pages[(COURSE, slug())]["published"] is False, "rollback restored the unpublished state")
     ok(rollback["readback"]["publishedRestored"] is True, "rollback readback verified published state")
+
+
+def test_body_only_update_keeps_an_existing_schedule() -> None:
+    candidate, _transport, draft = announcement_candidate()
+    scheduled_utc = "2030-01-04T21:00:00Z"
+    transport = seed_transport()
+    transport.announcements["topic-scheduled"] = {
+        "id": "topic-scheduled", "course_id": COURSE, "title": draft["title"],
+        "message": announcements.message_html("Earlier body"),
+        "published": True, "delayed_post_at": scheduled_utc, "posted_at": None,
+    }
+    resolution = announcements.reconcile(candidate["candidateId"], transport=transport)
+    announcements.bind_existing(candidate["candidateId"], resolution=resolution)
+    draft = announcements.load(candidate["candidateId"])
+    approvals.approve_operation(candidate["candidateId"], scopes.ANNOUNCEMENT_UPDATE,
+                                operation=scopes.OPERATION_UPDATE_ANNOUNCEMENT, announcement=draft)
+    report = preflight.run_operation_preflight(candidate["candidateId"], scope=scopes.ANNOUNCEMENT_UPDATE, transport=transport, now=NOW)
+    result = release.execute_announcement_operation_release(
+        candidate["candidateId"], scope=scopes.ANNOUNCEMENT_UPDATE, preflight_id=report["preflightId"],
+        confirmation=f"UPDATE {WEEK} ANNOUNCEMENT", transport=transport, now=NOW,
+    )
+    ok(result["status"] == "UPDATED_VERIFIED", f"body-only update of a scheduled announcement: {result['status']} {result['errors']}")
+    ok(transport.announcements["topic-scheduled"]["delayed_post_at"] == scheduled_utc, "the existing schedule was left untouched")
 
 
 # --------------------------------------------------------------------------- recovery

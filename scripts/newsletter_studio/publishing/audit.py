@@ -170,6 +170,23 @@ def _write_head(event: dict[str, Any]) -> None:
     os.replace(temp.name, HEAD_FILE)
 
 
+def _assert_head(events: list[dict[str, Any]]) -> None:
+    head = _load_head()
+    if head is None:
+        if events:
+            raise LedgerError("audit ledger head anchor is missing; refusing to append or rotate")
+        return
+    if not events:
+        raise LedgerError("audit ledger events are missing but the head anchor exists; restore the ledger before appending")
+    try:
+        anchored_sequence = int(head.get("sequence") or 0)
+    except (TypeError, ValueError) as exc:
+        raise LedgerError("audit ledger head anchor sequence is malformed") from exc
+    last = events[-1]
+    if int(last.get("sequence") or 0) != anchored_sequence or last.get("eventHash") != head.get("eventHash"):
+        raise LedgerError("audit ledger tail does not match the head anchor; refusing to append")
+
+
 def _event_hash(event: dict[str, Any]) -> str:
     body = dict(event)
     body.pop("eventHash", None)
@@ -212,6 +229,7 @@ def record(
                         existing.append(json.loads(line))
                     except json.JSONDecodeError as exc:
                         raise LedgerError("audit ledger is corrupt; refusing to append") from exc
+            _assert_head(existing)
             anchor = _anchor()
             if existing:
                 problems = _verify_chain(existing, expected_prev=anchor["lastHash"], expected_sequence=anchor["lastSequence"])
@@ -263,7 +281,12 @@ def _verify_chain(events: list[dict[str, Any]], *, expected_prev: str, expected_
     sequence = expected_sequence
     for event in events:
         sequence += 1
-        if int(event.get("sequence") or 0) != sequence:
+        try:
+            actual_sequence = int(event.get("sequence") or 0)
+        except (TypeError, ValueError):
+            failures.append({"sequence": event.get("sequence"), "reason": f"sequence is not an integer; expected {sequence}"})
+            actual_sequence = -1
+        if actual_sequence != sequence:
             failures.append({"sequence": event.get("sequence"), "reason": f"expected sequence {sequence}"})
         if event.get("prevHash") != prev:
             failures.append({"sequence": event.get("sequence"), "reason": "previous hash does not match the prior event"})
@@ -303,6 +326,9 @@ def verify(*, deep: bool = True) -> dict[str, Any]:
             failures.append({"sequence": None, "reason": "rotation index has no valid segments list"})
             segments_list = []
         for entry in segments_list:
+            if not isinstance(entry, dict):
+                failures.append({"sequence": None, "reason": "rotation index contains a non-object segment entry"})
+                continue
             path = LEDGER_ROOT / str(entry.get("file") or "")
             if not path.exists():
                 failures.append({"sequence": entry.get("lastSequence"), "reason": f"rotated segment is missing: {entry.get('file')}"})
@@ -332,8 +358,16 @@ def verify(*, deep: bool = True) -> dict[str, Any]:
     except LedgerError as exc:
         failures.append({"sequence": sequence, "reason": str(exc)})
         head = None
-    if head is not None:
-        if int(head.get("sequence") or 0) != sequence or head.get("eventHash") != prev:
+    if head is None:
+        if sequence > 0:
+            failures.append({"sequence": sequence, "reason": "ledger head anchor is missing; the chain cannot be anchored"})
+    else:
+        try:
+            anchored_sequence = int(head.get("sequence") or 0)
+        except (TypeError, ValueError):
+            anchored_sequence = -1
+            failures.append({"sequence": sequence, "reason": "ledger head anchor sequence is malformed"})
+        if anchored_sequence != sequence or head.get("eventHash") != prev:
             failures.append({
                 "sequence": sequence,
                 "reason": "ledger head does not match the recorded head anchor (trailing events may have been deleted)",
@@ -383,6 +417,7 @@ def rotate(*, keep: int = 1000, now: datetime | None = None) -> dict[str, Any]:
                     events.append(json.loads(line))
             if len(events) <= keep:
                 return {"rotated": False, "reason": "ledger is below the rotation threshold", "events": len(events)}
+            _assert_head(events)
             anchor = _anchor()
             problems = _verify_chain(events, expected_prev=anchor["lastHash"], expected_sequence=anchor["lastSequence"])
             if problems:

@@ -576,7 +576,10 @@ def execute_announcement_operation_release(
         report["canvasWrites"] = sum(int(after_counts.get(verb, 0)) - int(before_counts.get(verb, 0)) for verb in ("POST", "PUT", "PATCH", "DELETE"))
         readback = transport.get_announcement(draft["courseId"], str(resolution["existingAnnouncementId"]))
         content_ok = (readback.get("message") or "") == draft["messageHtml"] and readback.get("title") == draft["title"]
-        schedule_ok = str(readback.get("delayed_post_at") or "") == str(draft.get("scheduledUtc") or "")
+        schedule_ok = (
+            draft.get("scheduledUtc") is None
+            or str(readback.get("delayed_post_at") or "") == str(draft.get("scheduledUtc") or "")
+        )
         report["readback"] = {
             "announcementId": readback.get("id"), "title": readback.get("title"),
             "messageSha256": sha_text(readback.get("message") or ""),
@@ -738,7 +741,7 @@ def simulate_rollback(
     target = record.get("target") or {}
     lock = _acquire_lock(candidate_id, scopes.ROLLBACK_EXECUTE)
     report = {
-        "schemaVersion": 1, "rollbackId": f"rb-{release_id}", "releaseId": release_id,
+        "schemaVersion": 1, "rollbackId": f"rb-{release_id}-{uuid.uuid4().hex[:8]}", "releaseId": release_id,
         "candidateId": candidate_id, "week": candidate["week"],
         "scope": scopes.ROLLBACK_EXECUTE, "operation": scopes.OPERATION_RESTORE_PAGE,
         "startedAt": _now(), "target": target, "backupSha256": actual_sha,
@@ -766,11 +769,13 @@ def simulate_rollback(
         page = transport.get_page(target["courseId"], target["pageId"])
         restored = sha_text(page.get("body") or "")
         published_ok = bool(page.get("published")) is restore_published
+        front_page_ok = bool(page.get("front_page")) is restore_front_page
         report["readback"] = {
             "bodySha256": restored, "matchesBackup": restored == actual_sha,
             "published": page.get("published"), "publishedRestored": published_ok,
+            "frontPage": page.get("front_page"), "frontPageRestored": front_page_ok,
         }
-        if restored == actual_sha and published_ok:
+        if restored == actual_sha and published_ok and front_page_ok:
             report["status"] = "RECOVERED_VERIFIED"
             audit.record(
                 "READBACK_MATCHED", week=candidate["week"], candidate_id=candidate_id,

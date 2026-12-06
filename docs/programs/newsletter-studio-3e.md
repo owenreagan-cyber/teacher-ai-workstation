@@ -175,7 +175,9 @@ approval, and readback mismatch all fail closed.
 | 2+ | `AMBIGUOUS` | `BLOCK_RESOLVE` |
 
 An update always captures the existing announcement's identity and body hash
-before writing, and readback must match the approved draft. Reloading the
+before writing, and readback must match the approved draft. A body-only update
+leaves an existing delivery schedule untouched; a schedule change requires its
+own approval. Reloading the
 release screen on an exact match produces `ALREADY_EXISTS — NO WRITE` rather
 than a second announcement.
 
@@ -218,10 +220,14 @@ Rotated segments are archived under `ledger/segments/` with an index; the active
 file continues the chain from the last archived hash. Verification walks
 segments first, then the active tail.
 
+A missing head anchor is itself reported as a verification failure, so deleting
+only the anchor does not disable detection.
+
 **Honest limitation:** hash chaining plus the head anchor detects local editing,
-reordering, insertion, and tail deletion. It cannot prevent deletion of the
-entire local ledger (events and head anchor) by someone with filesystem access.
-The assurance label is therefore `LOCAL_TAMPER_EVIDENT`, not "immutable".
+reordering, insertion, tail deletion, and anchor removal. It cannot prevent
+deletion of the entire local ledger (events and head anchor together) by someone
+with filesystem access. The assurance label is therefore `LOCAL_TAMPER_EVIDENT`,
+not "immutable".
 
 ## 9. Rollback and recovery
 

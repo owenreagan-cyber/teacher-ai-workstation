@@ -262,7 +262,9 @@ def build_packet(
         warnings.append({"code": "PRINT_NOT_CERTIFIED", "label": "Print PDF certification for this candidate", "detail": "NOT RUN in the packet build; run the print certification step before release."})
     elif print_certification.get("status") != "PASS":
         block("PRINT_CERTIFICATION", "Print PDF certification", str(print_certification.get("status")))
-    elif print_certification.get("printHtmlSha256") and print_certification["printHtmlSha256"] != expected_print_hash:
+    elif not print_certification.get("printHtmlSha256"):
+        block("PRINT_CERTIFICATION_UNBOUND", "Print certification is not bound to an artifact", "The certification does not include the certified print HTML hash.")
+    elif print_certification["printHtmlSha256"] != expected_print_hash:
         block("PRINT_CERTIFICATION_MISMATCH", "Print certification is for a different artifact", "The certified print HTML does not match the frozen candidate.")
     try:
         studio_matches = service.preview(week).get("fingerprint", {}).get("contentHash") == preview_payload["fingerprint"]["contentHash"]
@@ -539,7 +541,7 @@ def _cli(argv: list[str]) -> int:
         except (OSError, json.JSONDecodeError):
             print_cert = None
     candidate_id = None
-    if not args.no_freeze and contract.get("status") == "VERIFIED_TARGET":
+    if not args.no_freeze and contract_check and contract_check.get("valid") and contract.get("status") == "VERIFIED_TARGET":
         try:
             candidate, _artifact = freeze_canonical_candidate(args.week, contract, print_certification=print_cert)
             candidate_id = candidate["candidateId"]

@@ -115,6 +115,7 @@ def _page_readback(transport: Any, candidate: dict[str, Any], *, before_counts: 
 def execute_page_release(candidate_id: str, *, preflight_id: str, confirmation: str, transport: Any | None = None, now: datetime | None = None, live: bool = False, scope: str = "page") -> dict[str, Any]:
     if live:
         raise PublishingError("Live Canvas publication is disabled in NS3-D development mode. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    audit.require_healthy()
     clock = now or datetime.now(timezone.utc)
     candidate, directory = load_candidate(candidate_id)
     if (confirmation or "").strip().upper() != f"PUBLISH {candidate['week']} PAGE":
@@ -230,6 +231,7 @@ def execute_page_release(candidate_id: str, *, preflight_id: str, confirmation: 
 def execute_announcement_release(candidate_id: str, *, preflight_id: str, confirmation: str, transport: Any | None = None, now: datetime | None = None, live: bool = False, strict_schedule_scope: bool = False, scope: str = "announcement") -> dict[str, Any]:
     if live:
         raise PublishingError("Live Canvas publication is disabled in NS3-D development mode. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    audit.require_healthy()
     clock = now or datetime.now(timezone.utc)
     candidate, directory = load_candidate(candidate_id)
     if (confirmation or "").strip().upper() != f"PUBLISH {candidate['week']} ANNOUNCEMENT":
@@ -450,6 +452,7 @@ def execute_announcement_operation_release(
     """Edit or reschedule exactly one existing announcement (fake transport)."""
     if live:
         raise PublishingError("Live Canvas publication is disabled in NS3-E. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    audit.require_healthy()
     canonical = scopes.normalize_scope(scope)
     if canonical == scopes.ANNOUNCEMENT_UPDATE:
         operation = scopes.OPERATION_UPDATE_ANNOUNCEMENT
@@ -677,6 +680,7 @@ def simulate_rollback(
     """Fake rollback from a verified backup. Never runs live in NS3-E."""
     if live:
         raise PublishingError("Live rollback is disabled in NS3-E. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    audit.require_healthy()
     clock = now or datetime.now(timezone.utc)
     candidate, _directory = load_candidate(candidate_id)
     phrase = f"ROLLBACK {candidate['week']} PAGE"

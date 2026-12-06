@@ -187,6 +187,7 @@ def execute_front_page_release(
 ) -> dict[str, Any]:
     if live:
         raise PublishingError("Live Canvas publication is disabled in NS3-E. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    audit.require_healthy()
     clock = now or datetime.now(timezone.utc)
     candidate, _directory = load_candidate(candidate_id)
     if (confirmation or "").strip().upper() != f"SET {candidate['week']} FRONT PAGE":

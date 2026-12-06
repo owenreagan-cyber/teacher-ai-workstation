@@ -751,6 +751,30 @@ def test_audit_rotation_preserves_the_chain() -> None:
     ok("cannot prevent deletion" in report["caveat"], "assurance caveat is stated honestly")
 
 
+def test_release_is_blocked_by_a_tampered_ledger() -> None:
+    candidate, transport, report = ready_page(html="<p>ledger gate</p>")
+    path = audit.EVENTS_FILE
+    original = path.read_bytes()
+    try:
+        lines = original.decode("utf-8").splitlines()
+        if lines:
+            event = json.loads(lines[0])
+            event["detail"] = "tampered before release"
+            lines[0] = json.dumps(event, sort_keys=True, separators=(",", ":"))
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        expect_error(
+            lambda: release.execute_page_release(
+                candidate["candidateId"], preflight_id=report["preflightId"],
+                confirmation=f"PUBLISH {WEEK} PAGE", transport=transport, now=NOW,
+                scope=scopes.PAGE_BODY_UPDATE,
+            ),
+            "AUDIT_LEDGER_ERROR", "tampered ledger blocks publication authorization",
+        )
+        ok(transport._write_counts["PUT"] == 0, "a blocked release performs no write")
+    finally:
+        path.write_bytes(original)
+
+
 # --------------------------------------------------------------------------- recovery
 
 

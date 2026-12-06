@@ -537,6 +537,8 @@ Developer and Cursor Workflow:
   --newsletter-studio-status           Show Newsletter Studio 3.0 (NS3-A/B/C/D + NS3-E) status and exit.
   --newsletter-studio-ledger-status    Verify the NS3-E release audit ledger hash chain (read-only) and exit.
   --newsletter-studio-target-status    Show the cached NS3-F live target contract and release-packet status (read-only, no network) and exit.
+  --newsletter-production-authority-status
+                                       Show NS3-K signed production release authority status (read-only; no key material).
   --newsletter-weekly-prep-status      Show NS3-E weekly preparation automation status (read-only) and exit.
   --artifact-quality-status            Show Instructional Artifact Quality System foundation status and exit.
   --curriculum-production-status       Show Curriculum Production Engine foundation status and exit.
@@ -3744,6 +3746,12 @@ while [[ $# -gt 0 ]]; do
       fi
       bash "${newsletter_studio_status_script}"
       exit 0
+      ;;
+    --newsletter-production-authority-status)
+      repo_root="$(resolve_repo_root)"
+      cd "${repo_root}" || die "cannot enter repo root"
+      PYTHONPATH="${repo_root}" python3 -m scripts.newsletter_studio.publishing.release_authority status
+      exit $?
       ;;
     --newsletter-studio-target-status)
       repo_root="$(resolve_repo_root)"

@@ -1,0 +1,495 @@
+"""Single-write production release executor for PAGE_BODY_UPDATE (NS3-K).
+
+The executor enforces the signed owner capability, exact target/before-state,
+backup-before-write, one write, readback, and audit. It never changes the front
+page, published state, title, slug, announcements, assignments, or another
+course.
+
+The real live writer is unavailable in this build. Tests exercise the executor
+with a fake writer; the trusted live writer constructor is gated by
+``BUILD_SUPPORTS_LIVE_WRITES`` and refuses fake clients.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from scripts.newsletter_studio import integrity
+from scripts.newsletter_studio.publishing import approvals, audit, models, release_authority, scopes
+from scripts.newsletter_studio.publishing.models import PUBLISH_ROOT, PublishingError, _now, atomic_write, load_candidate, sha_text
+from scripts.newsletter_studio.publishing import transport as transport_boundary
+from scripts.newsletter_studio.publishing.transport import LiveTransportUnavailable, OperationNotAuthorized
+
+PRODUCTION_ROOT = PUBLISH_ROOT / "production-releases"
+LIVE_STATUS = "LIVE_PUBLISHED_VERIFIED"
+PARTIAL_STATUS = "PARTIAL_UNKNOWN"
+FAILED_STATUS = "FAILED"
+
+
+class ProductionReleaseError(PublishingError):
+    def __init__(self, message: str, *, code: str = "PRODUCTION_RELEASE_BLOCKED") -> None:
+        super().__init__(message, code=code, status=409)
+
+
+class WriteNotSent(ProductionReleaseError):
+    """Raised by a writer that can prove no request reached Canvas."""
+
+    def __init__(self, message: str = "write was not transmitted") -> None:
+        super().__init__(message, code="WRITE_NOT_SENT")
+
+
+class BeforeStateChanged(ProductionReleaseError):
+    """Raised when the page changed between verification and transmission."""
+
+    def __init__(self, message: str = "page changed before transmission") -> None:
+        super().__init__(message, code="BEFORE_STATE_CHANGED")
+
+
+class TrustedLivePageBodyWriter:
+    """The only real writer intended for a future activated release.
+
+    Construction fails in this build. The class intentionally has no front-page,
+    announcement, page-create, page-delete, assignment, or rollback methods.
+    """
+
+    transport = "live"
+
+    def __init__(self, client: Any) -> None:
+        if not transport_boundary.BUILD_SUPPORTS_LIVE_WRITES:
+            raise LiveTransportUnavailable(
+                "Live page-body transport is not activated in this build. No write was attempted.",
+                code="LIVE_WRITES_DISABLED",
+            )
+        if getattr(client, "transport", "") != "live":
+            raise OperationNotAuthorized("trusted live writer requires a live Canvas client")
+        self._client = client
+
+    def get_page(self, course_id: int, page_id: str) -> dict[str, Any]:
+        # The GET is scoped by course on the Canvas API. Do not invent a
+        # course_id field that Canvas did not return; the executor treats a
+        # missing field as "scoped by request" and records that it was absent.
+        return dict(self._client.get_page(int(course_id), str(page_id)))
+
+    def update_page_body(
+        self,
+        course_id: int,
+        page_id: str,
+        body: str,
+        *,
+        expected_before_sha256: str | None = None,
+        expected_published: bool | None = None,
+        expected_front_page: bool | None = None,
+    ) -> dict[str, Any]:
+        # Re-read immediately before transmission so a page change in the
+        # window between verification and write aborts without a PUT.
+        current = self.get_page(course_id, page_id)
+        if expected_before_sha256 and sha_text(current.get("body") or "") != expected_before_sha256:
+            raise BeforeStateChanged("page body changed before transmission")
+        if expected_published is not None and bool(current.get("published")) is not bool(expected_published):
+            raise BeforeStateChanged("published state changed before transmission")
+        if expected_front_page is not None and bool(current.get("front_page")) is not bool(expected_front_page):
+            raise BeforeStateChanged("front-page state changed before transmission")
+        # Body only. Preserve the verified published state explicitly; never send
+        # front_page, title, slug, or any other field.
+        return self._client.update_page(
+            int(course_id), str(page_id), body=body, published=bool(expected_published),
+        )
+
+
+def is_trusted_live_writer(writer: Any) -> bool:
+    """True only for the gated class in an activated build.
+
+    A duck-typed object that merely declares ``transport = "live"`` is a fake
+    and must never produce a live status.
+    """
+    return isinstance(writer, TrustedLivePageBodyWriter) and bool(
+        transport_boundary.BUILD_SUPPORTS_LIVE_WRITES
+    )
+
+
+def _safe_component(value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "")).strip("._")
+    if not cleaned:
+        raise ProductionReleaseError("invalid release path component", code="BAD_PATH_COMPONENT")
+    return cleaned
+
+
+def _production_root(override: str | Path | None = None) -> Path:
+    return Path(override).expanduser() if override else PRODUCTION_ROOT
+
+
+def _lock_path(root: Path, authorization_id: str) -> Path:
+    return root / "locks" / f"{authorization_id}.lock"
+
+
+def _acquire_lock(root: Path, authorization_id: str) -> Path:
+    path = _lock_path(root, authorization_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as exc:
+        raise ProductionReleaseError("another release is already in progress", code="RELEASE_IN_PROGRESS") from exc
+    os.write(fd, _now().encode("utf-8"))
+    os.close(fd)
+    return path
+
+
+def _release_lock(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def _claim_path(root: Path, candidate_id: str) -> Path:
+    return root / "claims" / f"{_safe_component(candidate_id)}.json"
+
+
+def _acquire_claim(root: Path, candidate_id: str, authorization_id: str) -> Path:
+    path = _claim_path(root, candidate_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as exc:
+        raise ProductionReleaseError(
+            "another production release claim already exists for this candidate",
+            code="RELEASE_ALREADY_EXISTS",
+        ) from exc
+    os.write(fd, json.dumps({"authorizationId": authorization_id, "startedAt": _now()}).encode("utf-8"))
+    os.close(fd)
+    return path
+
+
+def _release_claim(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def _existing_release(root: Path, candidate_id: str) -> dict[str, Any] | None:
+    claim = _claim_path(root, candidate_id)
+    if claim.exists():
+        try:
+            return json.loads(claim.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"authorizationId": "unknown", "status": "IN_PROGRESS"}
+    directory = root / "releases"
+    if not directory.exists():
+        return None
+    for path in sorted(directory.glob("*/rel-auth-*.json"), reverse=True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if data.get("candidateId") == candidate_id and data.get("status") in (LIVE_STATUS, PARTIAL_STATUS, "SIMULATED_VERIFIED"):
+            return data
+    return None
+
+
+def _course_id_matches(page: dict[str, Any], target: dict[str, Any]) -> bool:
+    returned = page.get("course_id")
+    if returned in (None, ""):
+        # Canvas page payloads often omit course_id; the GET itself was scoped
+        # by course, so the request path is the binding.
+        return True
+    return int(returned) == int(target["courseId"])
+
+
+def _page_checks(page: dict[str, Any], *, candidate: dict[str, Any], target: dict[str, Any], before_sha: str, body_sha: str | None = None) -> dict[str, bool]:
+    body = page.get("body") or ""
+    return {
+        "courseId": _course_id_matches(page, target),
+        "pageId": str(page.get("page_id") or page.get("id")) == str(target["pageId"]),
+        "title": page.get("title") == target["pageTitle"],
+        "slug": page.get("url") == target["pageSlug"],
+        "published": bool(page.get("published")) is bool(target.get("published")),
+        "frontPage": bool(page.get("front_page")) is bool(target.get("frontPage")),
+        "beforeState": sha_text(body) == before_sha if body_sha is None else True,
+        "body": sha_text(body) == body_sha if body_sha is not None else True,
+    }
+
+
+def semantic_body_match(candidate_html: str, readback_html: str) -> bool:
+    """Approved Canvas normalization comparison: visible text, links, order."""
+    left = integrity.fingerprint(candidate_html)
+    right = integrity.fingerprint(readback_html)
+    return (
+        left["contentHash"] == right["contentHash"]
+        and left["sections"] == right["sections"]
+        and left["linkCount"] == right["linkCount"]
+    )
+
+
+def _backup_page(root: Path, authorization_id: str, page: dict[str, Any]) -> dict[str, Any]:
+    directory = root / "backups"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{authorization_id}.json"
+        atomic_write(path, page)
+        os.chmod(path, 0o600)
+    except OSError as exc:
+        raise ProductionReleaseError("backup could not be written", code="BACKUP_FAILED") from exc
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        actual_sha = sha_text(data.get("body") or "")
+        size = path.stat().st_size
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ProductionReleaseError("backup could not be verified", code="BACKUP_FAILED") from exc
+    expected_sha = sha_text(page.get("body") or "")
+    if not data or actual_sha != expected_sha or size <= 0:
+        raise ProductionReleaseError("backup hash/size verification failed", code="BACKUP_FAILED")
+    return {"path": str(path), "bodySha256": actual_sha, "size": size}
+
+
+def execute_page_body_release(
+    authorization: dict[str, Any],
+    *,
+    writer: Any,
+    candidate_id: str,
+    target: dict[str, Any],
+    before_state_sha256: str,
+    public_key_path: str | Path | None = None,
+    now: datetime | None = None,
+    production_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Execute exactly one authorized PAGE_BODY_UPDATE through ``writer``.
+
+    ``writer`` must provide ``get_page`` and ``update_page_body``. The real
+    ``TrustedLivePageBodyWriter`` is unavailable in this build; tests inject a
+    fake writer and never reach Canvas.
+    """
+    clock = now or datetime.now(timezone.utc)
+    root = _production_root(production_root)
+    candidate, directory = load_candidate(candidate_id)
+    reasons = release_authority.validate_signed_authorization(
+        authorization, candidate_id=candidate_id, target=target,
+        before_state_sha256=before_state_sha256, now=clock, public_key_path=public_key_path,
+    )
+    if reasons:
+        raise ProductionReleaseError("; ".join(reasons), code="RELEASE_NOT_AUTHORIZED")
+    if authorization.get("operation") != scopes.OPERATION_UPDATE_PAGE_BODY:
+        raise ProductionReleaseError("only PAGE_BODY_UPDATE is executable", code="UNSUPPORTED_OPERATION")
+    audit.require_healthy()
+    existing = _existing_release(root, candidate_id)
+    if existing:
+        raise ProductionReleaseError(
+            f"a production release already exists for this candidate: {existing.get('authorizationId')}",
+            code="RELEASE_ALREADY_EXISTS",
+        )
+    authorization_id = str(authorization["authorizationId"])
+    lock = _acquire_lock(root, authorization_id)
+    try:
+        claim = _acquire_claim(root, candidate_id, authorization_id)
+    except Exception:
+        _release_lock(lock)
+        raise
+    try:
+        html = (directory / "newsletter.html").read_text(encoding="utf-8")
+    except OSError as exc:
+        _release_claim(claim)
+        _release_lock(lock)
+        raise ProductionReleaseError("candidate HTML is unavailable", code="CANDIDATE_TAMPERED") from exc
+    if sha_text(html) != candidate["htmlSha256"]:
+        _release_claim(claim)
+        _release_lock(lock)
+        raise ProductionReleaseError("candidate HTML changed before release", code="CANDIDATE_TAMPERED")
+    report: dict[str, Any] = {
+        "schemaVersion": 1, "releaseId": authorization_id, "authorizationId": authorization_id,
+        "candidateId": candidate_id, "week": candidate["week"], "scope": scopes.PAGE_BODY_UPDATE,
+        "operation": scopes.OPERATION_UPDATE_PAGE_BODY, "startedAt": _now(), "target": target,
+        "approvalId": authorization.get("approvalId"), "beforeStateSha256": before_state_sha256,
+        "expectedAfterStateSha256": candidate["htmlSha256"], "transport": getattr(writer, "transport", "injected"),
+        "writeAttempted": False, "canvasWrites": 0, "status": FAILED_STATUS,
+        "displayStatus": "FAILED", "backup": None, "readback": None, "errors": [],
+    }
+    is_live_writer = is_trusted_live_writer(writer)
+    success_status = LIVE_STATUS if is_live_writer else "SIMULATED_VERIFIED"
+    success_display = "LIVE PUBLISHED — VERIFIED" if is_live_writer else "SIMULATED VERIFIED — READBACK VERIFIED"
+    partial_display = "PARTIAL / UNKNOWN" if is_live_writer else "SIMULATED PARTIAL / UNKNOWN"
+    report["simulated"] = not is_live_writer
+    wrote = False
+    try:
+        current = writer.get_page(int(target["courseId"]), str(target["pageId"]))
+        checks = _page_checks(current, candidate=candidate, target=target, before_sha=before_state_sha256)
+        if not all(checks.values()):
+            raise ProductionReleaseError(f"live page does not match the authorized before-state: {checks}", code="BEFORE_STATE_MISMATCH")
+        report["backup"] = _backup_page(root, authorization_id, current)
+        audit.record(
+            "BACKUP_CREATED", week=candidate["week"], candidate_id=candidate_id, scope=scopes.PAGE_BODY_UPDATE,
+            operation=scopes.OPERATION_UPDATE_PAGE_BODY, target=target, approval_id=report["approvalId"],
+            before_state_sha256=before_state_sha256, transport=report["transport"], result="VERIFIED",
+            detail="production backup verified before write",
+        )
+        release_authority.consume_signed_authorization(authorization)
+        approval = approvals.load_approval(candidate_id, scopes.PAGE_BODY_UPDATE)
+        if not approval:
+            raise ProductionReleaseError("the underlying owner approval is missing", code="APPROVAL_MISSING")
+        approvals.consume_nonce(approval, actor="production-release")
+        report["writeAttempted"] = True
+        audit.record(
+            "OPERATION_ATTEMPTED", week=candidate["week"], candidate_id=candidate_id, scope=scopes.PAGE_BODY_UPDATE,
+            operation=scopes.OPERATION_UPDATE_PAGE_BODY, target=target, approval_id=report["approvalId"],
+            before_state_sha256=before_state_sha256, transport=report["transport"], result="ATTEMPTED",
+            detail="single authorized page-body write",
+        )
+        wrote = True
+        report["possibleCanvasWrites"] = 1
+        writer.update_page_body(
+            int(target["courseId"]), str(target["pageId"]), html,
+            expected_before_sha256=before_state_sha256,
+            expected_published=bool(target.get("published")),
+            expected_front_page=bool(target.get("frontPage")),
+        )
+        report["canvasWrites"] = 1
+        after = writer.get_page(int(target["courseId"]), str(target["pageId"]))
+        readback_body = after.get("body") or ""
+        checks = _page_checks(after, candidate=candidate, target=target, before_sha=before_state_sha256)
+        checks.pop("beforeState", None)
+        checks.pop("body", None)
+        exact = sha_text(readback_body) == candidate["htmlSha256"]
+        semantic = semantic_body_match(html, readback_body)
+        checks["bodyExact"] = exact
+        checks["semanticBody"] = semantic
+        report["readback"] = {
+            "checks": checks, "pageId": after.get("page_id") or after.get("id"),
+            "bodySha256": sha_text(readback_body), "exact": exact,
+            "semantic": semantic, "canvasNormalized": bool(semantic and not exact),
+            "courseIdReturned": after.get("course_id") not in (None, ""),
+        }
+        identity_ok = all(value for key, value in checks.items() if key not in ("bodyExact", "semanticBody"))
+        if identity_ok and (checks["bodyExact"] or checks["semanticBody"]):
+            report["status"] = success_status
+            report["displayStatus"] = success_display
+            audit.record(
+                "READBACK_MATCHED", week=candidate["week"], candidate_id=candidate_id, scope=scopes.PAGE_BODY_UPDATE,
+                operation=scopes.OPERATION_UPDATE_PAGE_BODY, target=target, approval_id=report["approvalId"],
+                after_state_sha256=report["readback"]["bodySha256"], transport=report["transport"], result="MATCHED",
+                detail="live readback matched the frozen candidate",
+            )
+        else:
+            report["status"] = PARTIAL_STATUS
+            report["displayStatus"] = partial_display
+            report["errors"].append(f"readback mismatch: {checks}")
+            report["reconciliationRequired"] = True
+            audit.record(
+                "READBACK_MISMATCHED", week=candidate["week"], candidate_id=candidate_id, scope=scopes.PAGE_BODY_UPDATE,
+                operation=scopes.OPERATION_UPDATE_PAGE_BODY, target=target, approval_id=report["approvalId"],
+                after_state_sha256=report["readback"]["bodySha256"], transport=report["transport"], result="MISMATCH",
+                detail=f"readback mismatch: {checks}",
+            )
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, (WriteNotSent, BeforeStateChanged)):
+            wrote = False
+        report["status"] = PARTIAL_STATUS if wrote else FAILED_STATUS
+        report["displayStatus"] = partial_display if wrote else "FAILED"
+        report["errors"].append(f"{getattr(exc, 'code', type(exc).__name__)}: {exc}")
+        report["reconciliationRequired"] = wrote
+        if wrote:
+            try:
+                after = writer.get_page(int(target["courseId"]), str(target["pageId"]))
+                report["readback"] = {
+                    "checks": _page_checks(after, candidate=candidate, target=target, before_sha=before_state_sha256, body_sha=candidate["htmlSha256"]),
+                    "bodySha256": sha_text(after.get("body") or ""),
+                }
+            except Exception:  # noqa: BLE001
+                report["readback"] = None
+    finally:
+        report["completedAt"] = _now()
+        report_path = root / "releases" / _safe_component(candidate["week"]) / f"{authorization_id}.json"
+        try:
+            atomic_write(report_path, report)
+            report["path"] = str(report_path)
+            audit.record(
+                "RELEASE_FINALIZED", week=candidate["week"], candidate_id=candidate_id, scope=scopes.PAGE_BODY_UPDATE,
+                operation=scopes.OPERATION_UPDATE_PAGE_BODY, target=target, approval_id=report["approvalId"],
+                after_state_sha256=(report.get("readback") or {}).get("bodySha256"),
+                transport=report["transport"], result=report["status"], detail=report["displayStatus"],
+            )
+        except Exception as exc:  # noqa: BLE001
+            # Keep the claim and lock marker: an uncertain result must not be
+            # retried automatically, even if the report could not be written.
+            report["reportWriteFailed"] = True
+            report["errors"].append(f"REPORT_WRITE_FAILED: {type(exc).__name__}: {exc}")
+        _release_lock(lock)
+        if report["status"] == FAILED_STATUS and not report.get("writeAttempted"):
+            _release_claim(claim)
+    return report
+
+
+def reconcile_production_release(
+    release_id: str,
+    *,
+    writer: Any,
+    production_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Read-only reconciliation for an uncertain production outcome."""
+    root = _production_root(production_root)
+    path = None
+    for candidate in (root / "releases").glob("*/rel-auth-*.json"):
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if data.get("releaseId") == release_id:
+            path, report = candidate, data
+            break
+    if path is None:
+        raise ProductionReleaseError("production release not found", code="RELEASE_NOT_FOUND")
+    candidate, directory = load_candidate(report["candidateId"])
+    target = report["target"]
+    candidate_html = (directory / "newsletter.html").read_text(encoding="utf-8")
+    html_sha = sha_text(candidate_html)
+    page = writer.get_page(int(target["courseId"]), str(target["pageId"]))
+    body = page.get("body") or ""
+    checks = _page_checks(page, candidate=candidate, target=target, before_sha=report["beforeStateSha256"])
+    checks.pop("beforeState", None)
+    checks.pop("body", None)
+    checks["bodyExact"] = sha_text(body) == html_sha
+    checks["semanticBody"] = semantic_body_match(candidate_html, body)
+    report.setdefault("reconciliations", []).append({"at": _now(), "checks": checks, "bodySha256": sha_text(body)})
+    identity_ok = all(value for key, value in checks.items() if key not in ("bodyExact", "semanticBody"))
+    is_live_writer = is_trusted_live_writer(writer)
+    if identity_ok and (checks["bodyExact"] or checks["semanticBody"]):
+        report["status"] = LIVE_STATUS if is_live_writer else "SIMULATED_VERIFIED"
+        report["displayStatus"] = "LIVE PUBLISHED — VERIFIED" if is_live_writer else "SIMULATED VERIFIED — READBACK VERIFIED"
+        report["reconciliationRequired"] = False
+    elif sha_text(page.get("body") or "") == report["beforeStateSha256"]:
+        report["status"] = FAILED_STATUS
+        report["displayStatus"] = "FAILED — NO LIVE CHANGE"
+        report["reconciliationRequired"] = False
+    else:
+        report["status"] = PARTIAL_STATUS
+        report["displayStatus"] = "PARTIAL / UNKNOWN" if is_live_writer else "SIMULATED PARTIAL / UNKNOWN"
+        report["reconciliationRequired"] = True
+    atomic_write(path, report)
+    audit.record(
+        "RECONCILIATION_COMPLETED", week=report.get("week"), candidate_id=report.get("candidateId"),
+        scope=scopes.PAGE_BODY_UPDATE, operation=scopes.OPERATION_UPDATE_PAGE_BODY, target=target,
+        after_state_sha256=sha_text(page.get("body") or ""), transport=getattr(writer, "transport", "injected"),
+        result=report["status"], detail="production read-only reconciliation",
+    )
+    return report
+
+
+def production_release_report(production_root: str | Path | None = None) -> dict[str, Any]:
+    root = _production_root(production_root)
+    records = []
+    if (root / "releases").exists():
+        for path in sorted((root / "releases").glob("*/rel-auth-*.json"), reverse=True):
+            try:
+                records.append(json.loads(path.read_text(encoding="utf-8")))
+            except (OSError, json.JSONDecodeError):
+                continue
+    return {
+        "liveWritesEnabled": False,
+        "buildSupportsLiveWrites": transport_boundary.BUILD_SUPPORTS_LIVE_WRITES,
+        "releases": records,
+        "status": "PRODUCTION-CAPABLE / NOT ACTIVATED",
+    }

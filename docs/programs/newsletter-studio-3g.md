@@ -21,10 +21,10 @@ No live Canvas mutation was performed.
 | --- | --- |
 | Q2W8 GOLD (unchanged) | `fe78c6ff…927d207` |
 | Q2W9 accepted baseline (unchanged) | `cb998e29…b9c55cf` |
-| Q2W9 v4 candidate HTML | `1fc76397…3af0299` |
-| Q2W9 v4 content fingerprint | `d76e4040…a8f3a1f5` |
-| Q2W9 v4 print HTML | `fa5e1b0f…d399282` |
-| Frozen candidate | `ns3d-q2w9-r3-d76e4040` |
+| Q2W9 v4 candidate HTML | `016e28bd…5dba08e` |
+| Q2W9 v4 content fingerprint | `3985d4e3…e0c5e010` |
+| Q2W9 v4 print HTML | `592ac37c…1e270bf` |
+| Frozen candidate | `ns3d-q2w9-r5-3985d4e3` |
 
 The v4 candidate is a new versioned artifact; the accepted baseline was not
 modified.
@@ -37,7 +37,7 @@ modified.
 | December 16 | Winter Wonderland Wednesday — holiday hat or headband | VERIFIED | Same |
 | December 17 | Tinsel Toes Thursday — holiday socks | VERIFIED | Same |
 | December 18 | Festive Friday — holiday shirt | VERIFIED | Same; the specific uniform detail was not confirmed, so it is not stated |
-| Winter track-out | December 19 – January 10; students return Monday, January 11 | VERIFIED (anchors) | Canonical 2026–27 calendar + current-year teacher communication |
+| Winter track-out | Begins after school Friday, December 18; students return Monday, January 11 | VERIFIED (anchors) | Canonical 2026–27 calendar + current-year teacher communication |
 | Report Cards | December 22 | VERIFIED | Current-year Week 6 announcement; published Q2W8 page |
 
 ### Track-out conflict, preserved
@@ -47,8 +47,8 @@ modified.
 - Both agree the last school day is **Friday, December 18** and students return
   **Monday, January 11**.
 
-The family text uses those agreed anchors and does not publish a disputed range
-boundary. The conflict and both sources are preserved in
+The family text uses only those agreed anchors and does not publish a disputed
+range boundary. The conflict and both sources are preserved in
 `.local/ns3g/editorial-register.json`.
 
 ## 3. Birthday section
@@ -149,7 +149,7 @@ An approval packet is not an approval.
 
 ## 10. Remaining teacher decisions
 
-1. Approve `PAGE_BODY_UPDATE` for candidate `ns3d-q2w9-r3-d76e4040`.
+1. Approve `PAGE_BODY_UPDATE` for candidate `ns3d-q2w9-r5-3985d4e3`.
 2. Decide whether Q2W9 becomes the course front page; if yes, approve
    `FRONT_PAGE_SELECTION` separately.
 3. Decide whether an announcement is needed; if yes, prepare and approve

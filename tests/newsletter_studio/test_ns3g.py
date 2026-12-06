@@ -129,6 +129,17 @@ def test_studio_preserves_accepted_highlight_sections() -> None:
 def test_versioned_artifact_override_loads_and_verifies() -> None:
     directory = synthetic_artifact()
     artifact = release_packet.load_artifact(WEEK, directory)
+    manifest_path = directory / "homeroom-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["week"] = "Q2W8"
+    manifest_path.write_text(json.dumps(manifest))
+    try:
+        release_packet.load_artifact(WEEK, directory)
+        ok(False, "artifact for another week should be rejected")
+    except models.PublishingError as exc:
+        ok(exc.code == "ARTIFACT_WEEK_MISMATCH", f"artifact week mismatch code: {exc.code}")
+    manifest["week"] = WEEK
+    manifest_path.write_text(json.dumps(manifest))
     ok(artifact["sha256"] == sha((directory / "Homeroom.html").read_text()), "versioned artifact loads and hashes")
     (directory / "Homeroom.html").write_text("<div>tampered</div>", encoding="utf-8")
     try:
@@ -141,6 +152,13 @@ def test_versioned_artifact_override_loads_and_verifies() -> None:
 def test_ready_packet_has_no_blockers_and_keeps_teacher_approval_as_next_step() -> None:
     directory = synthetic_artifact()
     preview = release_packet.build_preview(WEEK, artifact_override=directory)
+    target = targets.target_from_contract(contract(), week=WEEK)
+    candidate = models.freeze_candidate(
+        week=WEEK, plan={"theme": {"id": "synthetic"}},
+        preview=preview,
+        preparation={"events": [], "eventSummary": {"verified": 0, "needsVerification": 0, "conflicts": 0}, "sources": []},
+        target=target,
+    )
     print_hash = sha(preview["printPreview"])
     content_hash = preview["fingerprint"]["contentHash"]
     with mock.patch.object(release_packet.service, "state", return_value={"draft": {"verification": [], "importantDates": []}}), \
@@ -152,6 +170,7 @@ def test_ready_packet_has_no_blockers_and_keeps_teacher_approval_as_next_step() 
             contract_check={"valid": True, "reasons": [], "canvasWrites": 0},
             print_certification={"status": "PASS", "pages": 4, "printHtmlSha256": print_hash},
             artifact_override=directory,
+            candidate_id=candidate["candidateId"],
         )
     ok(packet["status"] == "READY_FOR_OWNER_REVIEW", f"packet ready: {packet['status']} {packet['blockers']}")
     ok(packet["blockers"] == [], "ready packet has no blockers")
@@ -162,6 +181,14 @@ def test_ready_packet_has_no_blockers_and_keeps_teacher_approval_as_next_step() 
     ok(packet["candidate"]["htmlSha256"] == sha((directory / "Homeroom.html").read_text()), "packet binds the versioned artifact")
     ok(packet["candidate"]["studioRenderMatchesArtifact"] is True, "studio and artifact agree in the ready path")
     ok(packet["target"]["frontPageSelectionRequired"] is True, "front-page selection remains separate")
+
+    no_candidate = release_packet.build_packet(
+        WEEK, contract=contract(),
+        contract_check={"valid": True, "reasons": [], "canvasWrites": 0},
+        print_certification={"status": "PASS", "printHtmlSha256": print_hash},
+        artifact_override=directory,
+    )
+    ok("CANDIDATE_NOT_FROZEN" in {item["code"] for item in no_candidate["blockers"]}, "a packet without a frozen candidate is not ready")
 
 
 def test_print_certification_must_be_bound_to_the_artifact() -> None:

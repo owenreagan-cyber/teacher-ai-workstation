@@ -54,14 +54,20 @@ def load_artifact(week: str, artifact_override: str | Path | None = None) -> dic
     """Load and hash-verify a candidate artifact for a week."""
     directory = artifact_dir(week, artifact_override)
     html_path = directory / "Homeroom.html"
-    manifest = _read_json(directory / "homeroom-manifest.json") or {}
+    manifest = _read_json(directory / "homeroom-manifest.json")
     if not html_path.exists():
-        raise PublishingError(f"canonical candidate artifact not found for {week}", code="ARTIFACT_MISSING", status=404)
+        raise PublishingError(f"candidate artifact not found for {week}", code="ARTIFACT_MISSING", status=404)
+    if not manifest:
+        raise PublishingError("candidate manifest is missing", code="ARTIFACT_MANIFEST_MISSING", status=409)
+    if str(manifest.get("week") or "") != week:
+        raise PublishingError("candidate manifest is for a different week", code="ARTIFACT_WEEK_MISMATCH", status=409)
     html = html_path.read_text(encoding="utf-8")
     sha = hashlib.sha256(html.encode("utf-8")).hexdigest()
     expected = (manifest.get("hashes") or {}).get("candidateSha256")
-    if expected and expected != sha:
-        raise PublishingError("canonical candidate changed after generation", code="ARTIFACT_TAMPERED", status=409)
+    if not expected:
+        raise PublishingError("candidate manifest has no artifact hash", code="ARTIFACT_UNVERIFIED", status=409)
+    if expected != sha:
+        raise PublishingError("candidate changed after generation", code="ARTIFACT_TAMPERED", status=409)
     validation = _read_json(directory / "validation-report.json") or manifest.get("validation") or {}
     return {
         "week": week,
@@ -215,6 +221,7 @@ def build_packet(
     print_certification: dict[str, Any] | None = None,
     candidate_id: str | None = None,
     artifact_override: str | Path | None = None,
+    editorial_register: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     artifact = load_artifact(week, artifact_override)
     preview_payload = build_preview(week, artifact)
@@ -286,7 +293,9 @@ def build_packet(
             "A private source is unavailable to the studio render (the birthday section is the observed difference). The packet freezes the byte-exact artifact; do not freeze from the studio preview for this week.",
         )
     if not candidate_public:
-        warn("CANDIDATE_NOT_FROZEN", "Candidate not frozen", "Freeze the verified artifact before requesting owner approval.")
+        block("CANDIDATE_NOT_FROZEN", "Candidate not frozen", "Freeze the verified artifact before requesting owner approval.")
+    elif candidate_public.get("htmlSha256") != artifact["sha256"]:
+        block("CANDIDATE_ARTIFACT_MISMATCH", "Frozen candidate does not match the artifact", "Re-freeze the versioned artifact before packaging.")
     # Teacher approval is the next step, not a content defect. The packet is
     # explicitly not an approval and carries no live authority.
 
@@ -350,6 +359,7 @@ def build_packet(
             "readiness": (preparation.get("eventSummary") or {}).get("readiness"),
             "eventSummary": preparation.get("eventSummary"),
             "unresolvedVerification": unresolved,
+            "register": (editorial_register or {}).get("claims") or [],
             "verificationRegister": [
                 {
                     "id": item.get("id"),
@@ -375,12 +385,12 @@ def build_packet(
             {
                 "code": "TEACHER_APPROVAL_REQUIRED",
                 "label": "Teacher approval",
-                "detail": "Review the exact candidate and target, then approve PAGE_BODY_UPDATE separately. This packet is not an approval.",
+                "detail": f"Review the exact candidate and target, then approve PAGE_BODY_UPDATE separately for {week}. This packet is not an approval.",
             },
             *([{
                 "code": "FRONT_PAGE_DECISION",
                 "label": "Front-page decision",
-                "detail": "Decide whether Q2W9 should become the course front page; if yes, approve FRONT_PAGE_SELECTION separately.",
+                "detail": f"Decide whether {week} should become the course front page; if yes, approve FRONT_PAGE_SELECTION separately.",
             }] if contract.get("frontPageSelectionRequired") else []),
             {
                 "code": "ANNOUNCEMENT_DECISION",
@@ -467,13 +477,24 @@ def render_redacted_markdown(packet: dict[str, Any]) -> str:
         for item in editorial["unresolvedVerification"]:
             lines.append(f"- {item.get('item')}: {item.get('detail')} ({item.get('status')})")
         lines.append("")
-    register = [item for item in editorial.get("verificationRegister") or [] if item.get("status")]
+    register = [item for item in editorial.get("register") or [] if item.get("status")]
+    if not register:
+        register = [item for item in editorial.get("verificationRegister") or [] if item.get("status")]
     if register:
         lines.append("### Verification register")
         lines.append("")
         for item in register:
-            source = f" · source: {item.get('source')}" if item.get("source") else ""
-            lines.append(f"- **{item.get('status')}** — {item.get('item')}: {item.get('detail')}{source}")
+            sources = []
+            for source in item.get("sources") or []:
+                if isinstance(source, dict):
+                    label = source.get("id") or ""
+                    extra = source.get("range") or source.get("date") or ""
+                    sources.append(f"{label}{' (' + extra + ')' if extra else ''}")
+                elif source:
+                    sources.append(str(source))
+            source_text = f" · sources: {', '.join(sources)}" if sources else (f" · source: {item.get('source')}" if item.get("source") else "")
+            disposition = f" · disposition: {item.get('disposition')}" if item.get("disposition") else ""
+            lines.append(f"- **{item.get('status')}** — {item.get('claim') or item.get('item')}: {item.get('familyText') or item.get('detail') or ''}{source_text}{disposition}")
         lines.append("")
     if editorial.get("internalWording"):
         lines.append("### Internal wording present in the candidate")
@@ -542,6 +563,7 @@ def _cli(argv: list[str]) -> int:
     parser.add_argument("--no-freeze", action="store_true")
     parser.add_argument("--print-certification", default=None, help="path to a print certification JSON")
     parser.add_argument("--artifact-dir", default=None, help="explicit versioned candidate artifact directory")
+    parser.add_argument("--editorial-register", default=None, help="path to a local editorial verification register")
     parser.add_argument("--status", action="store_true", help="print cached verification/contract/packet status (no network)")
     args = parser.parse_args(argv)
 
@@ -604,11 +626,17 @@ def _cli(argv: list[str]) -> int:
         except PublishingError as exc:
             print(json.dumps({"week": args.week, "status": STATUS_BLOCKED, "reason": f"{exc.code}: {exc}"}, indent=2))
             return 1
+    editorial_register = None
+    if args.editorial_register:
+        try:
+            editorial_register = json.loads(Path(args.editorial_register).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            editorial_register = None
     packet = build_packet(
         args.week, contract=contract, contract_check=contract_check,
         verification_report=report, proposed_announcement_title=args.announcement_title,
         print_certification=print_cert, candidate_id=candidate_id,
-        artifact_override=args.artifact_dir,
+        artifact_override=args.artifact_dir, editorial_register=editorial_register,
     )
     paths = write_packet(packet)
     print(json.dumps({

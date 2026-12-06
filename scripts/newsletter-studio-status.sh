@@ -486,6 +486,13 @@ if auth.get('teacherApprovalIssued') is not False:
 if data.get('status') not in ('NOT_READY', 'BLOCKED_TARGET', 'READY_FOR_OWNER_REVIEW'):
     print('FAIL: release packet status is unknown')
     sys.exit(1)
+if data.get('status') == 'READY_FOR_OWNER_REVIEW':
+    if data.get('blockers'):
+        print('FAIL: READY packet still lists blockers')
+        sys.exit(1)
+    if not (data.get('candidate') or {}).get('candidateId'):
+        print('FAIL: READY packet has no frozen candidate')
+        sys.exit(1)
 PY
   if [[ $? -eq 0 ]]; then pass 'release packet is local and not an approval'; else fail 'release packet evidence is red'; fi
 else
@@ -527,11 +534,21 @@ try:
 except Exception as exc:
     print(f'FAIL: v4 candidate manifest unreadable: {exc}')
     sys.exit(2)
-print(f"PASS: Q2W9 v4 sections={data.get('sectionCount')} links={data.get('quickLinks')} validation={(data.get('validation') or {}).get('result')} sha={str((data.get('hashes') or {}).get('candidateSha256'))[:16]}")
-if data.get('sectionCount') != 18:
+import hashlib, re
+from pathlib import Path
+html = Path('.local/canvas/outbox/q2w9/editorial-v4/Homeroom.html').read_text(encoding='utf-8')
+actual_sha = hashlib.sha256(html.encode('utf-8')).hexdigest()
+sections = len(re.findall(r'data-hn-section="', html))
+links_block = html.split('data-hn-section="family-quick-links"', 1)[1].split('data-hn-section="', 1)[0] if 'data-hn-section="family-quick-links"' in html else ''
+links = len(re.findall(r'<a\b', links_block))
+print(f"PASS: Q2W9 v4 sections={sections} links={links} validation={(data.get('validation') or {}).get('result')} sha={actual_sha[:16]}")
+if actual_sha != (data.get('hashes') or {}).get('candidateSha256'):
+    print('FAIL: v4 artifact hash does not match the manifest')
+    sys.exit(1)
+if sections != 18:
     print('FAIL: v4 candidate does not have 18 sections')
     sys.exit(1)
-if data.get('quickLinks') != 11:
+if links != 11:
     print('FAIL: v4 candidate does not have 11 Family Quick Links')
     sys.exit(1)
 if (data.get('validation') or {}).get('result') != 'PASS':
@@ -552,9 +569,16 @@ except Exception as exc:
     sys.exit(2)
 checks = data.get('checks') or []
 failures = data.get('failures') or []
-print(f"PASS: NS3-G visual QA {len(checks) - len(failures)}/{len(checks)} checks, browsers {data.get('browsers')}")
+browsers = data.get('browsers') or []
+print(f"PASS: NS3-G visual QA {len(checks) - len(failures)}/{len(checks)} checks, browsers {browsers}")
 if failures:
     print(f'FAIL: NS3-G visual QA reports {len(failures)} failures')
+    sys.exit(1)
+if len(checks) < 30:
+    print('FAIL: NS3-G visual QA did not execute enough checks')
+    sys.exit(1)
+if not all(name in browsers for name in ('chromium', 'firefox', 'webkit')):
+    print('FAIL: NS3-G visual QA browser matrix is incomplete')
     sys.exit(1)
 PY
   if [[ $? -eq 0 ]]; then pass 'Q2W9 cross-browser visual QA is green'; else fail 'Q2W9 visual QA is red'; fi
@@ -590,8 +614,11 @@ claims = data.get('claims') or []
 verified = [c for c in claims if c.get('status') == 'VERIFIED']
 conflicts = [c for c in claims if c.get('status') == 'CONFLICT']
 print(f"PASS: editorial register {len(claims)} claims, {len(verified)} verified, {len(conflicts)} documented conflict(s)")
-if not claims:
-    print('FAIL: editorial register has no claims')
+if len(claims) < 5:
+    print('FAIL: editorial register has too few claims')
+    sys.exit(1)
+if not conflicts:
+    print('FAIL: editorial register does not document the Track Out conflict')
     sys.exit(1)
 PY
   if [[ $? -eq 0 ]]; then pass 'Q2W9 editorial register is present'; else fail 'Q2W9 editorial register is red'; fi

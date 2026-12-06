@@ -370,6 +370,9 @@ def _normalise_plan(record: dict[str, Any], payload: dict[str, Any], *, previous
     note = payload.get("teacherNote") if isinstance(payload.get("teacherNote"), dict) else {}
     birthdays = payload.get("birthdays") if isinstance(payload.get("birthdays"), dict) else {}
     holiday = payload.get("holidayTrackOut") if isinstance(payload.get("holidayTrackOut"), dict) else {}
+    highlight_source = payload.get("sectionsToHighlight")
+    if highlight_source is None and previous:
+        highlight_source = previous.get("sectionsToHighlight")
 
     plan = {
         **_plan_from_week(record),
@@ -390,7 +393,7 @@ def _normalise_plan(record: dict[str, Any], payload: dict[str, Any], *, previous
         "theme": theme_selection,
         "layout": layout_id,
         "design": design,
-        "sectionsToHighlight": _normalise_highlights(payload.get("sectionsToHighlight")),
+        "sectionsToHighlight": _normalise_highlights(highlight_source),
         "holidayTrackOut": {
             "lead": _normalise_text(holiday.get("lead"), field="holiday lead", limit=240),
             "items": _normalise_paragraphs(holiday.get("items"), field="holiday item", limit=8),

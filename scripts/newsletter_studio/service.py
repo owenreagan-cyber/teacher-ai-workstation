@@ -31,6 +31,12 @@ from scripts.newsletter_studio import integrity
 from scripts.newsletter_studio import prepare as prepare_intel
 from scripts.newsletter_studio import print_edition
 from scripts.newsletter_studio import themes as theme_store
+from scripts.newsletter_studio.publishing import announcements as pub_announcements
+from scripts.newsletter_studio.publishing import approvals as pub_approvals
+from scripts.newsletter_studio.publishing import models as pub_models
+from scripts.newsletter_studio.publishing import preflight as pub_preflight
+from scripts.newsletter_studio.publishing import release as pub_release
+from scripts.newsletter_studio.publishing import targets as pub_targets
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STUDIO_HOME = Path(os.environ.get("NEWSLETTER_STUDIO_HOME") or (REPO_ROOT / ".local" / "newsletter-studio"))
@@ -767,6 +773,192 @@ def review_event(code: str | None, event_id: str, action: str, *, note: str = ""
         )
     except event_intel.EventError as exc:
         raise StudioError(str(exc), code=exc.code, status=exc.status) from exc
+
+
+# --------------------------------------------------------------------------- NS3-D publication
+
+
+def _latest_candidate(week: str) -> dict[str, Any] | None:
+    candidates = pub_models.list_candidates(week)
+    return candidates[-1] if candidates else None
+
+
+def _pub_call(func, *args, **kwargs):
+    try:
+        return func(*args, **kwargs)
+    except pub_models.PublishingError as exc:
+        raise StudioError(str(exc), code=exc.code, status=exc.status) from exc
+
+
+def publishing_state(code: str | None = None) -> dict[str, Any]:
+    record = find_week(code or "Q2W9")
+    week = record["code"]
+    current = state(week)
+    candidate = _latest_candidate(week)
+    candidate_public = pub_models.candidate_public(candidate) if candidate else None
+    target = (candidate or {}).get("target") or _pub_call(pub_targets.resolve_target, week)
+    page_approval = pub_approvals.load_approval(candidate["candidateId"], "page") if candidate else None
+    announcement = pub_announcements.load(candidate["candidateId"]) if candidate else None
+    announcement_approval = pub_approvals.load_approval(candidate["candidateId"], "announcement") if candidate else None
+    page_validation = None
+    announcement_validation = None
+    if candidate:
+        page_validation = pub_approvals.validate_approval(candidate, "page", current_target=target)
+        announcement_validation = pub_approvals.validate_approval(candidate, "announcement", current_announcement=announcement)
+    preflights = pub_preflight.list_preflights(candidate["candidateId"]) if candidate else []
+    releases = [item for item in pub_release.history(week) if not candidate or item.get("candidateId") == candidate["candidateId"]]
+    return {
+        "week": record, "liveWritesEnabled": False,
+        "liveWritesMessage": "Live Canvas publication is disabled in NS3-D development mode. All release tests use a fake transport.",
+        "candidate": candidate_public,
+        "candidates": [pub_models.candidate_public(item) for item in pub_models.list_candidates(week)],
+        "target": target, "pageApproval": page_approval, "pageApprovalState": page_validation,
+        "announcement": announcement, "announcementApproval": announcement_approval,
+        "announcementApprovalState": announcement_validation,
+        "preflight": preflights[0] if preflights else None, "preflights": preflights[:5],
+        "release": releases[0] if releases else None, "releases": releases[:20],
+        "content": {
+            "summary": current.get("summary"),
+            "draft": {
+                "week": current["draft"].get("week"), "theme": current["draft"].get("theme"),
+                "layout": current["draft"].get("layout"), "revision": current["draft"].get("revision"),
+                "birthdays": current["draft"].get("birthdays"),
+            },
+        },
+        "designQa": current.get("designQa"),
+    }
+
+
+def freeze_publication_candidate(code: str | None = None) -> dict[str, Any]:
+    record = find_week(code or "Q2W9")
+    if record["code"] in BASELINE_WEEKS:
+        raise StudioError("Q2W8 is the accepted baseline and is read-only.", code="PROTECTED_WEEK", status=409)
+    stored, corruption = _load_draft_state(record["code"])
+    if corruption:
+        raise StudioError(corruption["message"], code="CORRUPT_DRAFT", status=409)
+    if not stored:
+        raise StudioError("Save the draft before freezing a publication candidate.", code="NO_DRAFT", status=409)
+    preview_data = preview(record["code"])
+    preparation_data = preparation(record["code"])
+    target = _pub_call(pub_targets.resolve_target, record["code"])
+    prior_candidates = pub_models.list_candidates(record["code"])
+    if prior_candidates:
+        latest = prior_candidates[-1]
+        current_hash = pub_models._verification_hash(preparation_data)
+        if (
+            latest.get("contentHash") == (preview_data.get("fingerprint") or {}).get("contentHash")
+            and latest.get("htmlSha256") == pub_models.sha_text(preview_data.get("html") or "")
+            and latest.get("verificationHash") == current_hash
+            and str((latest.get("target") or {}).get("pageId")) == str(target.get("pageId"))
+        ):
+            raise StudioError("Candidate is unchanged; the latest frozen revision is already current.", code="CANDIDATE_UNCHANGED", status=409)
+    candidate = _pub_call(
+        pub_models.freeze_candidate, week=record["code"], plan=_with_design_defaults(stored),
+        preview=preview_data, preparation=preparation_data, target=target,
+    )
+    for prior in prior_candidates:
+        for scope in ("page", "announcement"):
+            if pub_approvals.load_approval(prior["candidateId"], scope):
+                _pub_call(pub_approvals.revoke, prior["candidateId"], scope, actor="candidate-superseded", reason="A newer candidate revision was frozen.")
+    return {"candidate": pub_models.candidate_public(candidate), "state": publishing_state(record["code"])}
+
+
+def approve_publication(code: str, scope: str, *, approver: str = "teacher", candidate_id: str | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    if scope == "page":
+        approval = _pub_call(pub_approvals.approve_page, candidate["candidateId"], approver=approver)
+    elif scope == "announcement":
+        draft = pub_announcements.load(candidate["candidateId"])
+        if not draft:
+            raise StudioError("Prepare an announcement draft before approving it.", code="ANNOUNCEMENT_NOT_FOUND", status=404)
+        approval = _pub_call(pub_approvals.approve_announcement, candidate["candidateId"], draft, approver=approver)
+    else:
+        raise StudioError("approval scope must be page or announcement", code="BAD_SCOPE")
+    return {"approval": approval, "state": publishing_state(record["code"])}
+
+
+def revoke_publication(code: str, scope: str, *, actor: str = "teacher", candidate_id: str | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    approval = _pub_call(pub_approvals.revoke, candidate["candidateId"], scope, actor=actor)
+    return {"approval": approval, "state": publishing_state(record["code"])}
+
+
+def prepare_announcement(code: str, payload: dict[str, Any], *, candidate_id: str | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    draft = _pub_call(
+        pub_announcements.prepare, candidate["candidateId"], title=str(payload.get("title") or ""),
+        body=str(payload.get("body") or ""), scheduled_local=payload.get("scheduledLocal") or None,
+        policy=str(payload.get("policy") or "create_if_new"),
+    )
+    return {"announcement": draft, "state": publishing_state(record["code"])}
+
+
+def run_publication_preflight(code: str, *, scope: str = "page", candidate_id: str | None = None, transport: Any | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    if transport is None:
+        transport = _pub_call(pub_release.sandbox_transport, candidate)
+    current_prep = preparation(record["code"])
+    report = _pub_call(
+        pub_preflight.run_preflight, candidate["candidateId"], scope=scope, transport=transport,
+        current_verification_hash=pub_models._verification_hash(current_prep),
+    )
+    report["transport"] = "fake" if getattr(transport, "transport", "") == "fake" else getattr(transport, "transport", "injected")
+    report["liveWritesEnabled"] = False
+    return {"preflight": report, "state": publishing_state(record["code"])}
+
+
+def execute_publication(code: str, *, scope: str, preflight_id: str, confirmation: str, candidate_id: str | None = None, transport: Any | None = None, live: bool = False) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    if transport is None:
+        transport = _pub_call(pub_release.sandbox_transport, candidate)
+    if scope == "page":
+        release = _pub_call(pub_release.execute_page_release, candidate["candidateId"], preflight_id=preflight_id, confirmation=confirmation, transport=transport, live=live)
+    elif scope == "announcement":
+        release = _pub_call(pub_release.execute_announcement_release, candidate["candidateId"], preflight_id=preflight_id, confirmation=confirmation, transport=transport, live=live)
+    else:
+        raise StudioError("release scope must be page or announcement", code="BAD_SCOPE")
+    release["transport"] = "fake" if getattr(transport, "transport", "") == "fake" else getattr(transport, "transport", "injected")
+    return {"release": release, "state": publishing_state(record["code"])}
+
+
+def reconcile_publication(code: str, release_id: str, *, transport: Any | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _latest_candidate(record["code"])
+    if candidate is None:
+        raise StudioError("No candidate exists for this week.", code="NO_CANDIDATE", status=404)
+    if transport is None:
+        transport = _pub_call(pub_release.sandbox_transport, candidate)
+    release = _pub_call(pub_release.reconcile, release_id, transport=transport)
+    return {"release": release, "state": publishing_state(record["code"])}
+
+
+def prepare_publication_recovery(code: str, release_id: str, *, candidate_id: str | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    plan = _pub_call(pub_release.prepare_recovery, candidate["candidateId"], release_id=release_id)
+    return {"recovery": plan, "state": publishing_state(record["code"])}
+
+
+def publication_history(code: str | None = None) -> dict[str, Any]:
+    record = find_week(code or "Q2W9")
+    return {"week": record, "history": pub_release.history(record["code"])}
+
+
+def _candidate_or_latest(week: str, candidate_id: str | None) -> dict[str, Any]:
+    if candidate_id:
+        candidate, _directory = _pub_call(pub_models.load_candidate, candidate_id)
+        if candidate.get("week") != week:
+            raise StudioError("Candidate belongs to a different week.", code="CANDIDATE_WEEK_MISMATCH", status=409)
+        return candidate
+    candidate = _latest_candidate(week)
+    if candidate is None:
+        raise StudioError("Freeze a publication candidate first.", code="NO_CANDIDATE", status=404)
+    return candidate
 
 
 def state(code: str | None = None) -> dict[str, Any]:

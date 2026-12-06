@@ -94,7 +94,7 @@ jobs:
             exit 1
           fi
 
-      - name: Newsletter Studio (NS3-A/NS3-B/NS3-C)
+      - name: Newsletter Studio (NS3-A/NS3-B/NS3-C/NS3-D)
         run: |
           set -euo pipefail
           python3 -m scripts.homeroom_newsletter selftest
@@ -105,6 +105,7 @@ jobs:
           python3 tests/newsletter_studio/test_service.py
           python3 tests/newsletter_studio/test_design.py
           python3 tests/newsletter_studio/test_ns3c.py
+          python3 tests/newsletter_studio/test_publishing.py
           bash tests/newsletter-studio-status-test.sh
           bash scripts/homeroom-newsletter-status.sh
 

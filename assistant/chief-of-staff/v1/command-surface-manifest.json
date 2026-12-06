@@ -277,7 +277,7 @@
         {"flag": "--assignment-draft-preview", "status": "implemented", "purpose": "Assignment draft preview (no Canvas writes)"},
         {"flag": "--canvas-restart-status", "status": "blocked", "purpose": "Canvas restart blocked by stop marker"},
         {"flag": "--homeroom-newsletter-status", "status": "implemented", "purpose": "Homeroom Newsletter Standard v2.0 status: standard, registries, guards, discoverability (read-only, no Canvas)"},
-        {"flag": "--newsletter-studio-status", "status": "implemented", "purpose": "Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C) status: assets, server routes, renderer reuse, layout presets, custom-theme store, calendar/event verification, print certification, content fingerprints, QA evidence, baseline protection, boundaries"}
+        {"flag": "--newsletter-studio-status", "status": "implemented", "purpose": "Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C/NS3-D) status: assets, server routes, renderer reuse, layout presets, custom-theme store, calendar/event verification, print certification, content fingerprints, immutable candidates, scoped approvals, read-only preflight, fake-transport release evidence, baseline protection, boundaries"}
       ]
     },
     {

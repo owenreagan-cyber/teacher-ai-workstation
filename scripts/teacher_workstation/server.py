@@ -176,6 +176,14 @@ class Handler(BaseHTTPRequestHandler):
                         self._send_json(200, studio.preparation(week))
                     elif sub == "events":
                         self._send_json(200, studio.event_bundle(week))
+                    elif sub == "publish":
+                        action = parts[3] if len(parts) > 3 else "state"
+                        if action == "state":
+                            self._send_json(200, studio.publishing_state(week))
+                        elif action == "history":
+                            self._send_json(200, studio.publication_history(week))
+                        else:
+                            self._send_json(404, {"error": "not found"})
                     else:
                         self._send_json(404, {"error": "not found"})
                 except studio.StudioError as exc:
@@ -250,6 +258,45 @@ class Handler(BaseHTTPRequestHandler):
 
         # Validate payload shape early.
         body = self._read_body()
+
+        # /api/newsletter/publish/* — NS3-D approval and fake-transport release.
+        if len(parts) >= 4 and parts[0] == "api" and parts[1] == "newsletter" and parts[2] == "publish":
+            from scripts.newsletter_studio import service as studio
+            action = parts[3]
+            week = str(body.get("week") or "Q2W9")
+            try:
+                if action == "state":
+                    self._send_json(200, studio.publishing_state(week))
+                elif action == "history":
+                    self._send_json(200, studio.publication_history(week))
+                elif action == "candidate":
+                    self._send_json(200, studio.freeze_publication_candidate(week))
+                elif action == "approval":
+                    if str(body.get("action") or "approve").lower() == "revoke":
+                        self._send_json(200, studio.revoke_publication(week, str(body.get("scope") or "page")))
+                    else:
+                        self._send_json(200, studio.approve_publication(week, str(body.get("scope") or "page")))
+                elif action == "announcement":
+                    self._send_json(200, studio.prepare_announcement(week, body))
+                elif action == "preflight":
+                    self._send_json(200, studio.run_publication_preflight(week, scope=str(body.get("scope") or "page")))
+                elif action == "release":
+                    self._send_json(200, studio.execute_publication(
+                        week, scope=str(body.get("scope") or "page"),
+                        preflight_id=str(body.get("preflightId") or ""),
+                        confirmation=str(body.get("confirmation") or ""), live=bool(body.get("live")),
+                    ))
+                elif action == "reconcile":
+                    self._send_json(200, studio.reconcile_publication(week, str(body.get("releaseId") or "")))
+                elif action == "recovery":
+                    self._send_json(200, studio.prepare_publication_recovery(week, str(body.get("releaseId") or "")))
+                else:
+                    self._send_json(404, {"error": "not found"})
+            except studio.StudioError as exc:
+                self._send_json(exc.status, {"error": str(exc), "code": exc.code})
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(500, {"error": type(exc).__name__, "code": "PUBLISHING_FAILURE"})
+            return
 
         # /api/newsletter/* — Newsletter Studio 3.0 (local drafts and candidates only).
         if len(parts) == 3 and parts[0] == "api" and parts[1] == "newsletter":

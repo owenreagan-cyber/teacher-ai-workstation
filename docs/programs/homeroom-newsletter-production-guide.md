@@ -1,7 +1,7 @@
 # Homeroom Newsletter Production Guide (2026–2027)
 
 Canonical requirements: **`docs/programs/homeroom-newsletter-standard-v2.md`**
-**Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C):** `docs/programs/newsletter-studio-3a.md` (editor foundation), `docs/programs/newsletter-studio-3b.md` (Advanced Theme & Design Studio), and `docs/programs/newsletter-studio-3c.md` (weekly preparation, event verification, compact print edition) — local editor, source comparison, event approval, layout presets, palette/typography/spacing controls, custom themes, live digital/tablet/mobile/print preview, validation, and candidate export. Launch with `python3 -m scripts.teacher_workstation.server` and open `http://127.0.0.1:4310/studio`. Status: `bin/chief-of-staff --newsletter-studio-status`.
+**Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C/NS3-D):** `docs/programs/newsletter-studio-3a.md` (editor foundation), `docs/programs/newsletter-studio-3b.md` (Advanced Theme & Design Studio), `docs/programs/newsletter-studio-3c.md` (weekly preparation, event verification, compact print edition), and `docs/programs/newsletter-studio-3d.md` (teacher approval and controlled release) — local editor, source comparison, event approval, layout presets, palette/typography/spacing controls, custom themes, live digital/tablet/mobile/print preview, validation, immutable candidate freeze, scope-specific approvals, read-only preflight, fake-transport page/announcement release, read-back verification, reconciliation, and prepared recovery. Launch with `python3 -m scripts.teacher_workstation.server` and open `http://127.0.0.1:4310/studio`. Status: `bin/chief-of-staff --newsletter-studio-status`.
  (Homeroom Newsletter Standard v2.0). Status check: `bin/chief-of-staff --homeroom-newsletter-status`.
 
 ```text
@@ -196,6 +196,11 @@ Follow `publication-plan.md`. The short version:
 5. GET read-back and verify identity, published, front page, body hash, theme marker.
 6. Do not touch announcements, assignments, subject pages, or historical newsletters.
 
+Newsletter Studio 3.0 NS3-D rehearses this exact sequence through the existing
+guarded transport boundary, but only with a fake transport. Live writes are
+hard-disabled (`LIVE_WRITES_DISABLED`); the approval screen cannot authorize a
+live Canvas action in this build. See `docs/programs/newsletter-studio-3d.md`.
+
 ## Theme selection
 
 Themes are selected independently of content.
@@ -352,3 +357,7 @@ python3 -m scripts.homeroom_newsletter check-plan \
 Reading this document does not authorize a Canvas write, a network call, a
 student-data import, or a change to any live page. Generation is local. Live
 publication remains a separate, owner-approved action.
+
+NS3-D approvals are rehearsal-only: they bind a frozen candidate and a single
+operation, but the publishing package exposes no live client and constructs no
+live transport. A merge of NS3-D is not live-publication authorization.

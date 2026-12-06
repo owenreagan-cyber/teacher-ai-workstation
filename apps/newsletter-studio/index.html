@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="studio-token" content="__TEACHER_WORKSTATION_REQUEST_TOKEN__">
 <title>Newsletter Studio · Teacher AI Workstation</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/studio/styles.css">
 </head>
 <body>
@@ -55,6 +56,7 @@
         <li><a class="nav-link is-active" href="#dashboard">Preparation dashboard</a></li>
         <li><a class="nav-link" href="#preparation">Prepare draft</a></li>
         <li><a class="nav-link" href="#events">Event verification</a></li>
+        <li><a class="nav-link" href="#publishing">Approval &amp; release</a></li>
         <li><a class="nav-link" href="#greeting">Teacher introduction</a></li>
         <li><a class="nav-link" href="#dates">Important dates</a></li>
         <li><a class="nav-link" href="#holiday">Holiday &amp; track-out</a></li>
@@ -88,6 +90,7 @@
         <button id="review-events" class="btn secondary" type="button">Review events</button>
         <button id="edit-content" class="btn ghost" type="button">Edit content</button>
         <button id="jump-preview" class="btn ghost" type="button">Preview</button>
+        <button id="open-publishing" class="btn secondary" type="button">Approve &amp; release</button>
         <button id="save-dashboard" class="btn ghost" type="button">Save draft</button>
         <button id="export-dashboard" class="btn ghost" type="button">Export candidate</button>
       </div>
@@ -136,6 +139,80 @@
       <label class="field"><span>Review note (optional)</span><input id="event-note" type="text" maxlength="240" placeholder="Why are you approving or correcting this event?"></label>
       <div id="event-list" class="event-list"></div>
       <p id="event-status" class="hint" role="status"></p>
+    </article>
+
+    <article class="panel" id="publishing">
+      <header class="panel-head">
+        <div><h2>Teacher approval &amp; controlled release</h2><p>Freeze the exact candidate, approve each operation separately, preflight, then dry-run through the existing guarded deployment boundary.</p></div>
+        <span class="badge seasonal">NS3-D</span>
+      </header>
+      <div class="alert info" id="publish-live-note" role="status">
+        <strong>Live Canvas writes are disabled in this build.</strong>
+        <span>Stage B runs only against a fake Canvas transport. No release is authorized by this screen.</span>
+      </div>
+      <div id="publish-error" class="alert error" role="alert" hidden></div>
+      <h3 class="publish-section-title">Release overview</h3>
+      <div id="publish-summary" class="publish-grid"></div>
+      <section class="prep-block">
+        <h3>Stage A — Candidate and approval</h3>
+        <div id="publish-candidate" class="publish-list"></div>
+        <div class="action-row">
+          <button id="publish-freeze" class="btn primary" type="button">Freeze publication candidate</button>
+          <button id="publish-approve-page" class="btn secondary" type="button">Approve page release</button>
+          <button id="publish-revoke-page" class="btn ghost danger" type="button">Revoke page approval</button>
+        </div>
+      </section>
+      <section class="prep-block">
+        <h3>Exact Canvas destination</h3>
+        <div id="publish-target" class="publish-list"></div>
+      </section>
+      <section class="prep-block">
+        <h3>Design and accessibility</h3>
+        <div id="publish-design" class="publish-list"></div>
+      </section>
+      <section class="prep-block">
+        <h3>Preflight — read-only</h3>
+        <div class="action-row">
+          <button id="publish-preflight" class="btn secondary" type="button">Run page preflight</button>
+        </div>
+        <div id="publish-checks" class="publish-checks"></div>
+      </section>
+      <section class="prep-block">
+        <h3>Stage B — Dry-run page release</h3>
+        <p class="hint">This uses a fake Canvas transport. It never calls Canvas.</p>
+        <label class="field"><span id="publish-confirm-label">Type the confirmation phrase</span><input id="publish-confirm" type="text" autocomplete="off" placeholder="PUBLISH Q2W9 PAGE"></label>
+        <div class="action-row">
+          <button id="publish-release-page" class="btn primary" type="button">Run dry-run page release</button>
+          <button id="publish-reconcile" class="btn ghost" type="button">Reconcile last release (read-only)</button>
+          <button id="publish-recovery" class="btn ghost" type="button">Prepare recovery plan</button>
+        </div>
+        <div id="publish-release-status" class="publish-list"></div>
+        <div id="publish-recovery-status" class="publish-list"></div>
+      </section>
+      <section class="prep-block">
+        <h3>Announcement review — separate approval</h3>
+        <p class="hint">Page approval never authorizes an announcement. Review the exact title, body, target, and schedule.</p>
+        <label class="field"><span>Announcement title</span><input id="publish-announcement-title" type="text" maxlength="160" placeholder="Q2W9 Homeroom Newsletter"></label>
+        <label class="field"><span>Announcement body</span><textarea id="publish-announcement-body" rows="4" maxlength="6000" placeholder="Plain text; line breaks become paragraphs."></textarea></label>
+        <label class="field"><span>Schedule in America/New_York (optional)</span><input id="publish-announcement-schedule" type="text" placeholder="2026-12-18T16:00"></label>
+        <label class="field"><span>Duplicate policy</span>
+          <select id="publish-announcement-policy">
+            <option value="create_if_new">Create only if new</option>
+            <option value="reuse_existing">Reuse existing same-title announcement</option>
+          </select>
+        </label>
+        <div class="action-row">
+          <button id="publish-announcement-save" class="btn secondary" type="button">Save announcement draft</button>
+          <button id="publish-announcement-approve" class="btn secondary" type="button">Approve announcement</button>
+          <button id="publish-announcement-preflight" class="btn ghost" type="button">Run announcement preflight</button>
+          <button id="publish-announcement-release" class="btn primary" type="button">Run dry-run announcement release</button>
+        </div>
+        <div id="publish-announcement-status" class="publish-list"></div>
+      </section>
+      <section class="prep-block">
+        <h3>Release history</h3>
+        <div id="publish-history" class="publish-list"></div>
+      </section>
     </article>
 
     <article class="panel" id="greeting">

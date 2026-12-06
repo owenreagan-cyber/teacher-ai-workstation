@@ -129,11 +129,17 @@ source fingerprint; a later source change invalidates the approval. The digital
 and compact print editions must share one normalized content fingerprint.
 
 Newsletter Studio 3.0 (`docs/programs/newsletter-studio-3a.md`,
-`docs/programs/newsletter-studio-3b.md`, and
-`docs/programs/newsletter-studio-3c.md`) runs steps 2–9 through this same
+`docs/programs/newsletter-studio-3b.md`,
+`docs/programs/newsletter-studio-3c.md`, and
+`docs/programs/newsletter-studio-3d.md`) runs steps 2–9 through this same
 engine, including the four layout presets, local custom themes, weekly
-preparation, event verification, and the compact print edition. It is an
-editor, not a publisher; it never writes to Canvas.
+preparation, event verification, and the compact print edition. NS3-D adds a
+rehearsal of the publication sequence: an immutable candidate is frozen, page
+and announcement approvals are recorded separately and bound to that candidate,
+read-only preflight runs, and a fake-transport release records backup,
+read-back, reconciliation, and a prepared-but-unauthorized recovery. NS3-D
+constructs no live client and hard-disables live writes; it is an editor and a
+publication rehearsal, not a publisher.
 
 ## J. Publication rules
 
@@ -145,3 +151,11 @@ fingerprint. Preserve deployment history and the rollback source.
 Live writes require explicit owner authorization and the repository's live
 transport gates. A Git merge is not publication authorization, and publication
 is not evidence of email or push delivery.
+
+An NS3-D approval covers exactly one operation on one frozen candidate. Page
+approval never authorizes an announcement, and an announcement approval never
+authorizes a page update. A new candidate revision revokes prior approvals.
+Approvals expire, are invalidated by content, verification, or target changes,
+and are bound to the candidate manifest, HTML, content, verification hash,
+course, page, operation, approver, and timestamp. None of these records grant
+live permission while live writes remain disabled.

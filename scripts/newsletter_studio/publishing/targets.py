@@ -76,12 +76,15 @@ def resolve_target(week: str, *, client: Any | None = None) -> dict[str, Any]:
                     "detail": f"{len(matches)} pages matched the weekly target."}
         page = found
         body = page.get("body") or ""
+        live_client = getattr(client, "transport", "") in ("live", "read-only")
         return {"course": _course_identity(), "courseId": HOMEROOM_COURSE_ID,
                 "pageId": str(page.get("page_id") or page.get("id")), "pageSlug": page.get("url") or slug,
                 "pageTitle": page.get("title"), "published": page.get("published"),
                 "frontPage": bool(page.get("front_page")), "evidenceSource": "read-only-canvas-get",
-                "liveVerified": True, "status": "LIVE_VERIFIED", "baselineBodySha256": sha_text(body),
-                "detail": "Existing weekly page resolved by read-only GET."}
+                "liveVerified": bool(live_client),
+                "status": "LIVE_VERIFIED" if live_client else "SIMULATED_READ_ONLY",
+                "baselineBodySha256": sha_text(body),
+                "detail": "Existing weekly page resolved by read-only GET." if live_client else "Existing weekly page resolved through an injected fake transport; live identity is not proven."}
     for path in _baseline_paths(week):
         target = _baseline_target(path, slug=slug)
         if target:

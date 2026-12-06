@@ -43,6 +43,8 @@ class CanvasTransportError(RuntimeError):
 class CanvasReadOnly:
     """Minimal GET-only Canvas client for intake lookups."""
 
+    transport = "read-only"
+
     def __init__(self, base_url: str, token: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.token = token

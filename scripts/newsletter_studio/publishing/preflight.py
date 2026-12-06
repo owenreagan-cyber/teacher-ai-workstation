@@ -9,7 +9,7 @@ from typing import Any
 
 from scripts.newsletter_studio.publishing import announcements, approvals, audit, scopes
 from scripts.newsletter_studio.publishing.models import PREFLIGHT_ROOT, RELEASE_ROOT, PublishingError, atomic_write, load_candidate
-from scripts.newsletter_studio.publishing.targets import resolve_target, validate_target
+from scripts.newsletter_studio.publishing.targets import HOMEROOM_COURSE_ID, resolve_target, validate_target
 
 PREFLIGHT_TTL_MINUTES = 15
 
@@ -88,21 +88,41 @@ def run_preflight(
         _check(checks, "source-verification", "PASS", "Source/verification evidence", "matches frozen candidate")
     _check(checks, "html-safety", "PASS", "Canvas-safe inline HTML", "candidate validator passed")
     print_cert = candidate.get("printCertification") or {}
-    _check(checks, "print-document", "PASS" if print_cert.get("document") == "PASS" else "WARN", "Print document fingerprint", str(print_cert.get("document")))
+    document_status = print_cert.get("document")
+    if document_status is None:
+        document_status = "PASS" if print_cert.get("status") == "PASS" else "NOT_RUN"
+    document_detail = str(document_status)
+    if print_cert.get("document") is None and document_status != "NOT_RUN":
+        document_detail += " (inferred from print certification status)"
+    _check(checks, "print-document", "PASS" if document_status == "PASS" else "WARN", "Print document fingerprint", document_detail)
     _check(checks, "print-pdf", "PASS" if print_cert.get("status") == "PASS" else "NOT_RUN", "Print PDF page certification", str(print_cert.get("status")))
 
-    target = resolve_target(candidate["week"], client=transport)
-    target_validation = validate_target(target, week=candidate["week"])
-    _check(checks, "target-resolution", "PASS" if target_validation["valid"] else "FAIL", "Canvas target resolution",
-           "; ".join(target_validation["issues"]) or target.get("status", ""))
-    expected_target = candidate.get("target") or {}
-    if target.get("pageId") is not None:
-        same_target = str(target.get("courseId")) == str(expected_target.get("courseId")) and str(target.get("pageId")) == str(expected_target.get("pageId")) and target.get("pageSlug") == expected_target.get("pageSlug")
-        _check(checks, "target-identity", "PASS" if same_target else "FAIL", "Target matches frozen candidate", f"course={target.get('courseId')} page={target.get('pageId')}")
-        if expected_target.get("baselineBodySha256"):
-            _check(checks, "live-baseline", "PASS" if target.get("baselineBodySha256") == expected_target.get("baselineBodySha256") else "FAIL",
-                   "Live page baseline matches pre-approval state", f"live={target.get('baselineBodySha256')} approved={expected_target.get('baselineBodySha256')}")
     canonical_scope = scopes.normalize_scope(scope)
+    expected_target = candidate.get("target") or {}
+    if scopes.definition(canonical_scope)["targetBound"]:
+        # Page-body, front-page, and rollback operations must match the exact
+        # page and its before-state.
+        target = resolve_target(candidate["week"], client=transport)
+        target_validation = validate_target(target, week=candidate["week"])
+        _check(checks, "target-resolution", "PASS" if target_validation["valid"] else "FAIL", "Canvas target resolution",
+               "; ".join(target_validation["issues"]) or target.get("status", ""))
+        if target.get("pageId") is not None:
+            same_target = str(target.get("courseId")) == str(expected_target.get("courseId")) and str(target.get("pageId")) == str(expected_target.get("pageId")) and target.get("pageSlug") == expected_target.get("pageSlug")
+            _check(checks, "target-identity", "PASS" if same_target else "FAIL", "Target matches frozen candidate", f"course={target.get('courseId')} page={target.get('pageId')}")
+            if expected_target.get("baselineBodySha256"):
+                _check(checks, "live-baseline", "PASS" if target.get("baselineBodySha256") == expected_target.get("baselineBodySha256") else "FAIL",
+                       "Live page baseline matches pre-approval state", f"live={target.get('baselineBodySha256')} approved={expected_target.get('baselineBodySha256')}")
+    elif canonical_scope in (scopes.ANNOUNCEMENT_CREATE, scopes.ANNOUNCEMENT_UPDATE, scopes.ANNOUNCEMENT_SCHEDULE):
+        # Announcements bind to a course, not to the page body/front-page state.
+        # A page-body release may already have changed the page before the
+        # announcement is preflighted; that must not block the announcement.
+        target = expected_target
+        course_ok = str(expected_target.get("courseId")) == str(HOMEROOM_COURSE_ID)
+        _check(checks, "target-resolution", "PASS" if course_ok else "FAIL",
+               "Announcement course target", f"course={expected_target.get('courseId')}")
+    else:
+        target = expected_target
+        _check(checks, "target-resolution", "FAIL", "Unsupported preflight scope", str(canonical_scope))
     current_announcement = announcements.load(candidate_id) if canonical_scope == scopes.ANNOUNCEMENT_CREATE else None
     if scope in scopes.SCOPE_DEFINITIONS:
         # NS3-E operation-scoped approval (single-use, operation-specific).
@@ -131,11 +151,10 @@ def run_preflight(
                 _check(checks, "announcement-schedule", "FAIL", "Scheduled delivery time", "time is not in the future")
             else:
                 _check(checks, "announcement-schedule", "PASS", "Scheduled delivery time", draft.get("scheduledLocal") or "immediate")
+    if lock_path(candidate_id, canonical_scope).exists():
+        _check(checks, "concurrency-lock", "FAIL", "Release concurrency lock", "another release is in progress")
     else:
-        if lock_path(candidate_id, canonical_scope).exists():
-            _check(checks, "concurrency-lock", "FAIL", "Release concurrency lock", "another release is in progress")
-        else:
-            _check(checks, "concurrency-lock", "PASS", "Release concurrency lock", "clear")
+        _check(checks, "concurrency-lock", "PASS", "Release concurrency lock", "clear")
 
     after = getattr(transport, "_write_counts", None)
     writes = sum(int(after.get(verb, 0)) - int(write_before.get(verb, 0)) for verb in ("POST", "PUT", "PATCH", "DELETE")) if isinstance(write_before, dict) and isinstance(after, dict) else 0

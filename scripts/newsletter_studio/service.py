@@ -36,6 +36,7 @@ from scripts.newsletter_studio.publishing import approvals as pub_approvals
 from scripts.newsletter_studio.publishing import models as pub_models
 from scripts.newsletter_studio.publishing import preflight as pub_preflight
 from scripts.newsletter_studio.publishing import release as pub_release
+from scripts.newsletter_studio.publishing import scopes as pub_scopes
 from scripts.newsletter_studio.publishing import targets as pub_targets
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -1300,3 +1301,284 @@ def command_self_test() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(command_self_test())
+
+
+# --------------------------------------------------------------------------- NS3-E production readiness
+
+
+def _sandbox_for(candidate: dict[str, Any], *, body: str | None = None) -> Any:
+    return _pub_call(pub_release.sandbox_transport, candidate, body=body)
+
+
+SIMULATED_PREVIOUS_ANNOUNCEMENT = "Earlier version of this announcement."
+
+
+def _announcement_sim_transport(candidate: dict[str, Any]) -> Any:
+    """Fake transport seeded with the draft's bound prior announcement.
+
+    NS3-E cannot read live announcements from the sandbox, so an update
+    simulation starts from the deterministic previous body recorded on the
+    draft. The fixture is explicitly named as simulated; it is never presented
+    as live state.
+    """
+    draft = pub_announcements.load(candidate["candidateId"]) or {}
+    transport = _sandbox_for(candidate)
+    previous = draft.get("simulatedPreviousBody")
+    if previous:
+        transport.announcements["sim-prev-announcement"] = {
+            "id": "sim-prev-announcement",
+            "course_id": draft.get("courseId") or (candidate.get("target") or {}).get("courseId"),
+            "title": draft.get("title"),
+            "message": pub_announcements.message_html(previous),
+            "published": True,
+            "delayed_post_at": draft.get("beforeScheduledUtc"),
+            "posted_at": "simulated",
+        }
+    return transport
+
+
+def verification_state(code: str | None = None) -> dict[str, Any]:
+    record = find_week(code or "Q2W9")
+    from scripts.newsletter_studio.publishing import verification as pub_verification
+
+    report = pub_verification.verification_summary(record["code"])
+    return {"week": record, "verification": report, "liveWritesEnabled": False}
+
+
+def audit_state(*, limit: int = 50) -> dict[str, Any]:
+    from scripts.newsletter_studio.publishing import audit
+
+    report = audit.export_report(limit=limit)
+    return {
+        "health": report["health"],
+        "events": report["events"],
+        "count": report["count"],
+        "totalEvents": report["totalEvents"],
+        "assurance": report["assurance"],
+        "caveat": report["caveat"],
+        "liveWritesEnabled": False,
+    }
+
+
+def readiness_state(code: str | None = None) -> dict[str, Any]:
+    """Aggregate the six readiness areas for the studio dashboard."""
+    from scripts.newsletter_studio import automation
+    from scripts.newsletter_studio.publishing import audit, transport, verification
+
+    record = find_week(code or "Q2W9")
+    week = record["code"]
+    candidate = _latest_candidate(week)
+    report = automation.build_report(week)
+    target = (candidate or {}).get("target") or _pub_call(pub_targets.resolve_target, week)
+    scope_approvals = {}
+    approval_states = {}
+    if candidate:
+        for scope in pub_scopes.all_scopes():
+            record_item = pub_approvals.load_approval(candidate["candidateId"], scope)
+            if not record_item:
+                continue
+            scope_approvals[scope] = record_item
+            approval_states[scope] = pub_approvals.validate_operation_approval(
+                candidate, scope, operation=pub_scopes.definition(scope)["operation"],
+                target=(target if pub_scopes.definition(scope)["targetBound"] else None),
+            )
+    releases = [item for item in pub_release.history(week) if not candidate or item.get("candidateId") == candidate["candidateId"]]
+    latest_release = releases[0] if releases else None
+    recovery = None
+    if latest_release and candidate and latest_release.get("status") == "PUBLISHED_VERIFIED":
+        try:
+            body = (pub_models.candidate_dir(candidate["candidateId"]) / "newsletter.html").read_text(encoding="utf-8")
+            recovery = pub_release.evaluate_release_state(latest_release["releaseId"], transport=_sandbox_for(candidate, body=body), persist=False)
+        except Exception as exc:  # noqa: BLE001
+            recovery = {"status": "UNKNOWN", "detail": f"{type(exc).__name__}"}
+    verification_report = verification.verification_summary(week)
+    audit_report = audit.export_report(limit=5)
+    health = audit_report["health"]
+    return {
+        "week": record,
+        "mode": transport.describe_activation()["mode"],
+        "liveWritesEnabled": False,
+        "liveWritesMessage": "Live Canvas publication is disabled in NS3-E. Every release path is a simulation.",
+        "transport": transport.describe_activation(),
+        "weeklyPreparation": report,
+        "designCertification": {
+            "content": {
+                "validationResult": (candidate or {}).get("validationResult"),
+                "quickLinks": (candidate or {}).get("quickLinks"),
+                "sectionCount": (candidate or {}).get("sectionCount"),
+                "linkCount": (candidate or {}).get("linkCount"),
+                "contrastFailures": (candidate or {}).get("contrastFailures"),
+            },
+            "designQa": design_qa_evidence(),
+            "printCertification": (candidate or {}).get("printCertification"),
+        },
+        "canvasTarget": {"target": target, "verification": verification_report},
+        "approval": {
+            "candidate": pub_models.candidate_public(candidate) if candidate else None,
+            "scopes": pub_scopes.describe(),
+            "approvals": scope_approvals,
+            "states": approval_states,
+            "legacy": {
+                "page": pub_approvals.load_approval(candidate["candidateId"], "page") if candidate else None,
+                "announcement": pub_approvals.load_approval(candidate["candidateId"], "announcement") if candidate else None,
+            },
+        },
+        "release": {
+            "latest": latest_release,
+            "releases": releases[:10],
+            "recovery": recovery,
+            "preflights": pub_preflight.list_preflights(candidate["candidateId"])[:5] if candidate else [],
+        },
+        "audit": {"health": health, "recent": audit_report["events"]},
+        "automation": automation.automation_status(),
+    }
+
+
+def run_weekly_preparation(code: str | None = None) -> dict[str, Any]:
+    from scripts.newsletter_studio import automation
+
+    record = find_week(code or "Q2W9")
+    try:
+        report = automation.prepare_week(record["code"])
+    except Exception as exc:  # noqa: BLE001
+        raise StudioError(f"Weekly preparation failed ({type(exc).__name__}).", code="AUTOMATION_FAILED", status=500) from exc
+    return {"week": record, "preparation": report, "state": readiness_state(record["code"])}
+
+
+def approve_scope(code: str, scope: str, *, approver: str = "teacher", payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], (payload or {}).get("candidateId"))
+    canonical = pub_scopes.normalize_scope(scope)
+    payload = payload or {}
+    kwargs: dict[str, Any] = {"approver": approver}
+    if canonical == pub_scopes.FRONT_PAGE_SELECTION:
+        from scripts.newsletter_studio.publishing import front_page
+
+        state = front_page.front_page_state(_sandbox_for(candidate), (candidate.get("target") or {}).get("courseId"))
+        kwargs["front_page_request"] = True
+        kwargs["current_front_page_id"] = state.get("pageId")
+    if canonical in (pub_scopes.ANNOUNCEMENT_UPDATE, pub_scopes.ANNOUNCEMENT_SCHEDULE):
+        draft = pub_announcements.load(candidate["candidateId"])
+        if not draft:
+            raise StudioError("Prepare an announcement draft first.", code="ANNOUNCEMENT_NOT_FOUND", status=404)
+        if draft.get("simulatedPreviousBody") is None:
+            draft = _pub_call(
+                pub_announcements.bind_existing, candidate["candidateId"],
+                resolution={"existingAnnouncementId": "sim-prev-announcement", "existingMessageSha256": pub_models.sha_text(pub_announcements.message_html(SIMULATED_PREVIOUS_ANNOUNCEMENT)), "matches": [{"delayedPostAt": None}]},
+                simulated_previous_body=SIMULATED_PREVIOUS_ANNOUNCEMENT,
+            )
+        resolution = _pub_call(pub_announcements.reconcile, candidate["candidateId"], transport=_announcement_sim_transport(candidate))
+        if resolution["classification"] not in ("TITLE_CHANGED_BODY", "SCHEDULE_CHANGED"):
+            raise StudioError(resolution["detail"], code="ANNOUNCEMENT_IDENTITY_BLOCKED", status=409)
+        draft = _pub_call(pub_announcements.bind_existing, candidate["candidateId"], resolution=resolution)
+        kwargs["announcement"] = draft
+    elif canonical == pub_scopes.ANNOUNCEMENT_CREATE:
+        draft = pub_announcements.load(candidate["candidateId"])
+        if not draft:
+            raise StudioError("Prepare an announcement draft first.", code="ANNOUNCEMENT_NOT_FOUND", status=404)
+        kwargs["announcement"] = draft
+    elif canonical == pub_scopes.PAGE_BODY_UPDATE:
+        kwargs["expected_before_state_sha256"] = (candidate.get("target") or {}).get("baselineBodySha256")
+    approval = _pub_call(pub_approvals.approve_operation, candidate["candidateId"], canonical, **kwargs)
+    return {"approval": approval, "state": readiness_state(record["code"])}
+
+
+def revoke_scope(code: str, scope: str, *, actor: str = "teacher", candidate_id: str | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    approval = _pub_call(pub_approvals.revoke_operation, candidate["candidateId"], scope, actor=actor)
+    return {"approval": approval, "state": readiness_state(record["code"])}
+
+
+def run_scope_preflight(code: str, scope: str, *, candidate_id: str | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    canonical = pub_scopes.normalize_scope(scope)
+    transport = _announcement_sim_transport(candidate) if canonical in (pub_scopes.ANNOUNCEMENT_UPDATE, pub_scopes.ANNOUNCEMENT_SCHEDULE) else _sandbox_for(candidate)
+    current_prep = preparation(record["code"])
+    verification_hash = pub_models._verification_hash(current_prep)
+    from scripts.newsletter_studio.publishing import front_page
+
+    if canonical == pub_scopes.FRONT_PAGE_SELECTION:
+        report = _pub_call(front_page.run_front_page_preflight, candidate["candidateId"], transport=transport, explicit_request=True)
+    elif canonical in (pub_scopes.ANNOUNCEMENT_UPDATE, pub_scopes.ANNOUNCEMENT_SCHEDULE):
+        report = _pub_call(pub_preflight.run_operation_preflight, candidate["candidateId"], scope=canonical, transport=transport, current_verification_hash=verification_hash)
+    elif canonical == pub_scopes.PAGE_BODY_UPDATE:
+        report = _pub_call(pub_preflight.run_preflight, candidate["candidateId"], scope=canonical, transport=transport, current_verification_hash=verification_hash)
+    elif canonical == pub_scopes.ANNOUNCEMENT_CREATE:
+        report = _pub_call(pub_preflight.run_preflight, candidate["candidateId"], scope=canonical, transport=transport, current_verification_hash=verification_hash)
+    else:
+        raise StudioError(f"no preflight is defined for {canonical}", code="UNSUPPORTED_SCOPE", status=400)
+    report["transport"] = "fake"
+    report["liveWritesEnabled"] = False
+    return {"preflight": report, "state": readiness_state(record["code"])}
+
+
+def execute_scope_release(code: str, scope: str, *, preflight_id: str, confirmation: str, candidate_id: str | None = None, live: bool = False) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    canonical = pub_scopes.normalize_scope(scope)
+    transport = _announcement_sim_transport(candidate) if canonical in (pub_scopes.ANNOUNCEMENT_UPDATE, pub_scopes.ANNOUNCEMENT_SCHEDULE) else _sandbox_for(candidate)
+    from scripts.newsletter_studio.publishing import front_page
+
+    if canonical == pub_scopes.FRONT_PAGE_SELECTION:
+        release = _pub_call(front_page.execute_front_page_release, candidate["candidateId"], preflight_id=preflight_id, confirmation=confirmation, transport=transport, live=live)
+    elif canonical in (pub_scopes.ANNOUNCEMENT_UPDATE, pub_scopes.ANNOUNCEMENT_SCHEDULE):
+        release = _pub_call(pub_release.execute_announcement_operation_release, candidate["candidateId"], scope=canonical, preflight_id=preflight_id, confirmation=confirmation, transport=transport, live=live)
+    elif canonical == pub_scopes.PAGE_BODY_UPDATE:
+        release = _pub_call(pub_release.execute_page_release, candidate["candidateId"], preflight_id=preflight_id, confirmation=confirmation, transport=transport, live=live, scope=canonical)
+    elif canonical == pub_scopes.ANNOUNCEMENT_CREATE:
+        release = _pub_call(pub_release.execute_announcement_release, candidate["candidateId"], preflight_id=preflight_id, confirmation=confirmation, transport=transport, live=live, strict_schedule_scope=True, scope=canonical)
+    else:
+        raise StudioError(f"{canonical} is not releasable from the studio", code="UNSUPPORTED_SCOPE", status=400)
+    release["transport"] = "fake"
+    return {"release": release, "state": readiness_state(record["code"])}
+
+
+def recovery_state(code: str, release_id: str) -> dict[str, Any]:
+    record = find_week(code)
+    release, _path = _pub_call(pub_release._release_by_id, release_id)
+    candidate = _candidate_or_latest(record["code"], release.get("candidateId"))
+    body = (pub_models.candidate_dir(candidate["candidateId"]) / "newsletter.html").read_text(encoding="utf-8")
+    evaluation = _pub_call(pub_release.evaluate_release_state, release_id, transport=_sandbox_for(candidate, body=body))
+    backup = release.get("backup") or {}
+    return {
+        "week": record,
+        "release": release,
+        "evaluation": evaluation,
+        "backup": {"path": backup.get("path"), "exists": bool(backup.get("path")) and __import__("pathlib").Path(backup["path"]).exists(), "sha256": backup.get("bodySha256") or backup.get("messageSha256")},
+        "rollbackAuthorized": False,
+    }
+
+
+def prepare_rollback(code: str, release_id: str, *, candidate_id: str | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    release, _path = _pub_call(pub_release._release_by_id, release_id)
+    backup = release.get("backup") or {}
+    if not backup.get("path") or not __import__("pathlib").Path(backup["path"]).exists():
+        raise StudioError("before-state backup is missing; rollback cannot be prepared", code="BACKUP_MISSING", status=409)
+    approval = _pub_call(
+        pub_approvals.approve_operation, candidate["candidateId"], pub_scopes.ROLLBACK_EXECUTE,
+        operation=pub_scopes.OPERATION_RESTORE_PAGE, release_id=release_id,
+        backup_sha256=backup.get("bodySha256") or backup.get("messageSha256"),
+    )
+    plan = _pub_call(pub_release.prepare_recovery, candidate["candidateId"], release_id=release_id)
+    plan["rollbackApprovalId"] = approval["approvalId"]
+    plan["liveWriteAuthorized"] = False
+    return {"recovery": plan, "approval": approval, "state": readiness_state(record["code"])}
+
+
+def execute_rollback(code: str, release_id: str, *, confirmation: str, live: bool = False, candidate_id: str | None = None) -> dict[str, Any]:
+    record = find_week(code)
+    candidate = _candidate_or_latest(record["code"], candidate_id)
+    approval = pub_approvals.load_approval(candidate["candidateId"], pub_scopes.ROLLBACK_EXECUTE)
+    if not approval:
+        raise StudioError("Prepare a rollback approval first.", code="APPROVAL_INVALID", status=409)
+    body = (pub_models.candidate_dir(candidate["candidateId"]) / "newsletter.html").read_text(encoding="utf-8")
+    transport = _sandbox_for(candidate, body=body)
+    report = _pub_call(
+        pub_release.simulate_rollback, candidate["candidateId"], release_id=release_id,
+        approval=approval, transport=transport, confirmation=confirmation, live=live,
+    )
+    return {"rollback": report, "state": readiness_state(record["code"])}

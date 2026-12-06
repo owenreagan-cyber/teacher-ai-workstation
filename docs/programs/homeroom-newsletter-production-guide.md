@@ -1,7 +1,7 @@
 # Homeroom Newsletter Production Guide (2026–2027)
 
 Canonical requirements: **`docs/programs/homeroom-newsletter-standard-v2.md`**
-**Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C/NS3-D):** `docs/programs/newsletter-studio-3a.md` (editor foundation), `docs/programs/newsletter-studio-3b.md` (Advanced Theme & Design Studio), `docs/programs/newsletter-studio-3c.md` (weekly preparation, event verification, compact print edition), and `docs/programs/newsletter-studio-3d.md` (teacher approval and controlled release) — local editor, source comparison, event approval, layout presets, palette/typography/spacing controls, custom themes, live digital/tablet/mobile/print preview, validation, immutable candidate freeze, scope-specific approvals, read-only preflight, fake-transport page/announcement release, read-back verification, reconciliation, and prepared recovery. Launch with `python3 -m scripts.teacher_workstation.server` and open `http://127.0.0.1:4310/studio`. Status: `bin/chief-of-staff --newsletter-studio-status`.
+**Newsletter Studio 3.0 (NS3-A/NS3-B/NS3-C/NS3-D/NS3-E):** `docs/programs/newsletter-studio-3a.md` (editor foundation), `docs/programs/newsletter-studio-3b.md` (Advanced Theme & Design Studio), `docs/programs/newsletter-studio-3c.md` (weekly preparation, event verification, compact print edition), `docs/programs/newsletter-studio-3d.md` (teacher approval and controlled release), and `docs/programs/newsletter-studio-3e.md` (production readiness and release authorization boundary) — local editor, source comparison, event approval, layout presets, palette/typography/spacing controls, custom themes, live digital/tablet/mobile/print preview, validation, immutable candidate freeze, six operation-specific approval scopes, read-only Canvas target verification, fake-transport page/announcement/front-page release, read-back verification, reconciliation, prepared recovery, append-only audit ledger, local weekly preparation automation, and a production transport contract that remains unreachable. Launch with `python3 -m scripts.teacher_workstation.server` and open `http://127.0.0.1:4310/studio`. Status: `bin/chief-of-staff --newsletter-studio-status`; ledger: `--newsletter-studio-ledger-status`; weekly prep: `--newsletter-weekly-prep-status`.
  (Homeroom Newsletter Standard v2.0). Status check: `bin/chief-of-staff --homeroom-newsletter-status`.
 
 ```text
@@ -199,7 +199,7 @@ Follow `publication-plan.md`. The short version:
 Newsletter Studio 3.0 NS3-D rehearses this exact sequence through the existing
 guarded transport boundary, but only with a fake transport. Live writes are
 hard-disabled (`LIVE_WRITES_DISABLED`); the approval screen cannot authorize a
-live Canvas action in this build. See `docs/programs/newsletter-studio-3d.md`.
+live Canvas action in this build. See `docs/programs/newsletter-studio-3d.md` and `docs/programs/newsletter-studio-3e.md` for the NS3-E readiness dashboard, operation scopes, audit ledger, and activation blockers.
 
 ## Theme selection
 

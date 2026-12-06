@@ -101,6 +101,13 @@ class DeployClient:
     def create_announcement(self, course_id: int, *, title: str, message: str = "",
                             published: bool = True,
                             delayed_post_at: str | None = None) -> dict[str, Any]:
+        """Create an announcement.
+
+        ``update_announcement`` is intentionally not part of the live protocol
+        yet. NS3-E certifies announcement editing against the fake transport
+        only; the live transport has no editing method, so an accidental live
+        update fails closed with ``NotImplementedError``.
+        """
         raise NotImplementedError
 
 
@@ -424,6 +431,26 @@ class FakeDeployClient(DeployClient):
             "posted_at": None if delayed_post_at else "now",
         }
         self.announcements[tid] = a
+        return a
+
+    def update_announcement(self, course_id: int, announcement_id: Any, *, title: str | None = None,
+                            message: str | None = None, published: bool | None = None,
+                            delayed_post_at: str | None = None) -> dict[str, Any]:
+        """Fake-only announcement edit used by NS3-E simulation.
+
+        The live client deliberately has no equivalent method in this build.
+        """
+        self._write_counts["PUT"] += 1
+        a = self.get_announcement(course_id, str(announcement_id))
+        if title is not None:
+            a["title"] = title
+        if message is not None:
+            a["message"] = message
+        if published is not None:
+            a["published"] = published
+        if delayed_post_at is not None:
+            a["delayed_post_at"] = delayed_post_at
+            a["posted_at"] = None
         return a
 
     def seed_page(self, course_id: int, slug: str, *, title: str, body: str,

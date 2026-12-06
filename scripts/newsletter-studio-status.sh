@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Newsletter Studio 3.0 (NS3-A/B/C/D/E/F + NS3-G Q2W9 gold candidate) status.
+# Newsletter Studio 3.0 (NS3-A/B/C/D/E/F/G + NS3-H release preflight) status.
 # Static, repo-local, read-only.
 set -uo pipefail
 
@@ -54,6 +54,7 @@ for file in apps/newsletter-studio/index.html \
             tests/newsletter_studio/ns3e_qa.cjs \
             tests/newsletter_studio/test_ns3f.py \
             tests/newsletter_studio/test_ns3g.py \
+            tests/newsletter_studio/test_ns3h.py \
             tests/newsletter_studio/ns3g_qa.cjs \
             tests/newsletter_studio/make_print_fixtures.py \
             docs/programs/newsletter-studio-3a.md \
@@ -62,7 +63,8 @@ for file in apps/newsletter-studio/index.html \
             docs/programs/newsletter-studio-3d.md \
             docs/programs/newsletter-studio-3e.md \
             docs/programs/newsletter-studio-3f.md \
-            docs/programs/newsletter-studio-3g.md; do
+            docs/programs/newsletter-studio-3g.md \
+            docs/programs/newsletter-studio-3h.md; do
   check_file "$file"
 done
 
@@ -626,6 +628,126 @@ else
   warn 'Q2W9 editorial register not generated on this machine'
 fi
 
+section 'NS3-H first-release preflight'
+grep -Fq -- 'document_status' scripts/newsletter_studio/publishing/preflight.py \
+  && pass 'print certification status satisfies the preflight document check' || fail 'print document fallback missing'
+grep -Fq -- 'SIMULATED_READ_ONLY' scripts/newsletter_studio/publishing/targets.py \
+  && pass 'simulated target resolution is labelled' || fail 'simulated target label missing'
+grep -Fq -- 'Announcements bind to a course' scripts/newsletter_studio/publishing/preflight.py \
+  && pass 'announcement preflight is independent of page state' || fail 'announcement preflight independence missing'
+grep -Fq -- 'RECOVERED VERIFIED' scripts/newsletter_studio/publishing/release.py \
+  && pass 'rollback reports a recovery display status' || fail 'rollback display status missing'
+if [[ -f .local/ns3h/live-recheck.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/ns3h/live-recheck.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: NS3-H live recheck unreadable: {exc}')
+    sys.exit(2)
+page = data.get('page') or {}
+front = data.get('frontPage') or {}
+print(f"PASS: live recheck page={page.get('slug')} body={str(page.get('bodySha256'))[:16]} front={front.get('slug')} announcements={data.get('announcementCount')} q2w9={data.get('q2w9AnnouncementCount')} writes={data.get('canvasWrites')}")
+if data.get('canvasWrites') != 0:
+    print('FAIL: live recheck reports a Canvas write')
+    sys.exit(1)
+if not page.get('slug') or not page.get('bodySha256'):
+    print('FAIL: live Q2W9 page identity/body is missing')
+    sys.exit(1)
+if front.get('slug') != 'q2w8-december-7-11-2026':
+    print('FAIL: current front page is not the expected Q2W8 page')
+    sys.exit(1)
+if data.get('q2w9AnnouncementCount') != 0:
+    print('FAIL: a Q2W9 announcement already exists')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'NS3-H live target recheck is green'; else fail 'NS3-H live target recheck is red'; fi
+else
+  warn 'NS3-H live recheck not generated on this machine'
+fi
+if [[ -f .local/ns3h/production-preflight.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/ns3h/production-preflight.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: NS3-H preflight unreadable: {exc}')
+    sys.exit(2)
+failures = [item.get('id') for item in data.get('failures') or []]
+warnings = [item.get('id') for item in data.get('warnings') or []]
+print(f"PASS: production preflight checks={len(data.get('checks') or [])} failures={failures} warnings={warnings} writes={data.get('canvasWrites')}")
+if failures != ['teacher-approval']:
+    print('FAIL: the only expected preflight failure is the owner-approval gate')
+    sys.exit(1)
+if data.get('canvasWrites') != 0:
+    print('FAIL: preflight wrote to Canvas')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'NS3-H production preflight is ready except owner approval'; else fail 'NS3-H production preflight is red'; fi
+else
+  warn 'NS3-H production preflight not generated on this machine'
+fi
+if [[ -f .local/ns3h/rehearsal.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/ns3h/rehearsal.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: NS3-H rehearsal unreadable: {exc}')
+    sys.exit(2)
+page = data.get('page') or {}
+front = data.get('frontPage') or {}
+ann = data.get('announcement') or {}
+interrupted = data.get('interrupted') or {}
+rollback = data.get('rollback') or {}
+audit = data.get('audit') or {}
+print(f"PASS: rehearsal page={page.get('status')} front={front.get('status')} announcement={ann.get('status')} interrupted={interrupted.get('status')} rollback={rollback.get('status')} audit={audit.get('events')}")
+conditions = [
+    page.get('status') == 'PUBLISHED_VERIFIED' and page.get('transport') == 'fake',
+    front.get('status') == 'FRONT_PAGE_VERIFIED',
+    ann.get('status') == 'PUBLISHED_VERIFIED',
+    interrupted.get('status') == 'PARTIAL_UNKNOWN',
+    rollback.get('status') == 'RECOVERED_VERIFIED',
+    bool(audit.get('ok')),
+    data.get('liveWritesEnabled') is False,
+]
+if not all(conditions):
+    print('FAIL: rehearsal did not complete the expected simulated path')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'NS3-H deployment rehearsal is green'; else fail 'NS3-H deployment rehearsal is red'; fi
+else
+  warn 'NS3-H deployment rehearsal not generated on this machine'
+fi
+if [[ -f .local/ns3h/release-packet/q2w9/packet.json ]]; then
+  python3 - <<'PY'
+import json, sys
+try:
+    data = json.load(open('.local/ns3h/release-packet/q2w9/packet.json', encoding='utf-8'))
+except Exception as exc:
+    print(f'FAIL: NS3-H packet unreadable: {exc}')
+    sys.exit(2)
+auth = data.get('authorization') or {}
+candidate = data.get('candidate') or {}
+print(f"PASS: packet {data.get('status')} candidate={candidate.get('candidateId')} blockers={len(data.get('blockers') or [])} liveAuthorized={auth.get('livePublicationAuthorized')}")
+if data.get('status') != 'READY_FOR_OWNER_AUTHORIZATION':
+    print('FAIL: packet is not ready for owner authorization')
+    sys.exit(1)
+if data.get('blockers'):
+    print('FAIL: packet lists blockers')
+    sys.exit(1)
+if candidate.get('htmlSha256') != '016e28bd27a9c33fe2c10b2128bae6a983a42ae089ec6bebe427181bb5dba08e':
+    print('FAIL: packet candidate hash does not match the verified artifact')
+    sys.exit(1)
+if auth.get('livePublicationAuthorized') is not False or auth.get('teacherApprovalIssued') is not False:
+    print('FAIL: packet claims authorization')
+    sys.exit(1)
+PY
+  if [[ $? -eq 0 ]]; then pass 'NS3-H packet is ready and not an approval'; else fail 'NS3-H packet is red'; fi
+else
+  warn 'NS3-H release packet not generated on this machine'
+fi
+
 section 'Discoverability'
 grep -Fq -- 'newsletter-studio-3b.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-B design studio' || fail 'production guide missing the NS3-B studio link'
@@ -639,6 +761,8 @@ grep -Fq -- 'newsletter-studio-3f.md' docs/programs/homeroom-newsletter-producti
   && pass 'production guide links the NS3-F verification phase' || fail 'production guide missing the NS3-F link'
 grep -Fq -- 'newsletter-studio-3g.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-G editorial phase' || fail 'production guide missing the NS3-G link'
+grep -Fq -- 'newsletter-studio-3h.md' docs/programs/homeroom-newsletter-production-guide.md \
+  && pass 'production guide links the NS3-H preflight phase' || fail 'production guide missing the NS3-H link'
 grep -Fq -- '--newsletter-studio-status' bin/chief-of-staff \
   && pass 'CLI exposes --newsletter-studio-status' || fail 'CLI missing --newsletter-studio-status'
 grep -Fq -- '"--newsletter-studio-status"' assistant/chief-of-staff/v1/command-surface-manifest.json \
@@ -655,6 +779,8 @@ grep -Fq -- 'newsletter-studio-3f.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-F studio doc' || fail 'command index missing the NS3-F studio doc'
 grep -Fq -- 'newsletter-studio-3g.md' docs/chief-of-staff-command-index-v1.md \
   && pass 'command index links the NS3-G studio doc' || fail 'command index missing the NS3-G studio doc'
+grep -Fq -- 'newsletter-studio-3h.md' docs/chief-of-staff-command-index-v1.md \
+  && pass 'command index links the NS3-H studio doc' || fail 'command index missing the NS3-H studio doc'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-B' docs/build-queue.md \
   && pass 'build queue records the NS3-B milestone' || fail 'build queue missing the NS3-B milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-C' docs/build-queue.md \
@@ -667,6 +793,8 @@ grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-F' docs/build-queue.md \
   && pass 'build queue records the NS3-F milestone' || fail 'build queue missing the NS3-F milestone'
 grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-G' docs/build-queue.md \
   && pass 'build queue records the NS3-G milestone' || fail 'build queue missing the NS3-G milestone'
+grep -Fq -- 'Newsletter Studio 3.0 Phase NS3-H' docs/build-queue.md \
+  && pass 'build queue records the NS3-H milestone' || fail 'build queue missing the NS3-H milestone'
 
 section 'Governance'
 grep -Fq -- 'newsletter-studio ' config/apps-allowlist.txt \

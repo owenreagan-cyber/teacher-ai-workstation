@@ -414,7 +414,7 @@ def test_same_title_changed_body_requires_reuse_policy() -> None:
 def test_target_resolution_and_duplicate_detection() -> None:
     transport = seed_transport()
     resolved = targets.resolve_target(WEEK, client=transport)
-    ok(resolved["status"] == "LIVE_VERIFIED" and resolved["liveVerified"], "target resolves live via read-only GET")
+    ok(resolved["status"] == "SIMULATED_READ_ONLY" and resolved["liveVerified"] is False, "a fake target resolution is explicitly simulated")
     ok(resolved["pageId"] == PAGE_ID, "resolved page id")
 
     transport.pages[(COURSE, slug() + "-duplicate")] = dict(transport.pages[(COURSE, slug())], page_id="page-dup")

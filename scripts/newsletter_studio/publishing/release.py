@@ -809,6 +809,11 @@ def simulate_rollback(
     finally:
         _release_lock(lock)
     report["completedAt"] = _now()
+    report["displayStatus"] = {
+        "RECOVERED_VERIFIED": "RECOVERED VERIFIED",
+        "PARTIAL_UNKNOWN": "PARTIAL / UNKNOWN",
+        "FAILED": "FAILED",
+    }.get(report["status"], report["status"])
     atomic_write(RECOVERY_ROOT / release_id / f"rollback-{report['rollbackId']}.json", report)
     record.setdefault("rollbacks", []).append({"rollbackId": report["rollbackId"], "at": report["completedAt"], "status": report["status"]})
     atomic_write(path, record)

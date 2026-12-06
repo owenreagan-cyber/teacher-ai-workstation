@@ -88,21 +88,33 @@ def run_preflight(
         _check(checks, "source-verification", "PASS", "Source/verification evidence", "matches frozen candidate")
     _check(checks, "html-safety", "PASS", "Canvas-safe inline HTML", "candidate validator passed")
     print_cert = candidate.get("printCertification") or {}
-    _check(checks, "print-document", "PASS" if print_cert.get("document") == "PASS" else "WARN", "Print document fingerprint", str(print_cert.get("document")))
+    document_status = print_cert.get("document")
+    if document_status is None:
+        document_status = "PASS" if print_cert.get("status") == "PASS" else "NOT_RUN"
+    _check(checks, "print-document", "PASS" if document_status == "PASS" else "WARN", "Print document fingerprint", str(document_status))
     _check(checks, "print-pdf", "PASS" if print_cert.get("status") == "PASS" else "NOT_RUN", "Print PDF page certification", str(print_cert.get("status")))
 
-    target = resolve_target(candidate["week"], client=transport)
-    target_validation = validate_target(target, week=candidate["week"])
-    _check(checks, "target-resolution", "PASS" if target_validation["valid"] else "FAIL", "Canvas target resolution",
-           "; ".join(target_validation["issues"]) or target.get("status", ""))
-    expected_target = candidate.get("target") or {}
-    if target.get("pageId") is not None:
-        same_target = str(target.get("courseId")) == str(expected_target.get("courseId")) and str(target.get("pageId")) == str(expected_target.get("pageId")) and target.get("pageSlug") == expected_target.get("pageSlug")
-        _check(checks, "target-identity", "PASS" if same_target else "FAIL", "Target matches frozen candidate", f"course={target.get('courseId')} page={target.get('pageId')}")
-        if expected_target.get("baselineBodySha256"):
-            _check(checks, "live-baseline", "PASS" if target.get("baselineBodySha256") == expected_target.get("baselineBodySha256") else "FAIL",
-                   "Live page baseline matches pre-approval state", f"live={target.get('baselineBodySha256')} approved={expected_target.get('baselineBodySha256')}")
     canonical_scope = scopes.normalize_scope(scope)
+    expected_target = candidate.get("target") or {}
+    if canonical_scope == scopes.PAGE_BODY_UPDATE:
+        # Page-body releases must match the exact page and its before-state.
+        target = resolve_target(candidate["week"], client=transport)
+        target_validation = validate_target(target, week=candidate["week"])
+        _check(checks, "target-resolution", "PASS" if target_validation["valid"] else "FAIL", "Canvas target resolution",
+               "; ".join(target_validation["issues"]) or target.get("status", ""))
+        if target.get("pageId") is not None:
+            same_target = str(target.get("courseId")) == str(expected_target.get("courseId")) and str(target.get("pageId")) == str(expected_target.get("pageId")) and target.get("pageSlug") == expected_target.get("pageSlug")
+            _check(checks, "target-identity", "PASS" if same_target else "FAIL", "Target matches frozen candidate", f"course={target.get('courseId')} page={target.get('pageId')}")
+            if expected_target.get("baselineBodySha256"):
+                _check(checks, "live-baseline", "PASS" if target.get("baselineBodySha256") == expected_target.get("baselineBodySha256") else "FAIL",
+                       "Live page baseline matches pre-approval state", f"live={target.get('baselineBodySha256')} approved={expected_target.get('baselineBodySha256')}")
+    else:
+        # Announcements bind to a course, not to the page body/front-page state.
+        # A page-body release may already have changed the page before the
+        # announcement is preflighted; that must not block the announcement.
+        target = expected_target
+        _check(checks, "target-resolution", "PASS" if expected_target.get("courseId") else "FAIL",
+               "Announcement course target", f"course={expected_target.get('courseId')}")
     current_announcement = announcements.load(candidate_id) if canonical_scope == scopes.ANNOUNCEMENT_CREATE else None
     if scope in scopes.SCOPE_DEFINITIONS:
         # NS3-E operation-scoped approval (single-use, operation-specific).

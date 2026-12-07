@@ -969,8 +969,8 @@ grep -Fq -- 'require_writer' scripts/newsletter_studio/publishing/production_rel
   && pass 'trusted writer consumes the write capability' || fail 'trusted writer capability guard is missing'
 grep -Fq -- 'require_client' scripts/canvas_llm_phase22/canvas_connection_manager.py \
   && pass 'canonical client enforces the write capability' || fail 'canonical client capability guard is missing'
-grep -Fq -- 'arm_write_capability' scripts/newsletter_studio/publishing/release_authority.py \
-  && pass 'release authority arms the write capability' || fail 'release authority capability arming is missing'
+grep -Fq -- 'write_capability._mint' scripts/newsletter_studio/publishing/production_release.py \
+  && pass 'executor mints the write capability after validation' || fail 'executor capability minting is missing'
 grep -Fq -- 'write_capability.clear' scripts/newsletter_studio/publishing/production_release.py \
   && pass 'executor clears the write capability' || fail 'executor does not clear the write capability'
 if python3 - <<'PY'

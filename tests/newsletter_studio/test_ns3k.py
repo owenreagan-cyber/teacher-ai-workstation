@@ -32,6 +32,7 @@ from scripts.newsletter_studio.publishing import (  # noqa: E402
     models,
     production_release,
     release_authority,
+    replay_authority,
     scopes,
     transport,
 )
@@ -153,11 +154,14 @@ def production_root(name: str) -> Path:
     return path
 
 
-def execute(auth, writer, private, public, *, root: Path, candidate: dict) -> dict:
+TEST_REPLAY = replay_authority.FileReplayAuthority(WORK / "replay-authority")
+
+
+def execute(auth, writer, private, public, *, root: Path, candidate: dict, replay_authority=None) -> dict:
     return production_release.execute_page_body_release(
         auth, writer=writer, candidate_id=candidate["candidateId"], target=target(),
         before_state_sha256=models.sha_text(BEFORE), public_key_path=public,
-        now=NOW, production_root=root,
+        now=NOW, production_root=root, replay_authority=replay_authority or TEST_REPLAY,
     )
 
 
@@ -235,7 +239,7 @@ def test_expiry_future_date_revocation_replay_and_cross_candidate() -> None:
 
     approve(candidate)
     valid = issue(candidate, private, public)
-    release_authority.consume_signed_authorization(valid)
+    release_authority.consume_signed_authorization(valid, replay_authority=TEST_REPLAY)
     replay = release_authority.validate_signed_authorization(valid, candidate_id=candidate["candidateId"], target=target(), before_state_sha256=models.sha_text(BEFORE), now=NOW, public_key_path=public)
     ok(any("consumed" in r for r in replay), "replayed authorization is rejected")
 
@@ -577,6 +581,26 @@ def test_live_writer_never_guesses_published_state() -> None:
             ok(False, "live write without expected_published should fail")
         except production_release.BeforeStateChanged as exc:
             ok(exc.code == "BEFORE_STATE_CHANGED", "missing published expectation is blocked")
+    finally:
+        production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = old
+
+
+def test_live_release_requires_the_macos_keychain_authority() -> None:
+    from scripts.canvas_llm_deploy.client import LiveDeployClient
+
+    candidate = freeze(); approve(candidate)
+    private, public = keypair("keys-live-authority")
+    auth = issue(candidate, private, public)
+    old = production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES
+    production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = True
+    try:
+        client = object.__new__(LiveDeployClient)
+        writer = production_release.build_trusted_live_writer(client)
+        file_authority = replay_authority.FileReplayAuthority(WORK / "live-file-authority")
+        expect_blocked(
+            lambda: execute(auth, writer, private, public, root=production_root("live-authority"), candidate=candidate, replay_authority=file_authority),
+            "live release with a test replay authority", "REPLAY_AUTHORITY_REQUIRED",
+        )
     finally:
         production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = old
 

@@ -24,6 +24,7 @@ from typing import Any
 from scripts.newsletter_studio import integrity
 from scripts.newsletter_studio.publishing import approvals, audit, models, release_authority, scopes
 from scripts.newsletter_studio.publishing.models import PUBLISH_ROOT, PublishingError, _now, atomic_write, durable_exclusive_write, load_candidate, sha_text
+from scripts.newsletter_studio.publishing import replay_authority as replay_authority_module
 from scripts.newsletter_studio.publishing import transport as transport_boundary
 from scripts.newsletter_studio.publishing.transport import LiveTransportUnavailable, OperationNotAuthorized
 
@@ -279,6 +280,7 @@ def execute_page_body_release(
     public_key_path: str | Path | None = None,
     now: datetime | None = None,
     production_root: str | Path | None = None,
+    replay_authority: Any | None = None,
 ) -> dict[str, Any]:
     """Execute exactly one authorized PAGE_BODY_UPDATE through ``writer``.
 
@@ -302,6 +304,13 @@ def execute_page_body_release(
             "live transport is not available in this build; no write was attempted",
             code="LIVE_WRITES_DISABLED",
         )
+    if is_trusted_live_writer(writer):
+        authority = replay_authority or replay_authority_module.default_replay_authority()
+        if getattr(authority, "kind", "") != "macos-keychain":
+            raise ProductionReleaseError(
+                "a live release requires the macOS Keychain replay authority",
+                code="REPLAY_AUTHORITY_REQUIRED",
+            )
     audit.require_healthy()
     existing = _existing_release(root, candidate_id)
     if existing:
@@ -336,6 +345,7 @@ def execute_page_body_release(
         "expectedAfterStateSha256": candidate["htmlSha256"], "transport": getattr(writer, "transport", "injected"),
         "writeAttempted": False, "canvasWrites": 0, "status": FAILED_STATUS,
         "displayStatus": "FAILED", "backup": None, "readback": None, "errors": [],
+        "replayAuthority": None, "replayBindingSha256": None,
     }
     is_live_writer = is_trusted_live_writer(writer)
     success_status = LIVE_STATUS if is_live_writer else "SIMULATED_VERIFIED"
@@ -355,7 +365,11 @@ def execute_page_body_release(
             before_state_sha256=before_state_sha256, transport=report["transport"], result="VERIFIED",
             detail="production backup verified before write",
         )
-        release_authority.consume_signed_authorization(authorization)
+        replay_result = release_authority.consume_signed_authorization(
+            authorization, replay_authority=replay_authority,
+        )
+        report["replayAuthority"] = replay_result.get("authority")
+        report["replayBindingSha256"] = replay_result.get("bindingSha256")
         approval = approvals.load_approval(candidate_id, scopes.PAGE_BODY_UPDATE)
         if not approval:
             raise ProductionReleaseError("the underlying owner approval is missing", code="APPROVAL_MISSING")
@@ -430,6 +444,16 @@ def execute_page_body_release(
                 report["readback"] = None
     finally:
         report["completedAt"] = _now()
+        if report.get("simulated") or (report["status"] == FAILED_STATUS and not wrote):
+            # A simulated rehearsal and a proven no-write failure must not leave
+            # a candidate claim behind. An ambiguous write keeps its claim.
+            _release_claim(claim)
+            try:
+                report["replayClaimReleased"] = bool(release_authority.release_replay_claim(
+                    authorization, replay_authority=replay_authority,
+                ))
+            except Exception as exc:  # noqa: BLE001
+                report["replayClaimReleaseError"] = f"{getattr(exc, 'code', type(exc).__name__)}: {exc}"
         report_path = root / "releases" / _safe_component(candidate["week"]) / f"{authorization_id}.json"
         try:
             atomic_write(report_path, report)
@@ -446,11 +470,6 @@ def execute_page_body_release(
             report["reportWriteFailed"] = True
             report["errors"].append(f"REPORT_WRITE_FAILED: {type(exc).__name__}: {exc}")
         _release_lock(lock)
-        if report.get("simulated") or (report["status"] == FAILED_STATUS and not report.get("writeAttempted")):
-            # A simulated rehearsal has no live side effect and must not hold a
-            # candidate claim in the real production root. Failed pre-write runs
-            # are also safe to retry; uncertain real writes keep their claim.
-            _release_claim(claim)
     return report
 
 

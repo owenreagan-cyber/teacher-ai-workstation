@@ -897,15 +897,20 @@ if status.get('liveReleaseAuthorized') is not False:
     problems.append('live release authorized')
 if status.get('productionActivationBlocked') is not True:
     problems.append('production activation is not blocked')
-if replay.get('rollbackResistant') is not False:
-    problems.append('replay registry falsely claims rollback resistance')
+authority = replay.get('authority') or {}
+if authority.get('available'):
+    if replay.get('rollbackResistant') is not True:
+        problems.append('available replay authority is not rollback-resistant')
+else:
+    if replay.get('rollbackResistant') is not False:
+        problems.append('unavailable replay authority claims rollback resistance')
 if replay.get('atomicExclusiveWrite') is not True:
     problems.append('atomic exclusive marker write is absent')
 if replay.get('fileAndDirectoryFsync') is not True:
     problems.append('marker fsync durability is absent')
 if not hasattr(safe_http, '_NoRedirect') or not callable(getattr(safe_http, 'open_authenticated', None)):
     problems.append('safe_http redirect refusal API is missing')
-print(f"PASS: activationBlocked={status.get('productionActivationBlocked')} rollbackResistant={replay.get('rollbackResistant')} build={status.get('buildSupportsLiveWrites')}")
+print(f"PASS: activationBlocked={status.get('productionActivationBlocked')} authority={replay.get('kind')} available={replay.get('available')} rollbackResistant={replay.get('rollbackResistant')} build={status.get('buildSupportsLiveWrites')}")
 for problem in problems:
     print(f'FAIL: {problem}')
 if problems:
@@ -916,6 +921,42 @@ then
 else
   fail 'NS3-M replay registry or activation boundary is red'
 fi
+
+section 'NS3-N macOS Keychain replay authority'
+for file in scripts/newsletter_studio/publishing/replay_authority.py \
+            tests/newsletter_studio/test_ns3n.py \
+            docs/programs/newsletter-studio-3n.md; do
+  check_file "$file"
+done
+for marker in 'class KeychainReplayAuthority' 'class FileReplayAuthority' 'default_replay_authority' \
+              'candidate:' 'authorization:'; do
+  grep -Fq -- "$marker" scripts/newsletter_studio/publishing/replay_authority.py \
+    && pass "replay authority covers ${marker}" || fail "replay authority missing ${marker}"
+done
+grep -Fq -- 'replay_authority_module' scripts/newsletter_studio/publishing/release_authority.py \
+  && pass 'release authority is wired to the replay authority' || fail 'release authority is not wired to the replay authority'
+grep -Fq -- 'release_replay_claim' scripts/newsletter_studio/publishing/production_release.py \
+  && pass 'executor releases only proven no-write claims' || fail 'executor claim-release wiring is missing'
+NS3N_RC=0
+NS3N_OUT=$(python3 - <<'PY'
+import sys
+from scripts.newsletter_studio.publishing import replay_authority
+
+status = replay_authority.default_replay_authority().status()
+print(f"authority={status.get('kind')} available={status.get('available')} rollbackResistant={status.get('rollbackResistant')} detail={status.get('detail')}")
+if status.get('kind') == 'macos-keychain' and status.get('available') is True and status.get('rollbackResistant') is True:
+    sys.exit(0)
+if status.get('available') is False:
+    sys.exit(2)
+sys.exit(1)
+PY
+) || NS3N_RC=$?
+printf '%s\n' "$NS3N_OUT"
+case "$NS3N_RC" in
+  0) pass 'macOS Keychain replay authority is available and rollback-resistant';;
+  2) warn 'macOS Keychain replay authority is unavailable in this environment; production activation remains blocked';;
+  *) fail 'macOS Keychain replay authority is present but not certified';;
+esac
 
 section 'Discoverability'
 grep -Fq -- 'newsletter-studio-3b.md' docs/programs/homeroom-newsletter-production-guide.md \

@@ -114,12 +114,14 @@ jobs:
           python3 tests/newsletter_studio/test_ns3l.py
           python3 tests/newsletter_studio/test_ns3m_http.py
           python3 tests/newsletter_studio/test_ns3m_replay.py
+          python3 tests/newsletter_studio/test_ns3n.py
           if python3 -c "import pytest" 2>/dev/null; then
             python3 -m pytest -q \
               tests/newsletter_studio/test_ns3k.py \
               tests/newsletter_studio/test_ns3l.py \
               tests/newsletter_studio/test_ns3m_http.py \
-              tests/newsletter_studio/test_ns3m_replay.py
+              tests/newsletter_studio/test_ns3m_replay.py \
+              tests/newsletter_studio/test_ns3n.py
           else
             echo "NOT RUN: pytest is not installed; direct invocations above are authoritative"
           fi

@@ -494,7 +494,7 @@ def replay_registry_status() -> dict[str, Any]:
         "certificationSource": authority.get("certificationSource"),
         "atomicExclusiveWrite": True,
         "fileAndDirectoryFsync": True,
-        "rollbackResistant": bool(authority.get("rollbackResistant")) if available else False,
+        "rollbackResistant": bool(available and authority.get("writePathProven")),
         "fullKeychainRestoreResistant": False,
         "rollbackLimitation": (
             "A normal .local restore does not remove macOS Keychain claims. A full Keychain "
@@ -565,7 +565,7 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
         "displayStatus": display,
         "liveReleaseAuthorized": False,
         "productionActivationBlocked": True,
-        "replayBlockerResolved": replay_available,
+        "replayBlockerResolved": bool(replay_available and replay_write_proven),
         "replayWritePathProven": replay_write_proven,
         "productionBuildCertified": False,
         "productionActivationBlockers": list(blockers),

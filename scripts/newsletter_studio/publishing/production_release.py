@@ -459,11 +459,15 @@ def execute_page_body_release(
                 report["readback"] = None
     finally:
         report["completedAt"] = _now()
-        if consumed_here and claim_token and (report.get("simulated") or (report["status"] == FAILED_STATUS and not wrote)):
-            # Only the attempt that actually consumed the authority may release
-            # its candidate claim. An ambiguous write or a restored .local retry
-            # that never consumed keeps the claim.
+        no_write = report.get("simulated") or (report["status"] == FAILED_STATUS and not wrote)
+        if no_write:
+            # The local claim is this attempt's own file and is always safe to
+            # clear after a proven no-write, including a pre-consume failure.
             _release_claim(claim)
+        if no_write and consumed_here and claim_token:
+            # Only the attempt that actually consumed the authority may release
+            # the Keychain candidate claim. An ambiguous write or a restored
+            # .local retry that never consumed keeps the Keychain claim.
             try:
                 report["replayClaimReleased"] = bool(release_authority.release_replay_claim(
                     authorization, replay_authority=replay_authority, claim_token=claim_token,

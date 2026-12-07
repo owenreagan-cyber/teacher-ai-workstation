@@ -282,7 +282,8 @@ def test_authority_status_reports_replay_certification_honestly() -> None:
     ok(status["liveReleaseAuthorized"] is False, "live release is claimed authorized")
     authority = status["replayRegistry"]["authority"]
     if authority.get("available"):
-        ok(status["replayBlockerResolved"] is True, "available replay authority is not reported resolved")
+        expected_resolved = bool(status["replayWritePathProven"])
+        ok(status["replayBlockerResolved"] is expected_resolved, "replay blocker resolution does not match write-path proof")
         display = status["displayStatus"]
         ok(
             "REPLAY AUTHORITY CERTIFIED" in display or "WRITE PATH UNPROVEN" in display or "KEY SETUP INCOMPLETE" in display,

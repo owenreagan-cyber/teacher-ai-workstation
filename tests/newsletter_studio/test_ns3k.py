@@ -628,6 +628,22 @@ def test_restored_local_state_cannot_release_a_prior_claim_without_consuming() -
     ok(authority._find(replay_authority.candidate_account(auth)) is not None, "the prior candidate claim was erased by reissue")
 
 
+def test_pre_consume_failure_releases_the_local_claim_and_allows_retry() -> None:
+    candidate = freeze(); approve(candidate)
+    private, public = keypair("keys-preconsume")
+    auth = issue(candidate, private, public)
+    writer = FakeWriter()
+    writer.page["body"] = "<p>page changed before the attempt</p>"
+    root = production_root("preconsume-release")
+    report = execute(auth, writer, private, public, root=root, candidate=candidate)
+    ok(report["status"] == "FAILED", f"pre-consume failure status: {report['status']}")
+    ok(not any((root / "claims").glob("*.json")), "local claim survived a pre-consume failure")
+    retry_writer = FakeWriter()
+    retry = execute(auth, retry_writer, private, public, root=root, candidate=candidate)
+    ok(retry["status"] == "SIMULATED_VERIFIED", f"retry after pre-consume failure: {retry['status']}")
+    ok(retry_writer.writes == 1, "retry after pre-consume failure did not perform exactly one write")
+
+
 def test_simulated_release_uses_local_test_authority_by_default() -> None:
     candidate = freeze(); approve(candidate)
     private, public = keypair("keys-sim-default-authority")

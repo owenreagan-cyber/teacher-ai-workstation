@@ -898,12 +898,11 @@ if status.get('liveReleaseAuthorized') is not False:
 if status.get('productionActivationBlocked') is not True:
     problems.append('production activation is not blocked')
 authority = replay.get('authority') or {}
-if authority.get('available'):
+if replay.get('writePathProven') is True:
     if replay.get('rollbackResistant') is not True:
-        problems.append('available replay authority is not rollback-resistant')
-else:
-    if replay.get('rollbackResistant') is not False:
-        problems.append('unavailable replay authority claims rollback resistance')
+        problems.append('write-proven replay authority is not rollback-resistant')
+elif replay.get('rollbackResistant') is not False:
+    problems.append('unproven replay authority claims rollback resistance')
 if replay.get('atomicExclusiveWrite') is not True:
     problems.append('atomic exclusive marker write is absent')
 if replay.get('fileAndDirectoryFsync') is not True:

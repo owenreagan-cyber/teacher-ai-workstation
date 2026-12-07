@@ -87,11 +87,11 @@ def test_corrupt_marker_is_reported_and_blocks_activation() -> None:
 def test_replay_authority_status_is_explicit() -> None:
     status = release_authority.replay_registry_status()
     authority = status["authority"]
-    if authority.get("available"):
-        ok(status["rollbackResistant"] is True, "available Keychain authority is not rollback-resistant")
+    if status.get("writePathProven"):
+        ok(status["rollbackResistant"] is True, "write-proven Keychain authority is not rollback-resistant")
         ok("full Keychain restore" in status["rollbackLimitation"], "Keychain rollback limit is not documented")
     else:
-        ok(status["rollbackResistant"] is False, "unavailable authority claims rollback resistance")
+        ok(status["rollbackResistant"] is False, "unproven authority claims rollback resistance")
     ok(status["productionActivationBlocked"] is True, "activation is not blocked")
     ok(status["atomicExclusiveWrite"] is True, "atomic exclusive write is not reported")
     ok(status["fileAndDirectoryFsync"] is True, "fsync durability is not reported")
@@ -245,11 +245,11 @@ def test_restoring_an_older_marker_copy_is_not_claimed_as_detected() -> None:
     # restore or owner deletion is still a limitation and must be stated.
     status = release_authority.replay_registry_status()
     authority = status["authority"]
-    if authority.get("available"):
-        ok(status["rollbackResistant"] is True, "available Keychain authority is not rollback-resistant")
+    if status.get("writePathProven"):
+        ok(status["rollbackResistant"] is True, "write-proven Keychain authority is not rollback-resistant")
         ok("full Keychain restore" in status["rollbackLimitation"], "Keychain rollback limit is not explicit")
     else:
-        ok(status["rollbackResistant"] is False, "unavailable authority claims rollback resistance")
+        ok(status["rollbackResistant"] is False, "unproven authority claims rollback resistance")
 
 
 def main() -> int:

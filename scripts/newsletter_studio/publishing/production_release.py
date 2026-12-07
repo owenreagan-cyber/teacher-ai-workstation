@@ -26,6 +26,7 @@ from scripts.newsletter_studio.publishing import approvals, audit, models, relea
 from scripts.newsletter_studio.publishing.models import PUBLISH_ROOT, PublishingError, _now, atomic_write, durable_exclusive_write, load_candidate, sha_text
 from scripts.newsletter_studio.publishing import replay_authority as replay_authority_module
 from scripts.newsletter_studio.publishing import transport as transport_boundary
+from scripts.newsletter_studio.publishing import write_capability
 from scripts.newsletter_studio.publishing.transport import LiveTransportUnavailable, OperationNotAuthorized
 
 PRODUCTION_ROOT = PUBLISH_ROOT / "production-releases"
@@ -102,6 +103,13 @@ class TrustedLivePageBodyWriter:
         expected_published: bool | None = None,
         expected_front_page: bool | None = None,
     ) -> dict[str, Any]:
+        write_capability.require_writer(
+            course_id=int(course_id),
+            page_id=str(page_id),
+            before_state_sha256=expected_before_sha256,
+            expected_published=expected_published,
+            expected_front_page=expected_front_page,
+        )
         # Re-read immediately before transmission so a page change in the
         # window between verification and write aborts without a PUT.
         if expected_published is None:
@@ -277,10 +285,6 @@ def execute_page_body_release(
     candidate_id: str,
     target: dict[str, Any],
     before_state_sha256: str,
-    public_key_path: str | Path | None = None,
-    now: datetime | None = None,
-    production_root: str | Path | None = None,
-    replay_authority: Any | None = None,
 ) -> dict[str, Any]:
     """Execute exactly one authorized PAGE_BODY_UPDATE through ``writer``.
 
@@ -288,12 +292,12 @@ def execute_page_body_release(
     ``TrustedLivePageBodyWriter`` is unavailable in this build; tests inject a
     fake writer and never reach Canvas.
     """
-    clock = now or datetime.now(timezone.utc)
-    root = _production_root(production_root)
+    clock = datetime.now(timezone.utc)
+    root = _production_root()
     candidate, directory = load_candidate(candidate_id)
     reasons = release_authority.validate_signed_authorization(
         authorization, candidate_id=candidate_id, target=target,
-        before_state_sha256=before_state_sha256, now=clock, public_key_path=public_key_path,
+        before_state_sha256=before_state_sha256, now=clock,
     )
     if reasons:
         raise ProductionReleaseError("; ".join(reasons), code="RELEASE_NOT_AUTHORIZED")
@@ -305,17 +309,15 @@ def execute_page_body_release(
             code="LIVE_WRITES_DISABLED",
         )
     live_writer = is_trusted_live_writer(writer)
-    if replay_authority is None:
-        replay_authority = (
-            replay_authority_module.default_replay_authority()
-            if live_writer
-            else replay_authority_module.FileReplayAuthority(root / "replay-authority-simulated")
-        )
-    if live_writer and getattr(replay_authority, "kind", "") != "macos-keychain":
-        raise ProductionReleaseError(
-            "a live release requires the macOS Keychain replay authority",
-            code="REPLAY_AUTHORITY_REQUIRED",
-        )
+    if live_writer:
+        authority = replay_authority_module.default_replay_authority()
+        if getattr(authority, "kind", "") != "macos-keychain":
+            raise ProductionReleaseError(
+                "a live release requires the macOS Keychain replay authority",
+                code="REPLAY_AUTHORITY_REQUIRED",
+            )
+    else:
+        authority = replay_authority_module.FileReplayAuthority(root / "replay-authority-simulated")
     audit.require_healthy()
     existing = _existing_release(root, candidate_id)
     if existing:
@@ -372,8 +374,8 @@ def execute_page_body_release(
             before_state_sha256=before_state_sha256, transport=report["transport"], result="VERIFIED",
             detail="production backup verified before write",
         )
-        replay_result = release_authority.consume_signed_authorization(
-            authorization, replay_authority=replay_authority,
+        replay_result = release_authority._consume_signed_authorization(
+            authorization, replay_authority=authority,
         )
         consumed_here = True
         claim_token = replay_result.get("claimToken")
@@ -383,6 +385,18 @@ def execute_page_body_release(
         if not approval:
             raise ProductionReleaseError("the underlying owner approval is missing", code="APPROVAL_MISSING")
         approvals.consume_nonce(approval, actor="production-release")
+        write_capability._mint(
+            authorization,
+            operation=str(authorization.get("operation") or ""),
+            course_id=int(target["courseId"]),
+            page_id=str(target["pageId"]),
+            page_slug=str(target.get("pageSlug")),
+            before_state_sha256=before_state_sha256,
+            expected_published=bool(target.get("published")),
+            expected_front_page=bool(target.get("frontPage")),
+            binding_sha256=replay_result.get("bindingSha256"),
+            _token=write_capability._MINT_TOKEN,
+        )
         report["writeAttempted"] = True
         audit.record(
             "OPERATION_ATTEMPTED", week=candidate["week"], candidate_id=candidate_id, scope=scopes.PAGE_BODY_UPDATE,
@@ -458,6 +472,7 @@ def execute_page_body_release(
             except Exception:  # noqa: BLE001
                 report["readback"] = None
     finally:
+        write_capability.clear()
         report["completedAt"] = _now()
         no_write = report.get("simulated") or (report["status"] == FAILED_STATUS and not wrote)
         if no_write:
@@ -470,7 +485,7 @@ def execute_page_body_release(
             # .local retry that never consumed keeps the Keychain claim.
             try:
                 report["replayClaimReleased"] = bool(release_authority.release_replay_claim(
-                    authorization, replay_authority=replay_authority, claim_token=claim_token,
+                    authorization, replay_authority=authority, claim_token=claim_token,
                 ))
             except Exception as exc:  # noqa: BLE001
                 report["replayClaimReleaseError"] = f"{getattr(exc, 'code', type(exc).__name__)}: {exc}"

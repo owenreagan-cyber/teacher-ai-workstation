@@ -53,7 +53,7 @@ def test_consumed_authorization_marker_survives_process_restart() -> None:
         create = (
             "from scripts.newsletter_studio.publishing import release_authority as ra, replay_authority as rpa;"
             f"a = rpa.FileReplayAuthority({home!r} + '/replay-authority');"
-            f"ra.consume_signed_authorization({{'authorizationId': '{AUTH_ID}', 'nonce': '{NONCE}'}}, replay_authority=a);"
+            f"ra._consume_signed_authorization({{'authorizationId': '{AUTH_ID}', 'nonce': '{NONCE}'}}, replay_authority=a);"
             f"print(ra.consumed_path('{AUTH_ID}'))"
         )
         created = subprocess.run([sys.executable, "-c", create], capture_output=True, text=True, env=env)
@@ -109,7 +109,7 @@ def test_concurrent_authorization_consumption_has_one_winner() -> None:
             def worker() -> None:
                 barrier.wait()
                 try:
-                    release_authority.consume_signed_authorization(
+                    release_authority._consume_signed_authorization(
                         {"authorizationId": AUTH_ID, "nonce": NONCE}, replay_authority=authority,
                     )
                     results.append("ok")
@@ -134,7 +134,7 @@ def test_existing_or_empty_marker_fails_closed() -> None:
         (consumed / f"{AUTH_ID}.json").write_bytes(b"")
         with mock.patch.object(release_authority, "AUTHORITY_ROOT", root):
             try:
-                release_authority.consume_signed_authorization({"authorizationId": AUTH_ID, "nonce": NONCE})
+                release_authority._consume_signed_authorization({"authorizationId": AUTH_ID, "nonce": NONCE})
                 ok(False, "empty marker did not block consumption")
             except release_authority.ReleaseAuthorityError as exc:
                 ok(exc.code == "AUTHORIZATION_REPLAY", f"empty marker code: {exc.code}")

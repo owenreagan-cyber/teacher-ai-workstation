@@ -181,12 +181,12 @@ def test_local_snapshot_restore_cannot_replay_through_keychain() -> None:
         authority = keychain_authority(keychain, lock)
         local_root = Path(local) / "release-authority"
         with mock.patch.object(release_authority, "AUTHORITY_ROOT", local_root):
-            first = release_authority.consume_signed_authorization(record(), replay_authority=authority)
+            first = release_authority._consume_signed_authorization(record(), replay_authority=authority)
             local_marker = Path(first["path"])
             ok(local_marker.exists(), "local evidence marker was not written")
             local_marker.unlink()  # simulate restoring .local to before consumption
             try:
-                release_authority.consume_signed_authorization(record(), replay_authority=authority)
+                release_authority._consume_signed_authorization(record(), replay_authority=authority)
                 ok(False, "restored .local state allowed a Keychain replay")
             except models.PublishingError as exc:
                 ok(exc.code == "AUTHORIZATION_REPLAY", f"restored-state replay code: {exc.code}")
@@ -306,9 +306,12 @@ def test_default_keychain_status_is_read_only() -> None:
     if authority.kind != "macos-keychain":
         NOT_RUN.append("default Keychain status (authority unavailable)")
         return
-    status = authority.status()
+    with mock.patch.object(authority, "_find") as find:
+        status = authority.status()
+    ok(not find.called, "login-Keychain status probe executed a Keychain search")
     ok(status["available"] is True, f"owner Keychain status is unavailable: {status}")
     ok(status["kind"] == "macos-keychain", "default authority is not the Keychain")
+    ok(status.get("loginProbe") == "not_run", "login Keychain was probed by status")
     ok(status["rollbackResistant"] is True, "owner Keychain authority is not rollback-resistant")
 
 

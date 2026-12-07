@@ -391,7 +391,7 @@ def validate_signed_authorization(
     return reasons
 
 
-def consume_signed_authorization(
+def _consume_signed_authorization(
     record: dict[str, Any],
     *,
     actor: str = "production-release",
@@ -435,6 +435,24 @@ def consume_signed_authorization(
         "bindingSha256": result.get("bindingSha256"),
         "claimToken": result.get("claimToken"),
     }
+
+
+def consume_signed_authorization(
+    record: dict[str, Any],
+    *,
+    actor: str = "production-release",
+) -> dict[str, Any]:
+    """Consume a signed capability using the pinned key and production Keychain.
+
+    This public entrypoint never arms a Canvas write capability. It validates the
+    signature against the pinned key and consumes the Keychain claim; the release
+    executor arms the one-use write context only after full candidate/target/
+    before-state/approval validation.
+    """
+    reasons = verify_authorization_signature(record)
+    if reasons:
+        raise ReleaseAuthorityError("; ".join(reasons), code="RELEASE_NOT_AUTHORIZED")
+    return _consume_signed_authorization(record, actor=actor, replay_authority=None)
 
 
 def release_replay_claim(

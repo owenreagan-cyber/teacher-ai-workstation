@@ -291,12 +291,20 @@ class KeychainReplayAuthority(_LockMixin):
     def status(self) -> dict[str, Any]:
         available = bool(self.cli) and platform.system() == "Darwin"
         detail = "macOS Keychain replay authority available" if available else "macOS Keychain replay authority is unavailable"
-        if available:
+        login_probe = "not_run"
+        if available and self.keychain_path is not None:
             try:
                 self._find("__ns3n_probe__")
+                login_probe = "ok"
             except ReplayAuthorityError as exc:
                 available = False
+                login_probe = "failed"
                 detail = f"macOS Keychain replay authority probe failed: {exc.code}"
+        elif available:
+            # Never query the owner's login Keychain for status: a search can
+            # raise a SecurityAgent password dialog. The actual release consume
+            # is the bounded owner-mediated Keychain action.
+            detail = "security CLI available; login Keychain not queried by status"
         write_path_proven = False
         certification_source = "read-only-probe"
         if available and CERTIFICATION_EVIDENCE.exists():
@@ -318,6 +326,7 @@ class KeychainReplayAuthority(_LockMixin):
             "available": available,
             "writePathProven": write_path_proven,
             "certificationSource": certification_source,
+            "loginProbe": login_probe,
             "service": self.service,
             "keychainPath": str(self.keychain_path) if self.keychain_path else "login",
             "rollbackResistant": available,

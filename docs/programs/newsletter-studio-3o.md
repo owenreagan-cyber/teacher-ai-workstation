@@ -3,7 +3,7 @@
 ```text
 Status: ENGINEERING GOLD / PROGRAM CLOSEOUT (NS3-A..NS3-O)
 Operational Keychain: CERTIFIED (isolated temporary Keychain) / REAL LOGIN-KEYCHAIN CONSUME NOT RUN
-Production artifact: CERTIFIED IN ISOLATION / LIVE RELEASE NOT AUTHORIZED
+Production artifact: MUST BE REBUILT FROM THE HARDENED REVISION (fa6febd artifact SUPERSEDED) / LIVE RELEASE NOT AUTHORIZED
 Live Canvas mutations: ZERO
 ```
 
@@ -112,6 +112,11 @@ The production artifact is built privately from the merged source revision:
 - artifact payload/tarball hashes and the Q2W9 packet are private under
   `.local/ns3o`, mode `0600`, not committed.
 
+The historical `ns3o-prod-fa6febd` artifact predates the closeout hardening
+(page-id alias, signed-body binding, abort-before-consume). It is superseded and
+must not be executed. Rebuild and re-certify the production artifact from the
+hardened revision before any release.
+
 The legacy environment prerequisites remain additional barriers for the
 canonical client, not a substitute for the signed capability and Keychain.
 
@@ -145,8 +150,9 @@ The owner must run a fresh read-only preflight immediately before any release.
 4. Run a fresh read-only preflight.
 5. Issue one short-lived signed `PAGE_BODY_UPDATE` capability with the exact
    confirmation phrase.
-6. Run the production artifact executor with `TrustedLivePageBodyWriter` and the
-   macOS Keychain replay authority.
+6. Rebuild and re-certify the production artifact from the hardened revision,
+   then run its executor with `TrustedLivePageBodyWriter` and the macOS
+   Keychain replay authority.
 7. Verify readback, published/front-page preservation, audit, and no
    announcements.
 

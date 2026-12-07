@@ -983,7 +983,7 @@ try:
 except write_capability.WriteCapabilityError:
     pass
 try:
-    write_capability.require_writer(course_id=26429, page_id='798104')
+    write_capability.require_writer(course_id=26429, page_id='798104', before_state_sha256='0' * 64)
     problems.append('writer accepted a PUT without a capability')
 except write_capability.WriteCapabilityError:
     pass

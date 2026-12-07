@@ -590,6 +590,7 @@ def test_live_writer_never_guesses_published_state() -> None:
             {"authorizationId": "rel-auth-" + "9" * 32},
             operation="UPDATE_PAGE_BODY", course_id=COURSE, page_id=PAGE_ID,
             page_slug=SLUG, before_state_sha256=models.sha_text(BEFORE),
+            html_sha256=models.sha_text(HTML),
             expected_published=True, expected_front_page=False,
             _token=write_capability._MINT_TOKEN,
         )

@@ -423,26 +423,35 @@ def consume_signed_authorization(
     except FileExistsError as exc:
         raise ReleaseAuthorityError("release authorization replay detected", code="AUTHORIZATION_REPLAY") from exc
     except OSError as exc:
-        raise ReleaseAuthorityError(
+        failure = ReleaseAuthorityError(
             "replay consumption recorded but local evidence could not be written",
             code="REPLAY_MARKER_FAILED",
-        ) from exc
+        )
+        failure.replay_result = result
+        raise failure from exc
     return {
         "path": str(path),
         "authority": result.get("authority"),
         "bindingSha256": result.get("bindingSha256"),
+        "claimToken": result.get("claimToken"),
     }
 
 
 def release_replay_claim(
     record: dict[str, Any],
     *,
+    claim_token: str,
     replay_authority: Any | None = None,
     proof: str = "FAILED_NO_WRITE",
 ) -> bool:
-    """Release only a proven-no-write candidate claim; never an ambiguous one."""
+    """Release only a candidate claim created by this consuming attempt.
+
+    The per-consumption claim token is the proof of ownership. An attempt that
+    never consumed (for example a before-state mismatch after a restored
+    ``.local``) has no token and cannot release a prior claim.
+    """
     authority = replay_authority or replay_authority_module.default_replay_authority()
-    return authority.release_candidate(record, proof=proof)
+    return authority.release_candidate(record, proof=proof, claim_token=claim_token)
 
 
 def _scan_consumed_markers(root: Path) -> tuple[int, list[str]]:
@@ -481,6 +490,8 @@ def replay_registry_status() -> dict[str, Any]:
         "authority": authority,
         "kind": authority.get("kind"),
         "available": available,
+        "writePathProven": bool(authority.get("writePathProven")),
+        "certificationSource": authority.get("certificationSource"),
         "atomicExclusiveWrite": True,
         "fileAndDirectoryFsync": True,
         "rollbackResistant": bool(authority.get("rollbackResistant")) if available else False,
@@ -520,6 +531,7 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
             private_reasons.append("owner private key does not match the pinned public key")
     replay = replay_registry_status()
     replay_available = bool(replay.get("available"))
+    replay_write_proven = bool(replay.get("writePathProven"))
     blockers = []
     if not _openssl():
         blockers.append("openssl is unavailable")
@@ -544,6 +556,8 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
         display = "ENGINEERING READY / KEY SETUP INCOMPLETE / LIVE RELEASE NOT AUTHORIZED"
     elif not replay_available:
         display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / REPLAY AUTHORITY UNAVAILABLE / PRODUCTION ACTIVATION BLOCKED / LIVE RELEASE NOT AUTHORIZED"
+    elif not replay_write_proven:
+        display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / REPLAY AUTHORITY AVAILABLE / WRITE PATH UNPROVEN / PRODUCTION ACTIVATION BLOCKED / LIVE RELEASE NOT AUTHORIZED"
     else:
         display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / REPLAY AUTHORITY CERTIFIED / PRODUCTION ACTIVATION BLOCKED / LIVE RELEASE NOT AUTHORIZED"
     return {
@@ -552,6 +566,7 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
         "liveReleaseAuthorized": False,
         "productionActivationBlocked": True,
         "replayBlockerResolved": replay_available,
+        "replayWritePathProven": replay_write_proven,
         "productionBuildCertified": False,
         "productionActivationBlockers": list(blockers),
         "replayRegistry": replay,

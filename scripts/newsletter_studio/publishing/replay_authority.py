@@ -23,9 +23,11 @@ import json
 import os
 import platform
 import re
+import secrets
 import shutil
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -38,9 +40,14 @@ from scripts.newsletter_studio.publishing.models import (
 
 SERVICE = "com.teacher-ai-workstation.newsletter.release-authority"
 SCHEMA_VERSION = 1
+REPO_ROOT = Path(__file__).resolve().parents[3]
+CERTIFICATION_EVIDENCE = REPO_ROOT / ".local" / "ns3n" / "keychain-certification.json"
 DEFAULT_STATE_DIR = Path.home() / "Library" / "Application Support" / "TeacherAIWorkstation" / "replay-authority"
 AUTHORIZATION_ID_RE = re.compile(r"rel-auth-[a-f0-9]{32}")
 SAFE_TOKEN_RE = re.compile(r"[^A-Za-z0-9._-]+")
+SECURITY_PATH = Path("/usr/bin/security")
+ALLOWED_RELEASE_PROOFS = frozenset({"FAILED_NO_WRITE"})
+CERTIFICATION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 
 BINDING_FIELDS = (
     "authorizationId",
@@ -106,6 +113,7 @@ def _payload(record: dict[str, Any], *, actor: str) -> dict[str, Any]:
         "candidateId": record.get("candidateId"),
         "operation": record.get("operation"),
         "bindingSha256": binding_sha256(record),
+        "claimToken": secrets.token_hex(32),
         "consumedAt": _now(),
         "actor": actor,
     }
@@ -166,7 +174,7 @@ class KeychainReplayAuthority(_LockMixin):
         self.keychain_path = Path(keychain_path).expanduser() if keychain_path else None
         self.lock_path = Path(lock_path).expanduser() if lock_path else DEFAULT_STATE_DIR / "authority.lock"
         self.timeout_seconds = timeout_seconds
-        self.cli = shutil.which("security")
+        self.cli = str(SECURITY_PATH) if SECURITY_PATH.exists() else shutil.which("security")
 
     def _args(self, args: list[str]) -> list[str]:
         if not self.cli:
@@ -180,6 +188,7 @@ class KeychainReplayAuthority(_LockMixin):
         try:
             return subprocess.run(
                 self._args(args), capture_output=True, text=True, timeout=15, check=False,
+                stdin=subprocess.DEVNULL,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ReplayAuthorityError("replay authority command failed", code="REPLAY_AUTHORITY_UNAVAILABLE") from exc
@@ -253,24 +262,28 @@ class KeychainReplayAuthority(_LockMixin):
                 "authority": self.kind,
                 "authorizationId": payload["authorizationId"],
                 "bindingSha256": binding_sha,
+                "claimToken": payload["claimToken"],
                 "candidateAccount": candidate,
                 "consumedAt": payload["consumedAt"],
             }
         finally:
             self._release_lock(fd)
 
-    def release_candidate(self, record: dict[str, Any], *, proof: str) -> bool:
-        if not proof:
-            raise ReplayAuthorityError("candidate release requires a proof marker", code="REPLAY_AUTHORITY_BAD_BINDING")
+    def release_candidate(self, record: dict[str, Any], *, proof: str, claim_token: str) -> bool:
+        if proof not in ALLOWED_RELEASE_PROOFS or not claim_token:
+            raise ReplayAuthorityError("candidate release requires the approved proof and consuming claim token", code="REPLAY_AUTHORITY_BAD_BINDING")
         candidate = candidate_account(record)
-        expected = _payload(record, actor="release-candidate-cleanup")
         fd = self._acquire_lock()
         try:
             existing = self._find(candidate)
             if existing is None:
                 return False
-            if existing.get("authorizationId") != expected["authorizationId"] or existing.get("bindingSha256") != expected["bindingSha256"]:
-                raise ReplayAuthorityError("candidate claim does not match this authorization", code="REPLAY_AUTHORITY_CORRUPT")
+            if (
+                existing.get("authorizationId") != record.get("authorizationId")
+                or existing.get("bindingSha256") != binding_sha256(record)
+                or existing.get("claimToken") != claim_token
+            ):
+                raise ReplayAuthorityError("candidate claim does not match this consuming attempt", code="REPLAY_AUTHORITY_CLAIM_MISMATCH")
             return self._delete(candidate)
         finally:
             self._release_lock(fd)
@@ -284,9 +297,27 @@ class KeychainReplayAuthority(_LockMixin):
             except ReplayAuthorityError as exc:
                 available = False
                 detail = f"macOS Keychain replay authority probe failed: {exc.code}"
+        write_path_proven = False
+        certification_source = "read-only-probe"
+        if available and CERTIFICATION_EVIDENCE.exists():
+            try:
+                evidence = json.loads(CERTIFICATION_EVIDENCE.read_text(encoding="utf-8"))
+                executed = datetime.fromisoformat(str(evidence.get("executedAt") or "").replace("Z", "+00:00"))
+                age = (datetime.now(timezone.utc) - executed).total_seconds()
+                if (
+                    evidence.get("status") == "CERTIFIED"
+                    and evidence.get("keychain") == "isolated-temp-keychain"
+                    and 0 <= age <= CERTIFICATION_MAX_AGE_SECONDS
+                ):
+                    write_path_proven = True
+                    certification_source = "isolated-temp-keychain-tests"
+            except (OSError, json.JSONDecodeError):
+                write_path_proven = False
         return {
             "kind": self.kind,
             "available": available,
+            "writePathProven": write_path_proven,
+            "certificationSource": certification_source,
             "service": self.service,
             "keychainPath": str(self.keychain_path) if self.keychain_path else "login",
             "rollbackResistant": available,
@@ -362,24 +393,28 @@ class FileReplayAuthority(_LockMixin):
                 "authority": self.kind,
                 "authorizationId": payload["authorizationId"],
                 "bindingSha256": binding_sha,
+                "claimToken": payload["claimToken"],
                 "candidateAccount": candidate,
                 "consumedAt": payload["consumedAt"],
             }
         finally:
             self._release_lock(fd)
 
-    def release_candidate(self, record: dict[str, Any], *, proof: str) -> bool:
-        if not proof:
-            raise ReplayAuthorityError("candidate release requires a proof marker", code="REPLAY_AUTHORITY_BAD_BINDING")
+    def release_candidate(self, record: dict[str, Any], *, proof: str, claim_token: str) -> bool:
+        if proof not in ALLOWED_RELEASE_PROOFS or not claim_token:
+            raise ReplayAuthorityError("candidate release requires the approved proof and consuming claim token", code="REPLAY_AUTHORITY_BAD_BINDING")
         candidate = candidate_account(record)
-        expected = _payload(record, actor="release-candidate-cleanup")
         fd = self._acquire_lock()
         try:
             existing = self._find(candidate)
             if existing is None:
                 return False
-            if existing.get("authorizationId") != expected["authorizationId"] or existing.get("bindingSha256") != expected["bindingSha256"]:
-                raise ReplayAuthorityError("candidate claim does not match this authorization", code="REPLAY_AUTHORITY_CORRUPT")
+            if (
+                existing.get("authorizationId") != record.get("authorizationId")
+                or existing.get("bindingSha256") != binding_sha256(record)
+                or existing.get("claimToken") != claim_token
+            ):
+                raise ReplayAuthorityError("candidate claim does not match this consuming attempt", code="REPLAY_AUTHORITY_CLAIM_MISMATCH")
             try:
                 self._path(candidate).unlink()
                 return True
@@ -394,6 +429,8 @@ class FileReplayAuthority(_LockMixin):
             "available": True,
             "service": "file-test",
             "keychainPath": str(self.root),
+            "writePathProven": False,
+            "certificationSource": "test-only",
             "rollbackResistant": False,
             "fullKeychainRestoreResistant": False,
             "productionActivationBlocked": True,
@@ -408,7 +445,7 @@ class UnavailableReplayAuthority:
     def consume(self, record: dict[str, Any], *, actor: str = "production-release") -> dict[str, Any]:
         raise ReplayAuthorityError("replay authority is unavailable", code="REPLAY_AUTHORITY_UNAVAILABLE")
 
-    def release_candidate(self, record: dict[str, Any], *, proof: str) -> bool:
+    def release_candidate(self, record: dict[str, Any], *, proof: str, claim_token: str = "") -> bool:
         return False
 
     def status(self) -> dict[str, Any]:
@@ -417,6 +454,8 @@ class UnavailableReplayAuthority:
             "available": False,
             "service": SERVICE,
             "keychainPath": "unavailable",
+            "writePathProven": False,
+            "certificationSource": "unavailable",
             "rollbackResistant": False,
             "fullKeychainRestoreResistant": False,
             "productionActivationBlocked": True,
@@ -426,6 +465,6 @@ class UnavailableReplayAuthority:
 
 def default_replay_authority() -> Any:
     """Return the production replay authority, or a fail-closed unavailable one."""
-    if platform.system() == "Darwin" and shutil.which("security"):
+    if platform.system() == "Darwin" and (SECURITY_PATH.exists() or shutil.which("security")):
         return KeychainReplayAuthority()
     return UnavailableReplayAuthority()

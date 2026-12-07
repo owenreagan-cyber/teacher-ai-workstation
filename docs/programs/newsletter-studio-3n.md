@@ -2,6 +2,7 @@
 
 ```text
 Status: ENGINEERING CERTIFIED / TRUST ANCHOR VERIFIED / REPLAY AUTHORITY CERTIFIED
+Certification source: isolated temporary-Keychain tests (7-day evidence TTL)
 Production activation: BLOCKED (build activation mission not performed)
 Live release: NOT AUTHORIZED
 Live Canvas mutations: ZERO
@@ -71,6 +72,12 @@ temporary keychain, not the login Keychain:
 A normal `.local` restore does not touch the Keychain. A consumed capability
 therefore remains consumed even if the entire local application state is
 restored.
+
+The status command does not write to the login Keychain. It trusts the
+`CERTIFIED` status only when a fresh private evidence file from the isolated
+temporary-Keychain tests exists (`.local/ns3n/keychain-certification.json`,
+7-day TTL). Without that evidence it reports `AVAILABLE / WRITE PATH UNPROVEN`,
+not `CERTIFIED`.
 
 ## 4. Atomicity and concurrency
 
@@ -173,13 +180,15 @@ the production service.
 | Locked Keychain fails closed | PASS |
 | `.local` restore cannot replay through Keychain | PASS |
 | Cross-process consumers: one winner | PASS |
+| Keychain add is atomic with independent locks | PASS |
 | Proven no-write candidate release is binding-scoped | PASS |
 | Payload contains no Canvas token/private key | PASS |
 | Login Keychain status probe is read-only | PASS |
 | Live release with a test authority rejected | PASS |
 
-On non-macOS or without the `security` CLI, the Keychain tests report
-`NOT RUN`; the file authority tests still run.
+`test_ns3n.py` has 12 tests (the actual Keychain subset runs on macOS). On
+non-macOS or without the `security` CLI, the Keychain tests report `NOT RUN`;
+the file authority and status-contract tests still run.
 
 ## 10. Production build readiness
 
@@ -191,7 +200,7 @@ Status:
 ```text
 ENGINEERING CERTIFIED
 TRUST ANCHOR VERIFIED
-REPLAY AUTHORITY CERTIFIED
+REPLAY AUTHORITY CERTIFIED (isolated temporary-Keychain evidence)
 PRODUCTION ACTIVATION BLOCKED — build activation mission not performed
 LIVE RELEASE NOT AUTHORIZED
 ```

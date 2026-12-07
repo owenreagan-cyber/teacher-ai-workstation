@@ -193,6 +193,36 @@ def test_local_snapshot_restore_cannot_replay_through_keychain() -> None:
 
 
 @keychain_test
+@keychain_test
+def test_keychain_add_is_atomic_without_a_shared_lock() -> None:
+    with isolated_keychain() as (keychain, lock):
+        # Independent lock files prove the Keychain create-if-absent operation is
+        # the single-winner gate, not merely the process lock.
+        authorities = [
+            replay_authority.KeychainReplayAuthority(
+                keychain_path=keychain, lock_path=lock.parent / f"lock-{index}", timeout_seconds=5, service=TEST_SERVICE,
+            )
+            for index in range(4)
+        ]
+        results: list[str] = []
+        barrier = threading.Barrier(len(authorities))
+
+        def worker(authority) -> None:
+            barrier.wait()
+            try:
+                authority.consume(record(), actor="independent-lock")
+                results.append("ok")
+            except models.PublishingError as exc:
+                results.append(exc.code)
+
+        threads = [threading.Thread(target=worker, args=(authority,)) for authority in authorities]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        ok(results.count("ok") == 1, f"expected one Keychain add winner without a shared lock, got {results}")
+
+
 def test_keychain_cross_process_has_one_winner() -> None:
     with isolated_keychain() as (keychain, lock):
         script = (
@@ -217,8 +247,14 @@ def test_keychain_cross_process_has_one_winner() -> None:
 def test_keychain_release_candidate_only_clears_matching_claim() -> None:
     with isolated_keychain() as (keychain, lock):
         authority = keychain_authority(keychain, lock)
-        authority.consume(record())
-        ok(authority.release_candidate(record(), proof="FAILED_NO_WRITE") is True, "matching candidate claim was not released")
+        consumed = authority.consume(record())
+        try:
+            authority.release_candidate(record(), proof="FAILED_NO_WRITE", claim_token="0" * 64)
+            ok(False, "a wrong claim token released the candidate claim")
+        except models.PublishingError as exc:
+            ok(exc.code == "REPLAY_AUTHORITY_CLAIM_MISMATCH", f"wrong token code: {exc.code}")
+        ok(authority._find(replay_authority.candidate_account(record())) is not None, "wrong token deleted the claim")
+        ok(authority.release_candidate(record(), proof="FAILED_NO_WRITE", claim_token=consumed["claimToken"]) is True, "matching candidate claim was not released")
         ok(authority._find(replay_authority.candidate_account(record())) is None, "candidate claim survived release")
         ok(authority._find(replay_authority.authorization_account(record())) is not None, "consumed authorization was deleted")
         try:
@@ -247,7 +283,11 @@ def test_authority_status_reports_replay_certification_honestly() -> None:
     authority = status["replayRegistry"]["authority"]
     if authority.get("available"):
         ok(status["replayBlockerResolved"] is True, "available replay authority is not reported resolved")
-        ok("REPLAY AUTHORITY CERTIFIED" in status["displayStatus"], "certified replay authority is not displayed")
+        display = status["displayStatus"]
+        ok(
+            "REPLAY AUTHORITY CERTIFIED" in display or "WRITE PATH UNPROVEN" in display or "KEY SETUP INCOMPLETE" in display,
+            "available replay authority is not displayed honestly",
+        )
     else:
         ok(status["replayBlockerResolved"] is False, "unavailable replay authority is reported resolved")
         # On a machine without the owner key, the display correctly prioritizes
@@ -290,6 +330,26 @@ def main() -> int:
         for item in FAILURES:
             print(f"  - {item}")
         return 1
+    if KEYCHAIN_AVAILABLE and not NOT_RUN:
+        evidence_dir = REPO_ROOT / ".local" / "ns3n"
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            evidence_dir.chmod(0o700)
+        except OSError:
+            pass
+        evidence = {
+            "schemaVersion": 1,
+            "phase": "NS3-N",
+            "status": "CERTIFIED",
+            "keychain": "isolated-temp-keychain",
+            "executedAt": models._now(),
+            "tests": len(tests),
+            "liveCanvasMutationCount": 0,
+        }
+        path = evidence_dir / "keychain-certification.json"
+        path.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+        path.chmod(0o600)
+        print(f"EVIDENCE {path}")
     print(f"PASS {len(tests)} NS3-N replay-authority tests ({len(NOT_RUN)} NOT RUN)")
     return 0
 

@@ -605,6 +605,42 @@ def test_live_release_requires_the_macos_keychain_authority() -> None:
         production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = old
 
 
+def test_restored_local_state_cannot_release_a_prior_claim_without_consuming() -> None:
+    candidate = freeze(); approve(candidate)
+    private, public = keypair("keys-claim-token")
+    auth = issue(candidate, private, public)
+    authority = replay_authority.FileReplayAuthority(WORK / "claim-token-authority")
+    authority.consume(auth)  # prior live/ambiguous claim
+    # A restored .local has no report/claim; the retry fails before consuming.
+    writer = FakeWriter()
+    writer.page["body"] = "<p>teacher changed the page after the prior attempt</p>"
+    report = execute(auth, writer, private, public, root=production_root("claim-token-retry"), candidate=candidate, replay_authority=authority)
+    ok(report["status"] == "FAILED", f"retry status: {report['status']}")
+    ok(not report.get("replayClaimReleased"), "a failed retry released a claim it did not create")
+    ok(authority._find(replay_authority.candidate_account(auth)) is not None, "the prior candidate claim was erased")
+    approve(candidate)
+    second = issue(candidate, private, public)
+    reissue_writer = FakeWriter()
+    reissue = execute(second, reissue_writer, private, public, root=production_root("claim-token-reissue"), candidate=candidate, replay_authority=authority)
+    ok(reissue["status"] == "FAILED", f"candidate reissue status: {reissue['status']}")
+    ok(any("RELEASE_ALREADY_EXISTS" in error for error in reissue["errors"]), "candidate reissue was not refused")
+    ok(reissue_writer.writes == 0, "candidate reissue performed a write")
+    ok(authority._find(replay_authority.candidate_account(auth)) is not None, "the prior candidate claim was erased by reissue")
+
+
+def test_simulated_release_uses_local_test_authority_by_default() -> None:
+    candidate = freeze(); approve(candidate)
+    private, public = keypair("keys-sim-default-authority")
+    auth = issue(candidate, private, public)
+    report = production_release.execute_page_body_release(
+        auth, writer=FakeWriter(), candidate_id=candidate["candidateId"], target=target(),
+        before_state_sha256=models.sha_text(BEFORE), public_key_path=public, now=NOW,
+        production_root=production_root("sim-default-authority"),
+    )
+    ok(report["status"] == "SIMULATED_VERIFIED", f"simulated status: {report['status']}")
+    ok(report["replayAuthority"] == "file-test", f"simulated default authority: {report['replayAuthority']}")
+
+
 def test_authorization_survives_process_restart() -> None:
     candidate = freeze(); approve(candidate)
     private, public = keypair("keys-restart")

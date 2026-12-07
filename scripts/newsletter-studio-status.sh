@@ -943,9 +943,11 @@ import sys
 from scripts.newsletter_studio.publishing import replay_authority
 
 status = replay_authority.default_replay_authority().status()
-print(f"authority={status.get('kind')} available={status.get('available')} rollbackResistant={status.get('rollbackResistant')} detail={status.get('detail')}")
-if status.get('kind') == 'macos-keychain' and status.get('available') is True and status.get('rollbackResistant') is True:
+print(f"authority={status.get('kind')} available={status.get('available')} writePathProven={status.get('writePathProven')} rollbackResistant={status.get('rollbackResistant')} detail={status.get('detail')}")
+if status.get('kind') == 'macos-keychain' and status.get('available') is True and status.get('rollbackResistant') is True and status.get('writePathProven') is True:
     sys.exit(0)
+if status.get('kind') == 'macos-keychain' and status.get('available') is True:
+    sys.exit(2)
 if status.get('available') is False:
     sys.exit(2)
 sys.exit(1)
@@ -954,7 +956,7 @@ PY
 printf '%s\n' "$NS3N_OUT"
 case "$NS3N_RC" in
   0) pass 'macOS Keychain replay authority is available and rollback-resistant';;
-  2) warn 'macOS Keychain replay authority is unavailable in this environment; production activation remains blocked';;
+  2) warn 'macOS Keychain replay authority is available but its write path is not certified by test evidence; production activation remains blocked';;
   *) fail 'macOS Keychain replay authority is present but not certified';;
 esac
 

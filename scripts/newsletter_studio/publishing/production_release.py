@@ -304,13 +304,18 @@ def execute_page_body_release(
             "live transport is not available in this build; no write was attempted",
             code="LIVE_WRITES_DISABLED",
         )
-    if is_trusted_live_writer(writer):
-        authority = replay_authority or replay_authority_module.default_replay_authority()
-        if getattr(authority, "kind", "") != "macos-keychain":
-            raise ProductionReleaseError(
-                "a live release requires the macOS Keychain replay authority",
-                code="REPLAY_AUTHORITY_REQUIRED",
-            )
+    live_writer = is_trusted_live_writer(writer)
+    if replay_authority is None:
+        replay_authority = (
+            replay_authority_module.default_replay_authority()
+            if live_writer
+            else replay_authority_module.FileReplayAuthority(root / "replay-authority-simulated")
+        )
+    if live_writer and getattr(replay_authority, "kind", "") != "macos-keychain":
+        raise ProductionReleaseError(
+            "a live release requires the macOS Keychain replay authority",
+            code="REPLAY_AUTHORITY_REQUIRED",
+        )
     audit.require_healthy()
     existing = _existing_release(root, candidate_id)
     if existing:
@@ -353,6 +358,8 @@ def execute_page_body_release(
     partial_display = "PARTIAL / UNKNOWN" if is_live_writer else "SIMULATED PARTIAL / UNKNOWN"
     report["simulated"] = not is_live_writer
     wrote = False
+    consumed_here = False
+    claim_token: str | None = None
     try:
         current = writer.get_page(int(target["courseId"]), str(target["pageId"]))
         checks = _page_checks(current, candidate=candidate, target=target, before_sha=before_state_sha256)
@@ -368,6 +375,8 @@ def execute_page_body_release(
         replay_result = release_authority.consume_signed_authorization(
             authorization, replay_authority=replay_authority,
         )
+        consumed_here = True
+        claim_token = replay_result.get("claimToken")
         report["replayAuthority"] = replay_result.get("authority")
         report["replayBindingSha256"] = replay_result.get("bindingSha256")
         approval = approvals.load_approval(candidate_id, scopes.PAGE_BODY_UPDATE)
@@ -427,6 +436,12 @@ def execute_page_body_release(
                 detail=f"readback mismatch: {checks}",
             )
     except Exception as exc:  # noqa: BLE001
+        replay_result = getattr(exc, "replay_result", None)
+        if isinstance(replay_result, dict):
+            consumed_here = True
+            claim_token = replay_result.get("claimToken")
+            report["replayAuthority"] = replay_result.get("authority")
+            report["replayBindingSha256"] = replay_result.get("bindingSha256")
         if isinstance(exc, (WriteNotSent, BeforeStateChanged)):
             wrote = False
         report["status"] = PARTIAL_STATUS if wrote else FAILED_STATUS
@@ -444,13 +459,14 @@ def execute_page_body_release(
                 report["readback"] = None
     finally:
         report["completedAt"] = _now()
-        if report.get("simulated") or (report["status"] == FAILED_STATUS and not wrote):
-            # A simulated rehearsal and a proven no-write failure must not leave
-            # a candidate claim behind. An ambiguous write keeps its claim.
+        if consumed_here and claim_token and (report.get("simulated") or (report["status"] == FAILED_STATUS and not wrote)):
+            # Only the attempt that actually consumed the authority may release
+            # its candidate claim. An ambiguous write or a restored .local retry
+            # that never consumed keeps the claim.
             _release_claim(claim)
             try:
                 report["replayClaimReleased"] = bool(release_authority.release_replay_claim(
-                    authorization, replay_authority=replay_authority,
+                    authorization, replay_authority=replay_authority, claim_token=claim_token,
                 ))
             except Exception as exc:  # noqa: BLE001
                 report["replayClaimReleaseError"] = f"{getattr(exc, 'code', type(exc).__name__)}: {exc}"

@@ -45,6 +45,9 @@ def ok(condition: bool, message: str) -> None:
 
 def keychain_test(func):
     def wrapper():
+        import os
+        if os.environ.get("NS3N_RUN_LIVE_KEYCHAIN_TESTS") != "1":
+            raise unittest.SkipTest("Live Keychain test disabled")
         if not KEYCHAIN_AVAILABLE:
             raise unittest.SkipTest("macOS Keychain unavailable")
         func()
@@ -85,6 +88,9 @@ def record(authorization_id: str = AUTH_ID, **overrides):
 
 @contextlib.contextmanager
 def isolated_keychain():
+    import os
+    if os.environ.get("NS3N_RUN_LIVE_KEYCHAIN_TESTS") != "1":
+        raise unittest.SkipTest("Live Keychain fixture disabled")
     tmp = Path(tempfile.mkdtemp(prefix="ns3n-keychain-"))
     keychain = tmp / "ns3n-test.keychain-db"
     password = secrets.token_hex(16)
@@ -277,27 +283,54 @@ def test_keychain_payload_has_no_canvas_token_or_private_key() -> None:
 
 
 def test_authority_status_reports_replay_certification_honestly() -> None:
-    status = release_authority.authority_status()
-    ok(status["productionActivationBlocked"] is True, "production activation is not blocked")
-    ok(status["liveReleaseAuthorized"] is False, "live release is claimed authorized")
-    authority = status["replayRegistry"]["authority"]
-    if authority.get("available"):
-        expected_resolved = bool(status["replayWritePathProven"])
-        ok(status["replayBlockerResolved"] is expected_resolved, "replay blocker resolution does not match write-path proof")
-        display = status["displayStatus"]
-        ok(
-            "REPLAY AUTHORITY CERTIFIED" in display or "WRITE PATH UNPROVEN" in display or "KEY SETUP INCOMPLETE" in display,
-            "available replay authority is not displayed honestly",
-        )
-    else:
-        ok(status["replayBlockerResolved"] is False, "unavailable replay authority is reported resolved")
-        # On a machine without the owner key, the display correctly prioritizes
-        # KEY SETUP INCOMPLETE; both are honest non-certified states.
-        display = status["displayStatus"]
-        ok(
-            "REPLAY AUTHORITY UNAVAILABLE" in display or "KEY SETUP INCOMPLETE" in display,
-            "unavailable replay authority or key setup is not displayed",
-        )
+    from unittest.mock import patch
+
+    scenarios = (
+        (False, False),
+        (True, False),
+        (True, True),
+    )
+
+    for available, write_proven in scenarios:
+        class FakeReplayAuthority:
+            def status(self):
+                return {
+                    "kind": "macos-keychain" if available else "unavailable",
+                    "available": available,
+                    "writePathProven": write_proven,
+                    "rollbackResistant": available,
+                    "certificationSource": "synthetic-test",
+                    "productionActivationBlocked": True,
+                    "detail": "synthetic noninteractive test",
+                }
+
+        with patch.object(
+            replay_authority,
+            "default_replay_authority",
+            return_value=FakeReplayAuthority(),
+        ):
+            status = release_authority.authority_status()
+
+        ok(status["productionActivationBlocked"] is True, "production activation is not blocked")
+        ok(status["liveReleaseAuthorized"] is False, "live release is claimed authorized")
+        authority = status["replayRegistry"]["authority"]
+        if authority.get("available"):
+            expected_resolved = bool(status["replayWritePathProven"])
+            ok(status["replayBlockerResolved"] is expected_resolved, "replay blocker resolution does not match write-path proof")
+            display = status["displayStatus"]
+            ok(
+                "REPLAY AUTHORITY CERTIFIED" in display or "WRITE PATH UNPROVEN" in display or "KEY SETUP INCOMPLETE" in display,
+                "available replay authority is not displayed honestly",
+            )
+        else:
+            ok(status["replayBlockerResolved"] is False, "unavailable replay authority is reported resolved")
+            # On a machine without the owner key, the display correctly prioritizes
+            # KEY SETUP INCOMPLETE; both are honest non-certified states.
+            display = status["displayStatus"]
+            ok(
+                "REPLAY AUTHORITY UNAVAILABLE" in display or "KEY SETUP INCOMPLETE" in display,
+                "unavailable replay authority or key setup is not displayed",
+            )
 
 
 @keychain_test

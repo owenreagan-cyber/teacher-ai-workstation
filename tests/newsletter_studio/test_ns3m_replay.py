@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.newsletter_studio.publishing import approvals, front_page, models, production_release, release, release_authority  # noqa: E402
+from scripts.newsletter_studio.publishing import approvals, front_page, models, production_release, release, release_authority, replay_authority  # noqa: E402
 
 FAILURES: list[str] = []
 AUTH_ID = "rel-auth-" + "a" * 32
@@ -51,8 +51,9 @@ def test_consumed_authorization_marker_survives_process_restart() -> None:
         env["NEWSLETTER_STUDIO_HOME"] = home
         env["PYTHONPATH"] = str(REPO_ROOT)
         create = (
-            "from scripts.newsletter_studio.publishing import release_authority as ra;"
-            f"ra.consume_signed_authorization({{'authorizationId': '{AUTH_ID}', 'nonce': '{NONCE}'}});"
+            "from scripts.newsletter_studio.publishing import release_authority as ra, replay_authority as rpa;"
+            f"a = rpa.FileReplayAuthority({home!r} + '/replay-authority');"
+            f"ra.consume_signed_authorization({{'authorizationId': '{AUTH_ID}', 'nonce': '{NONCE}'}}, replay_authority=a);"
             f"print(ra.consumed_path('{AUTH_ID}'))"
         )
         created = subprocess.run([sys.executable, "-c", create], capture_output=True, text=True, env=env)
@@ -83,9 +84,14 @@ def test_corrupt_marker_is_reported_and_blocks_activation() -> None:
             ok(any("corrupt" in blocker for blocker in authority["blockers"]), "corrupt blocker is missing")
 
 
-def test_rollback_resistance_is_explicitly_false() -> None:
+def test_replay_authority_status_is_explicit() -> None:
     status = release_authority.replay_registry_status()
-    ok(status["rollbackResistant"] is False, "local registry falsely claims rollback resistance")
+    authority = status["authority"]
+    if status.get("writePathProven"):
+        ok(status["rollbackResistant"] is True, "write-proven Keychain authority is not rollback-resistant")
+        ok("full Keychain restore" in status["rollbackLimitation"], "Keychain rollback limit is not documented")
+    else:
+        ok(status["rollbackResistant"] is False, "unproven authority claims rollback resistance")
     ok(status["productionActivationBlocked"] is True, "activation is not blocked")
     ok(status["atomicExclusiveWrite"] is True, "atomic exclusive write is not reported")
     ok(status["fileAndDirectoryFsync"] is True, "fsync durability is not reported")
@@ -95,6 +101,7 @@ def test_rollback_resistance_is_explicitly_false() -> None:
 def test_concurrent_authorization_consumption_has_one_winner() -> None:
     with tempfile.TemporaryDirectory(prefix="ns3m-race-") as tmp:
         root = Path(tmp) / "release-authority"
+        authority = replay_authority.FileReplayAuthority(Path(tmp) / "replay-authority")
         with mock.patch.object(release_authority, "AUTHORITY_ROOT", root):
             results: list[str] = []
             barrier = threading.Barrier(8)
@@ -102,9 +109,11 @@ def test_concurrent_authorization_consumption_has_one_winner() -> None:
             def worker() -> None:
                 barrier.wait()
                 try:
-                    release_authority.consume_signed_authorization({"authorizationId": AUTH_ID, "nonce": NONCE})
+                    release_authority.consume_signed_authorization(
+                        {"authorizationId": AUTH_ID, "nonce": NONCE}, replay_authority=authority,
+                    )
                     results.append("ok")
-                except release_authority.ReleaseAuthorityError as exc:
+                except models.PublishingError as exc:
                     results.append(exc.code)
 
             threads = [threading.Thread(target=worker) for _ in range(8)]
@@ -232,11 +241,15 @@ def test_legacy_announcement_and_rollback_paths_reject_live_transports() -> None
 
 
 def test_restoring_an_older_marker_copy_is_not_claimed_as_detected() -> None:
-    # The local registry cannot detect a whole-tree rollback. The status must
-    # say so explicitly rather than implying rollback resistance.
+    # A .local restore does not remove Keychain claims, but a full Keychain
+    # restore or owner deletion is still a limitation and must be stated.
     status = release_authority.replay_registry_status()
-    ok("Restoring an older .local state tree" in status["rollbackLimitation"], "rollback limitation is not explicit")
-    ok(status["rollbackResistant"] is False, "rollback resistance is overstated")
+    authority = status["authority"]
+    if status.get("writePathProven"):
+        ok(status["rollbackResistant"] is True, "write-proven Keychain authority is not rollback-resistant")
+        ok("full Keychain restore" in status["rollbackLimitation"], "Keychain rollback limit is not explicit")
+    else:
+        ok(status["rollbackResistant"] is False, "unproven authority claims rollback resistance")
 
 
 def main() -> int:

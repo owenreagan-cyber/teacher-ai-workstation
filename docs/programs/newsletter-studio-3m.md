@@ -6,6 +6,12 @@ As of: 2026-12-06 (owner machine)
 Live Canvas mutations: ZERO
 ```
 
+> NS3-N supersedes the replay-registry limitation below: a macOS Keychain
+> candidate + authorization claim is now the authoritative replay record, so a
+> normal `.local` restore cannot restore a consumed capability. See
+> `docs/programs/newsletter-studio-3n.md`. Production activation remains blocked
+> on a separate reviewed build-activation mission.
+
 NS3-M closes the NS3-L security gaps without activating live publication:
 
 - authenticated Canvas requests now refuse every redirect and every environment

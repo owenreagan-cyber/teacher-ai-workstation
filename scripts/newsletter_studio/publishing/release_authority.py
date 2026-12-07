@@ -41,6 +41,7 @@ from scripts.newsletter_studio.publishing.models import (
     load_candidate,
     sha_text,
 )
+from scripts.newsletter_studio.publishing import replay_authority as replay_authority_module
 from scripts.newsletter_studio.publishing import transport as transport_boundary
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -390,9 +391,25 @@ def validate_signed_authorization(
     return reasons
 
 
-def consume_signed_authorization(record: dict[str, Any], *, actor: str = "production-release") -> Path:
+def consume_signed_authorization(
+    record: dict[str, Any],
+    *,
+    actor: str = "production-release",
+    replay_authority: Any | None = None,
+) -> dict[str, Any]:
+    """Consume a signed capability through the authoritative replay registry.
+
+    The Keychain (or an explicitly injected test authority) is consumed first;
+    the local marker is secondary evidence. If the local marker write fails, the
+    capability is already unavailable in the authority, so the release still
+    fails closed.
+    """
     authorization_id = str(record.get("authorizationId") or "")
     path = consumed_path(authorization_id)
+    if path.exists():
+        raise ReleaseAuthorityError("release authorization replay detected", code="AUTHORIZATION_REPLAY")
+    authority = replay_authority or replay_authority_module.default_replay_authority()
+    result = authority.consume(record, actor=actor)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         durable_exclusive_write(path, {
@@ -400,10 +417,41 @@ def consume_signed_authorization(record: dict[str, Any], *, actor: str = "produc
             "nonce": record.get("nonce"),
             "consumedAt": _now(),
             "actor": actor,
+            "replayAuthority": result.get("authority"),
+            "bindingSha256": result.get("bindingSha256"),
         })
     except FileExistsError as exc:
         raise ReleaseAuthorityError("release authorization replay detected", code="AUTHORIZATION_REPLAY") from exc
-    return path
+    except OSError as exc:
+        failure = ReleaseAuthorityError(
+            "replay consumption recorded but local evidence could not be written",
+            code="REPLAY_MARKER_FAILED",
+        )
+        failure.replay_result = result
+        raise failure from exc
+    return {
+        "path": str(path),
+        "authority": result.get("authority"),
+        "bindingSha256": result.get("bindingSha256"),
+        "claimToken": result.get("claimToken"),
+    }
+
+
+def release_replay_claim(
+    record: dict[str, Any],
+    *,
+    claim_token: str,
+    replay_authority: Any | None = None,
+    proof: str = "FAILED_NO_WRITE",
+) -> bool:
+    """Release only a candidate claim created by this consuming attempt.
+
+    The per-consumption claim token is the proof of ownership. An attempt that
+    never consumed (for example a before-state mismatch after a restored
+    ``.local``) has no token and cannot release a prior claim.
+    """
+    authority = replay_authority or replay_authority_module.default_replay_authority()
+    return authority.release_candidate(record, proof=proof, claim_token=claim_token)
 
 
 def _scan_consumed_markers(root: Path) -> tuple[int, list[str]]:
@@ -422,27 +470,39 @@ def _scan_consumed_markers(root: Path) -> tuple[int, list[str]]:
 
 
 def replay_registry_status() -> dict[str, Any]:
-    """Report the local replay registry and its rollback limitation.
+    """Report the authoritative replay registry and the local evidence state.
 
-    ``O_EXCL`` plus fsync is best-effort across a crash and durable across an
-    ordinary restart; a zero-byte/partial marker still fails closed.
-    It does not make the marker rollback-resistant: restoring an older copy of
-    the state tree can remove a consumed marker. Production activation therefore
-    remains blocked until an OS-backed or external monotonic authority exists.
+    A macOS Keychain candidate/authorization claim is the authoritative record.
+    The local markers remain useful evidence but are not rollback-resistant. A
+    normal ``.local`` restore does not remove the Keychain claims; a full
+    Keychain restore or owner-level item deletion remains the trust limit.
     """
+    authority = replay_authority_module.default_replay_authority().status()
     authorization_count, authorization_corrupt = _scan_consumed_markers(AUTHORITY_ROOT / "consumed")
     approval_count, approval_corrupt = _scan_consumed_markers(approvals.CONSUMED_ROOT)
     corrupt = authorization_corrupt + approval_corrupt
+    available = bool(authority.get("available"))
     return {
         "localMarkerRoot": str(PUBLISH_ROOT),
         "authorizationMarkers": authorization_count,
         "approvalMarkers": approval_count,
         "corruptMarkers": corrupt,
+        "authority": authority,
+        "kind": authority.get("kind"),
+        "available": available,
+        "writePathProven": bool(authority.get("writePathProven")),
+        "certificationSource": authority.get("certificationSource"),
         "atomicExclusiveWrite": True,
         "fileAndDirectoryFsync": True,
-        "rollbackResistant": False,
-        "rollbackLimitation": "Restoring an older .local state tree can remove consumed markers; the 900-second capability TTL limits but does not eliminate the replay window.",
-        "requiredForActivation": "OS-backed or external monotonic replay registry (for example a Keychain-backed high-water mark or a remote append-only service)",
+        "rollbackResistant": bool(available and authority.get("writePathProven")),
+        "fullKeychainRestoreResistant": False,
+        "rollbackLimitation": (
+            "A normal .local restore does not remove macOS Keychain claims. A full Keychain "
+            "restore or owner-level item deletion can remove them; that remains the trust limit."
+            if available else
+            "No OS-backed replay authority is available; production activation is blocked."
+        ),
+        "requiredForActivation": "macOS Keychain replay authority available and a separately reviewed activation mission",
         "productionActivationBlocked": True,
     }
 
@@ -470,6 +530,8 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
         if private_matches is False and not any("does not match" in reason for reason in private_reasons):
             private_reasons.append("owner private key does not match the pinned public key")
     replay = replay_registry_status()
+    replay_available = bool(replay.get("available"))
+    replay_write_proven = bool(replay.get("writePathProven"))
     blockers = []
     if not _openssl():
         blockers.append("openssl is unavailable")
@@ -481,7 +543,9 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
         blockers.extend(private_reasons)
     if replay["corruptMarkers"]:
         blockers.append("replay registry contains corrupt consumed markers")
-    blockers.append("local replay registry is not rollback-resistant; production activation requires an OS-backed or external monotonic registry")
+    if not replay_available:
+        blockers.append("macOS Keychain replay authority is unavailable")
+    blockers.append("production activation mission has not been performed")
     if replay["corruptMarkers"]:
         display = "BLOCKED / REPLAY REGISTRY CORRUPT / LIVE RELEASE NOT AUTHORIZED"
     elif private_matches is False:
@@ -490,14 +554,23 @@ def authority_status(public_key_path: str | Path | None = None, private_key_path
         display = "BLOCKED"
     elif private_reasons:
         display = "ENGINEERING READY / KEY SETUP INCOMPLETE / LIVE RELEASE NOT AUTHORIZED"
+    elif not replay_available:
+        display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / REPLAY AUTHORITY UNAVAILABLE / PRODUCTION ACTIVATION BLOCKED / LIVE RELEASE NOT AUTHORIZED"
+    elif not replay_write_proven:
+        display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / REPLAY AUTHORITY AVAILABLE / WRITE PATH UNPROVEN / PRODUCTION ACTIVATION BLOCKED / LIVE RELEASE NOT AUTHORIZED"
     else:
-        display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / PRODUCTION ACTIVATION BLOCKED / LIVE RELEASE NOT AUTHORIZED"
+        display = "KEY SETUP COMPLETE / TRUST ANCHOR VERIFIED / REPLAY AUTHORITY CERTIFIED / PRODUCTION ACTIVATION BLOCKED / LIVE RELEASE NOT AUTHORIZED"
     return {
         "mode": "PRODUCTION-CAPABLE / NOT ACTIVATED",
         "displayStatus": display,
         "liveReleaseAuthorized": False,
         "productionActivationBlocked": True,
+        "replayBlockerResolved": bool(replay_available and replay_write_proven),
+        "replayWritePathProven": replay_write_proven,
+        "productionBuildCertified": False,
+        "productionActivationBlockers": list(blockers),
         "replayRegistry": replay,
+        "replayAuthority": replay.get("authority"),
         "liveWritesEnabled": False,
         "buildSupportsLiveWrites": transport_boundary.BUILD_SUPPORTS_LIVE_WRITES,
         "publicKeyInstalled": public_present,

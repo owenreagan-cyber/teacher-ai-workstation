@@ -54,6 +54,18 @@ class BeforeStateChanged(ProductionReleaseError):
         super().__init__(message, code="BEFORE_STATE_CHANGED")
 
 
+def _canvas_page_ref(page_id: str) -> str:
+    """Return the Canvas-safe page reference for a GET/PUT path segment.
+
+    Canvas treats a bare segment as a page slug. Numeric Canvas page ids must
+    use the explicit ``page_id:<id>`` form (the same convention as
+    ``LiveDeployClient.set_front_page``), otherwise the request can resolve to
+    a different page whose slug happens to be that number.
+    """
+    value = str(page_id)
+    return f"page_id:{value}" if value.isdigit() else value
+
+
 _LIVE_WRITER_TOKEN = object()
 _TRUSTED_LIVE_WRITERS: "weakref.WeakSet[TrustedLivePageBodyWriter]" = weakref.WeakSet()
 
@@ -91,7 +103,7 @@ class TrustedLivePageBodyWriter:
         # The GET is scoped by course on the Canvas API. Do not invent a
         # course_id field that Canvas did not return; the executor treats a
         # missing field as "scoped by request" and records that it was absent.
-        return dict(self._client.get_page(int(course_id), str(page_id)))
+        return dict(self._client.get_page(int(course_id), _canvas_page_ref(page_id)))
 
     def update_page_body(
         self,
@@ -103,6 +115,19 @@ class TrustedLivePageBodyWriter:
         expected_published: bool | None = None,
         expected_front_page: bool | None = None,
     ) -> dict[str, Any]:
+        # Re-read immediately before consuming the capability so a page change
+        # in the window between verification and write aborts without consuming
+        # the one-use grant. An aborted write must not unlock the client PUT.
+        if expected_published is None:
+            # Never guess. A live body write must preserve a verified state.
+            raise BeforeStateChanged("published expectation is required for a live write")
+        current = self.get_page(course_id, page_id)
+        if not expected_before_sha256 or sha_text(current.get("body") or "") != expected_before_sha256:
+            raise BeforeStateChanged("page body changed before transmission")
+        if bool(current.get("published")) is not bool(expected_published):
+            raise BeforeStateChanged("published state changed before transmission")
+        if expected_front_page is not None and bool(current.get("front_page")) is not bool(expected_front_page):
+            raise BeforeStateChanged("front-page state changed before transmission")
         write_capability.require_writer(
             course_id=int(course_id),
             page_id=str(page_id),
@@ -110,22 +135,10 @@ class TrustedLivePageBodyWriter:
             expected_published=expected_published,
             expected_front_page=expected_front_page,
         )
-        # Re-read immediately before transmission so a page change in the
-        # window between verification and write aborts without a PUT.
-        if expected_published is None:
-            # Never guess. A live body write must preserve a verified state.
-            raise BeforeStateChanged("published expectation is required for a live write")
-        current = self.get_page(course_id, page_id)
-        if expected_before_sha256 and sha_text(current.get("body") or "") != expected_before_sha256:
-            raise BeforeStateChanged("page body changed before transmission")
-        if expected_published is not None and bool(current.get("published")) is not bool(expected_published):
-            raise BeforeStateChanged("published state changed before transmission")
-        if expected_front_page is not None and bool(current.get("front_page")) is not bool(expected_front_page):
-            raise BeforeStateChanged("front-page state changed before transmission")
         # Body only. Preserve the verified published state explicitly; never send
         # front_page, title, slug, or any other field.
         return self._client.update_page(
-            int(course_id), str(page_id), body=body, published=bool(expected_published),
+            int(course_id), _canvas_page_ref(page_id), body=body, published=bool(expected_published),
         )
 
 
@@ -392,6 +405,7 @@ def execute_page_body_release(
             page_id=str(target["pageId"]),
             page_slug=str(target.get("pageSlug")),
             before_state_sha256=before_state_sha256,
+            html_sha256=candidate["htmlSha256"],
             expected_published=bool(target.get("published")),
             expected_front_page=bool(target.get("frontPage")),
             binding_sha256=replay_result.get("bindingSha256"),

@@ -1,8 +1,9 @@
 # Newsletter Studio 3.0 — Phase NS3-O: Production Activation Certification
 
 ```text
-Status: WRITE-CAPABILITY BOUNDARY ENFORCED / PRODUCTION ARTIFACT CERTIFIED IN ISOLATION
-Production activation: NOT AUTHORIZED
+Status: ENGINEERING GOLD / PROGRAM CLOSEOUT (NS3-A..NS3-O)
+Operational Keychain: CERTIFIED (isolated temporary Keychain) / REAL LOGIN-KEYCHAIN CONSUME NOT RUN
+Production artifact: CERTIFIED IN ISOLATION / LIVE RELEASE NOT AUTHORIZED
 Live Canvas mutations: ZERO
 ```
 
@@ -55,6 +56,18 @@ still import private helpers, invoke `security`, or read the owner key. The
 strong boundary is the separate production artifact/process and the owner OS
 account, not a Python module variable.
 
+Post-merge closeout hardening (PR #488 follow-up):
+
+- Numeric Canvas page ids use the explicit `page_id:<id>` path. The capability
+  allows only the signed slug path and the explicit `page_id:<id>` path; a bare
+  numeric segment is refused because Canvas resolves it as a slug and could
+  target a different page.
+- The capability stores the signed candidate HTML hash. The canonical client
+  refuses any `wiki_page[body]` that does not match it.
+- The trusted writer re-reads and validates the before-state before consuming
+  the one-use grant, so an aborted write cannot unlock the client PUT.
+- `require_writer` fails closed when the signed before-state is omitted.
+
 ## 2. Tests
 
 `tests/newsletter_studio/test_ns3o.py`:
@@ -73,6 +86,12 @@ account, not a Python module variable.
 | Public mint / unsigned consume | PASS — refused; no context |
 | Page PUT title/published/front-page field | PASS — refused; body-only |
 | Diagnostic snapshot mutation / context reuse | PASS — snapshot is a copy |
+| Explicit `page_id:<id>` path with signed body | PASS — exactly one fake PUT |
+| Bare numeric page path | PASS — refused; no network |
+| Unsigned body | PASS — refused; no network |
+| Missing signed before-state | PASS — refused |
+| Before-state abort before consumption | PASS — grant not consumed; client PUT still refused |
+| Mint without signed HTML hash | PASS — refused |
 
 The existing NS3-K/L/M/N suites pass unchanged in behavior; the NS3-M mutation
 redirect test now supplies the authorized capability and still refuses the
@@ -132,3 +151,47 @@ The owner must run a fresh read-only preflight immediately before any release.
    announcements.
 
 No live release is authorized by this document.
+
+## 6. Program closeout
+
+NS3-A through NS3-O are engineering-complete and merged. The historical merge
+is PR #488 at `fa6febd`; the closeout hardening above is in the current main.
+
+| Label | State |
+| --- | --- |
+| ENGINEERING GOLD | NS3-A..NS3-O merged, validated, and closed |
+| OPERATIONAL KEYCHAIN CERTIFIED | NS3-N isolated temporary-Keychain suite: 12/12, 0 NOT RUN |
+| OPERATIONAL KEYCHAIN NOT RUN | Real owner login-Keychain consume/readback: NOT RUN |
+| RELEASE READY | Not claimed |
+| LIVE RELEASE NOT AUTHORIZED | Current |
+| LIVE PUBLISHED VERIFIED | Not claimed; live Canvas writes = 0 |
+
+### Keychain acceptance inventory
+
+The ten Keychain checks are NS3-N tests executed against an isolated temporary
+Keychain created and destroyed by the harness. They never read or write the
+owner's login Keychain.
+
+| Check | Requirement | Isolated harness |
+| --- | --- | --- |
+| First claim and duplicate rejection | atomic single use | yes |
+| New authorization cannot reclaim a candidate | one candidate claim | yes |
+| Mismatched item fails closed | corrupt binding rejected | yes |
+| Locked/unavailable Keychain fails closed | fail closed | yes |
+| Local snapshot restore cannot replay | rollback resistance | yes |
+| Four independent locks have one winner | atomic add | yes |
+| Two processes have one winner | cross-process | yes |
+| Only the matching claim token releases | claim binding | yes |
+| Payload has no Canvas token or private key | secret hygiene | yes |
+| Default status does not probe login Keychain | no prompt | yes |
+
+These are `OPERATIONAL KEYCHAIN CERTIFIED` for an isolated store, not proof of
+the owner's real login-Keychain behavior. The real consume is the bounded
+owner-mediated action and remains `OPERATIONAL KEYCHAIN NOT RUN`.
+
+The next owner action is to run the reviewed login-Keychain consume procedure
+in §5 only when a live release is separately authorized. Do not pre-run it
+during unattended status work.
+
+**Final boundary:** `ENGINEERING GOLD`, `LIVE RELEASE NOT AUTHORIZED`, live
+Canvas writes zero. Production remains blocked pending owner authorization.

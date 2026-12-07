@@ -13,6 +13,7 @@ and the authorized ``wiki_page[published]`` value.
 """
 from __future__ import annotations
 
+import hashlib
 import secrets
 from contextvars import ContextVar
 from typing import Any
@@ -39,12 +40,15 @@ def _mint(
     before_state_sha256: str,
     expected_published: bool,
     expected_front_page: bool,
+    html_sha256: str = "",
     binding_sha256: str | None = None,
     _token: Any = None,
 ) -> bool:
     """Private mint hook. Only release_authority may call this."""
     if _token is not _MINT_TOKEN:
         raise WriteCapabilityError("write capability minting is not available", code="RELEASE_CAPABILITY_REQUIRED")
+    if not str(html_sha256 or ""):
+        raise WriteCapabilityError("write capability requires the signed candidate HTML hash", code="RELEASE_CAPABILITY_REQUIRED")
     value = {
         "token": secrets.token_hex(32),
         "authorizationId": str(record.get("authorizationId") or ""),
@@ -53,6 +57,7 @@ def _mint(
         "pageId": str(page_id),
         "pageSlug": str(page_slug),
         "beforeStateSha256": str(before_state_sha256),
+        "htmlSha256": str(html_sha256),
         "expectedPublished": bool(expected_published),
         "expectedFrontPage": bool(expected_front_page),
         "bindingSha256": binding_sha256,
@@ -101,7 +106,8 @@ def require_writer(
     if value.get("writerConsumed"):
         raise WriteCapabilityError("the write capability was already used by a writer", code="RELEASE_CAPABILITY_CONSUMED")
     _match(value, course_id=course_id, page_id=page_id)
-    if before_state_sha256 is not None and str(value.get("beforeStateSha256")) != str(before_state_sha256):
+    expected_before_state = str(value.get("beforeStateSha256") or "")
+    if not expected_before_state or str(before_state_sha256 or "") != expected_before_state:
         raise WriteCapabilityError("write capability before-state does not match", code="OPERATION_NOT_AUTHORIZED")
     if expected_published is not None and bool(value.get("expectedPublished")) is not bool(expected_published):
         raise WriteCapabilityError("write capability published state does not match", code="OPERATION_NOT_AUTHORIZED")
@@ -126,17 +132,27 @@ def require_client(*, method: str, path: str, data: dict[str, Any] | None = None
     if upper != "PUT":
         raise WriteCapabilityError("only PAGE_BODY_UPDATE PUT is permitted", code="OPERATION_NOT_AUTHORIZED")
     course_id = int(value.get("courseId") or 0)
-    page_id = str(value.get("pageId"))
-    page_slug = str(value.get("pageSlug"))
-    allowed_paths = {
-        f"/api/v1/courses/{course_id}/pages/{page_id}",
-        f"/api/v1/courses/{course_id}/pages/{page_slug}",
-    }
+    page_id = str(value.get("pageId") or "")
+    page_slug = str(value.get("pageSlug") or "")
+    # Canvas resolves a bare path segment as a page slug. A numeric Canvas page
+    # id must use the explicit page_id:<id> form, or the PUT can target a
+    # different page whose slug happens to be that number.
+    allowed_paths = set()
+    if page_slug:
+        allowed_paths.add(f"/api/v1/courses/{course_id}/pages/{page_slug}")
+    if page_id.isdigit():
+        allowed_paths.add(f"/api/v1/courses/{course_id}/pages/page_id:{page_id}")
     if str(path) not in allowed_paths:
         raise WriteCapabilityError("write capability does not permit this Canvas path", code="OPERATION_NOT_AUTHORIZED")
     fields = dict(data or {})
     if "wiki_page[body]" not in fields:
         raise WriteCapabilityError("page update must include the body", code="OPERATION_NOT_AUTHORIZED")
+    expected_html = str(value.get("htmlSha256") or "")
+    if not expected_html:
+        raise WriteCapabilityError("write capability has no candidate content binding", code="RELEASE_CAPABILITY_REQUIRED")
+    body_sha = hashlib.sha256(str(fields["wiki_page[body]"]).encode("utf-8")).hexdigest()
+    if body_sha != expected_html:
+        raise WriteCapabilityError("page update body does not match the signed candidate", code="OPERATION_NOT_AUTHORIZED")
     for key in fields:
         if key not in ("wiki_page[body]", "wiki_page[published]"):
             raise WriteCapabilityError(f"page update field is not permitted: {key}", code="OPERATION_NOT_AUTHORIZED")

@@ -6,6 +6,7 @@ bearer-token printing.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -78,7 +79,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._redirect(302, f"{target}/ok")
         elif path == "/api/v1/courses/26429/pages" and self.command == "POST":
             self._redirect(307, f"{target}/ok")
-        elif path == "/api/v1/courses/26429/pages/798104" and self.command == "PUT":
+        elif path == "/api/v1/courses/26429/pages/page_id:798104" and self.command == "PUT":
             self._redirect(307, f"{target}/ok")
         elif path.startswith("/redirect/"):
             code = int(path.rsplit("/", 1)[1])
@@ -336,6 +337,7 @@ def test_canonical_live_client_refuses_mutation_redirect() -> None:
                 {"authorizationId": "rel-auth-" + "9" * 32},
                 operation="UPDATE_PAGE_BODY", course_id=26429, page_id="798104",
                 page_slug="q2w9-december-14-18-2026", before_state_sha256="0" * 64,
+                html_sha256=hashlib.sha256(b"synthetic").hexdigest(),
                 expected_published=True, expected_front_page=False,
                 _token=write_capability._MINT_TOKEN,
             )
@@ -344,7 +346,7 @@ def test_canonical_live_client_refuses_mutation_redirect() -> None:
                 expected_published=True, expected_front_page=False,
             )
             try:
-                client.request("PUT", "/api/v1/courses/26429/pages/798104", {"wiki_page[body]": "synthetic"})
+                client.request("PUT", "/api/v1/courses/26429/pages/page_id:798104", {"wiki_page[body]": "synthetic"})
                 raise AssertionError("canonical client followed a PUT redirect")
             except live_client_module.CanvasTransportError as exc:
                 ok(exc.status == 307, f"canonical mutation status mismatch: {exc.status}")

@@ -34,9 +34,11 @@ def ok(condition: bool, message: str) -> None:
 
 
 def arm(*, course_id: int = COURSE, page_id: str = PAGE_ID, slug: str = SLUG) -> None:
-    write_capability.mint(
+    write_capability._mint(
         AUTH, operation="UPDATE_PAGE_BODY", course_id=course_id, page_id=page_id,
         page_slug=slug, before_state_sha256=models.sha_text(BEFORE),
+        expected_published=True, expected_front_page=False,
+        _token=write_capability._MINT_TOKEN,
     )
 
 
@@ -116,7 +118,10 @@ def test_canonical_client_allows_exactly_one_writer_consumed_put() -> None:
         return FakeResponse('{"id": "798104"}')
     arm()
     try:
-        write_capability.require_writer(course_id=COURSE, page_id=PAGE_ID, before_state_sha256=models.sha_text(BEFORE))
+        write_capability.require_writer(
+            course_id=COURSE, page_id=PAGE_ID, before_state_sha256=models.sha_text(BEFORE),
+            expected_published=True, expected_front_page=False,
+        )
         with mock.patch.object(safe_http, "open_authenticated", fake_open):
             result = client.request("PUT", f"/api/v1/courses/{COURSE}/pages/{PAGE_ID}", {"wiki_page[body]": "x"})
             ok(result.get("id") == "798104", "canonical client did not return the fake response")
@@ -137,7 +142,10 @@ def test_capability_rejects_wrong_course_page_and_operation() -> None:
     ):
         arm()
         try:
-            write_capability.require_writer(course_id=course_id, page_id=page_id, before_state_sha256=models.sha_text(BEFORE))
+            write_capability.require_writer(
+                course_id=course_id, page_id=page_id, before_state_sha256=models.sha_text(BEFORE),
+                expected_published=True, expected_front_page=False,
+            )
             ok(False, f"{label} was accepted")
         except write_capability.WriteCapabilityError as exc:
             ok(exc.code == "OPERATION_NOT_AUTHORIZED", f"{label} code: {exc.code}")
@@ -146,7 +154,10 @@ def test_capability_rejects_wrong_course_page_and_operation() -> None:
 
     arm()
     try:
-        write_capability.require_writer(course_id=COURSE, page_id=PAGE_ID, before_state_sha256=models.sha_text(BEFORE))
+        write_capability.require_writer(
+            course_id=COURSE, page_id=PAGE_ID, before_state_sha256=models.sha_text(BEFORE),
+            expected_published=True, expected_front_page=False,
+        )
         client = transport.Phase22LiveCanvasClient("https://synthetic.invalid", "synthetic-token-not-real")
         with mock.patch.object(safe_http, "open_authenticated", fake_network):
             try:
@@ -154,6 +165,67 @@ def test_capability_rejects_wrong_course_page_and_operation() -> None:
                 ok(False, "front-page PUT was accepted under PAGE_BODY_UPDATE")
             except write_capability.WriteCapabilityError as exc:
                 ok(exc.code == "OPERATION_NOT_AUTHORIZED", f"front-page code: {exc.code}")
+    finally:
+        write_capability.clear()
+
+
+def test_mint_is_not_public_and_unsigned_consume_cannot_arm() -> None:
+    ok(not hasattr(write_capability, "mint"), "write_capability exposes a public mint function")
+    try:
+        write_capability._mint(
+            AUTH, operation="UPDATE_PAGE_BODY", course_id=COURSE, page_id=PAGE_ID,
+            page_slug=SLUG, before_state_sha256=models.sha_text(BEFORE),
+            expected_published=True, expected_front_page=False,
+        )
+        ok(False, "private mint accepted a caller without the module token")
+    except write_capability.WriteCapabilityError:
+        pass
+    from scripts.newsletter_studio.publishing import release_authority
+    try:
+        release_authority.consume_signed_authorization(
+            {"authorizationId": "rel-auth-" + "f" * 32, "operation": "UPDATE_PAGE_BODY"},
+            arm_write_capability=True,
+        )
+        ok(False, "unsigned consume armed a write capability")
+    except models.PublishingError as exc:
+        ok(exc.code == "RELEASE_NOT_AUTHORIZED", f"unsigned consume code: {exc.code}")
+    ok(write_capability.current_snapshot() is None, "unsigned consume left a capability context")
+
+
+def test_page_put_cannot_change_title_or_published_state() -> None:
+    client = transport.Phase22LiveCanvasClient("https://synthetic.invalid", "synthetic-token-not-real")
+    for data, label in (
+        ({"wiki_page[body]": "x", "wiki_page[title]": "TITLE-CHANGED"}, "title"),
+        ({"wiki_page[body]": "x", "wiki_page[published]": "false"}, "published"),
+        ({"wiki_page[body]": "x", "wiki_page[front_page]": "true"}, "front-page field"),
+    ):
+        arm()
+        try:
+            write_capability.require_writer(
+                course_id=COURSE, page_id=PAGE_ID, before_state_sha256=models.sha_text(BEFORE),
+                expected_published=True, expected_front_page=False,
+            )
+            with mock.patch.object(safe_http, "open_authenticated", fake_network):
+                try:
+                    client.request("PUT", f"/api/v1/courses/{COURSE}/pages/{PAGE_ID}", data)
+                    ok(False, f"page PUT changed {label}")
+                except write_capability.WriteCapabilityError as exc:
+                    ok(exc.code == "OPERATION_NOT_AUTHORIZED", f"{label} field code: {exc.code}")
+        finally:
+            write_capability.clear()
+
+
+def test_capability_snapshot_is_immutable() -> None:
+    arm()
+    try:
+        snapshot = write_capability.current_snapshot()
+        snapshot["clientConsumed"] = True
+        ok(write_capability.current_snapshot()["clientConsumed"] is False, "diagnostic snapshot mutated the capability")
+        write_capability.require_writer(
+            course_id=COURSE, page_id=PAGE_ID, before_state_sha256=models.sha_text(BEFORE),
+            expected_published=True, expected_front_page=False,
+        )
+        ok(write_capability.current_snapshot()["writerConsumed"] is True, "writer did not consume the real context")
     finally:
         write_capability.clear()
 

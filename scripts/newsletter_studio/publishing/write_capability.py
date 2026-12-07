@@ -6,11 +6,10 @@ canonical writer/client boundary so a direct ``LiveDeployClient.update_page`` or
 ``Phase22LiveCanvasClient.request`` cannot write with only environment variables
 and a Canvas token.
 
-The context is process/thread-local. It is minted only by
-``release_authority.consume_signed_authorization(..., arm_write_capability=True)``
-after the signed capability and Keychain claim succeed. The trusted writer must
-consume the writer phase; the canonical HTTP client then permits exactly one
-PAGE_BODY_UPDATE PUT. No other mutation method or path is allowed.
+Minting is token-gated and intentionally not part of the public API. The
+context is process/thread-local, opaque to callers, and permits exactly one
+PAGE_BODY_UPDATE PUT to the exact authorized page, with only ``wiki_page[body]``
+and the authorized ``wiki_page[published]`` value.
 """
 from __future__ import annotations
 
@@ -21,6 +20,7 @@ from typing import Any
 from scripts.newsletter_studio.publishing.models import PublishingError
 
 OPERATION = "UPDATE_PAGE_BODY"
+_MINT_TOKEN = object()
 _CURRENT: ContextVar[dict[str, Any] | None] = ContextVar("newsletter_write_capability", default=None)
 
 
@@ -29,7 +29,7 @@ class WriteCapabilityError(PublishingError):
         super().__init__(message, code=code, status=403)
 
 
-def mint(
+def _mint(
     record: dict[str, Any],
     *,
     operation: str,
@@ -37,9 +37,14 @@ def mint(
     page_id: str,
     page_slug: str,
     before_state_sha256: str,
+    expected_published: bool,
+    expected_front_page: bool,
     binding_sha256: str | None = None,
-) -> dict[str, Any]:
-    """Arm the one-use write context after a validated, consumed capability."""
+    _token: Any = None,
+) -> bool:
+    """Private mint hook. Only release_authority may call this."""
+    if _token is not _MINT_TOKEN:
+        raise WriteCapabilityError("write capability minting is not available", code="RELEASE_CAPABILITY_REQUIRED")
     value = {
         "token": secrets.token_hex(32),
         "authorizationId": str(record.get("authorizationId") or ""),
@@ -48,16 +53,24 @@ def mint(
         "pageId": str(page_id),
         "pageSlug": str(page_slug),
         "beforeStateSha256": str(before_state_sha256),
+        "expectedPublished": bool(expected_published),
+        "expectedFrontPage": bool(expected_front_page),
         "bindingSha256": binding_sha256,
         "writerConsumed": False,
         "clientConsumed": False,
     }
     _CURRENT.set(value)
-    return value
+    return True
 
 
-def current() -> dict[str, Any] | None:
-    return _CURRENT.get()
+def is_armed() -> bool:
+    return _CURRENT.get() is not None
+
+
+def current_snapshot() -> dict[str, Any] | None:
+    """Return a copy for diagnostics; never the mutable internal context."""
+    value = _CURRENT.get()
+    return dict(value) if value else None
 
 
 def clear() -> None:
@@ -73,7 +86,14 @@ def _match(value: dict[str, Any], *, course_id: int, page_id: str) -> None:
         raise WriteCapabilityError("write capability is bound to a different page", code="OPERATION_NOT_AUTHORIZED")
 
 
-def require_writer(*, course_id: int, page_id: str, before_state_sha256: str | None = None) -> dict[str, Any]:
+def require_writer(
+    *,
+    course_id: int,
+    page_id: str,
+    before_state_sha256: str | None = None,
+    expected_published: bool | None = None,
+    expected_front_page: bool | None = None,
+) -> bool:
     """Consume the writer phase exactly once for the authorized page."""
     value = _CURRENT.get()
     if value is None:
@@ -83,15 +103,19 @@ def require_writer(*, course_id: int, page_id: str, before_state_sha256: str | N
     _match(value, course_id=course_id, page_id=page_id)
     if before_state_sha256 is not None and str(value.get("beforeStateSha256")) != str(before_state_sha256):
         raise WriteCapabilityError("write capability before-state does not match", code="OPERATION_NOT_AUTHORIZED")
+    if expected_published is not None and bool(value.get("expectedPublished")) is not bool(expected_published):
+        raise WriteCapabilityError("write capability published state does not match", code="OPERATION_NOT_AUTHORIZED")
+    if expected_front_page is not None and bool(value.get("expectedFrontPage")) is not bool(expected_front_page):
+        raise WriteCapabilityError("write capability front-page state does not match", code="OPERATION_NOT_AUTHORIZED")
     value["writerConsumed"] = True
-    return value
+    return True
 
 
-def require_client(*, method: str, path: str) -> dict[str, Any]:
-    """Permit exactly one PAGE_BODY_UPDATE PUT after the writer consumed it."""
+def require_client(*, method: str, path: str, data: dict[str, Any] | None = None) -> bool:
+    """Permit exactly one body-only PAGE_BODY_UPDATE PUT after the writer phase."""
     upper = str(method or "").upper()
     if upper in ("GET", "HEAD"):
-        return {}
+        return True
     value = _CURRENT.get()
     if value is None:
         raise WriteCapabilityError("a consumed signed PAGE_BODY_UPDATE capability is required")
@@ -104,11 +128,23 @@ def require_client(*, method: str, path: str) -> dict[str, Any]:
     course_id = int(value.get("courseId") or 0)
     page_id = str(value.get("pageId"))
     page_slug = str(value.get("pageSlug"))
-    allowed = {
+    allowed_paths = {
         f"/api/v1/courses/{course_id}/pages/{page_id}",
         f"/api/v1/courses/{course_id}/pages/{page_slug}",
     }
-    if str(path) not in allowed:
+    if str(path) not in allowed_paths:
         raise WriteCapabilityError("write capability does not permit this Canvas path", code="OPERATION_NOT_AUTHORIZED")
+    fields = dict(data or {})
+    if "wiki_page[body]" not in fields:
+        raise WriteCapabilityError("page update must include the body", code="OPERATION_NOT_AUTHORIZED")
+    for key in fields:
+        if key not in ("wiki_page[body]", "wiki_page[published]"):
+            raise WriteCapabilityError(f"page update field is not permitted: {key}", code="OPERATION_NOT_AUTHORIZED")
+    if "wiki_page[published]" in fields:
+        wanted = "true" if bool(value.get("expectedPublished")) else "false"
+        if str(fields["wiki_page[published]"]).lower() != wanted:
+            raise WriteCapabilityError("page update would change the published state", code="OPERATION_NOT_AUTHORIZED")
+    if bool(value.get("expectedFrontPage")):
+        raise WriteCapabilityError("PAGE_BODY_UPDATE cannot authorize a front page", code="OPERATION_NOT_AUTHORIZED")
     value["clientConsumed"] = True
-    return value
+    return True

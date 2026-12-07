@@ -107,6 +107,8 @@ class TrustedLivePageBodyWriter:
             course_id=int(course_id),
             page_id=str(page_id),
             before_state_sha256=expected_before_sha256,
+            expected_published=expected_published,
+            expected_front_page=expected_front_page,
         )
         # Re-read immediately before transmission so a page change in the
         # window between verification and write aborts without a PUT.
@@ -380,6 +382,7 @@ def execute_page_body_release(
         )
         replay_result = release_authority.consume_signed_authorization(
             authorization, replay_authority=replay_authority, arm_write_capability=True,
+            public_key_path=public_key_path,
         )
         consumed_here = True
         claim_token = replay_result.get("claimToken")

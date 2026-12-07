@@ -398,6 +398,7 @@ def consume_signed_authorization(
     actor: str = "production-release",
     replay_authority: Any | None = None,
     arm_write_capability: bool = False,
+    public_key_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Consume a signed capability through the authoritative replay registry.
 
@@ -407,6 +408,10 @@ def consume_signed_authorization(
     fails closed.
     """
     authorization_id = str(record.get("authorizationId") or "")
+    if arm_write_capability:
+        signature_reasons = verify_authorization_signature(record, public_key_path=public_key_path)
+        if signature_reasons:
+            raise ReleaseAuthorityError("; ".join(signature_reasons), code="RELEASE_NOT_AUTHORIZED")
     path = consumed_path(authorization_id)
     if path.exists():
         raise ReleaseAuthorityError("release authorization replay detected", code="AUTHORIZATION_REPLAY")
@@ -433,14 +438,17 @@ def consume_signed_authorization(
         raise failure from exc
     armed = False
     if arm_write_capability:
-        write_capability.mint(
+        write_capability._mint(
             record,
             operation=str(record.get("operation") or ""),
             course_id=int(record.get("courseId")),
             page_id=str(record.get("pageId")),
             page_slug=str(record.get("pageSlug")),
             before_state_sha256=str(record.get("beforeStateSha256")),
+            expected_published=bool(record.get("expectedPublished")),
+            expected_front_page=bool(record.get("expectedFrontPage")),
             binding_sha256=result.get("bindingSha256"),
+            _token=write_capability._MINT_TOKEN,
         )
         armed = True
     return {

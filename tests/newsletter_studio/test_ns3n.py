@@ -306,9 +306,12 @@ def test_default_keychain_status_is_read_only() -> None:
     if authority.kind != "macos-keychain":
         NOT_RUN.append("default Keychain status (authority unavailable)")
         return
-    status = authority.status()
+    with mock.patch.object(authority, "_find") as find:
+        status = authority.status()
+    ok(not find.called, "login-Keychain status probe executed a Keychain search")
     ok(status["available"] is True, f"owner Keychain status is unavailable: {status}")
     ok(status["kind"] == "macos-keychain", "default authority is not the Keychain")
+    ok(status.get("loginProbe") == "not_run", "login Keychain was probed by status")
     ok(status["rollbackResistant"] is True, "owner Keychain authority is not rollback-resistant")
 
 

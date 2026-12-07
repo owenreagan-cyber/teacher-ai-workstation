@@ -21,12 +21,19 @@ New module:
 
 - The executor validates the signed capability and consumes the Keychain
   candidate + authorization claims.
+- Minting is private and token-gated; `consume_signed_authorization` verifies
+  the signature before arming when the write capability is requested.
 - Only after that does it mint a process/thread-local, one-use write capability
   bound to the signed authorization, candidate, course, page, operation
-  `PAGE_BODY_UPDATE`, and before-state hash.
+  `PAGE_BODY_UPDATE`, before-state hash, and expected published/front-page
+  state. The context is opaque; diagnostics return a copy.
 - `TrustedLivePageBodyWriter.update_page_body` must consume the writer phase.
 - `Phase22LiveCanvasClient.request` must see the writer phase and consumes the
   client phase for exactly one `PUT` to the authorized page path.
+- The page PUT is body-only: `wiki_page[body]` is required; the only other
+  permitted field is `wiki_page[published]` and it must match the authorized
+  published state. `wiki_page[title]`, `wiki_page[front_page]`, and any other
+  field are rejected.
 - Any direct `LiveDeployClient.update_page`, any mutation to a different page,
   front page, announcement, assignment, page create/delete, or a second PUT
   fails closed with `RELEASE_CAPABILITY_REQUIRED`,
@@ -52,6 +59,9 @@ without the consumed signed capability.
 | Wrong course/page | PASS — refused |
 | Front-page PUT under page-body capability | PASS — refused |
 | Direct `LiveDeployClient.update_page` | PASS — no network, capability required |
+| Public mint / unsigned consume | PASS — refused; no context |
+| Page PUT title/published/front-page field | PASS — refused; body-only |
+| Diagnostic snapshot mutation / context reuse | PASS — snapshot is a copy |
 
 The existing NS3-K/L/M/N suites pass unchanged in behavior; the NS3-M mutation
 redirect test now supplies the authorized capability and still refuses the
@@ -74,6 +84,10 @@ The production artifact is built privately from the merged source revision:
 
 The legacy environment prerequisites remain additional barriers for the
 canonical client, not a substitute for the signed capability and Keychain.
+
+Status never queries the owner login Keychain. A login Keychain search from a
+status command can raise a `SecurityAgent` password dialog; the only bounded
+owner-mediated Keychain action is the explicit release consume.
 
 ## 4. Q2W9 packet
 

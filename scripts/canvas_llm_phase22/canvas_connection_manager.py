@@ -459,7 +459,7 @@ class Phase22LiveCanvasClient:
     ) -> Any:
         _validate_path(method, path)
         if method.upper() not in ('GET', 'HEAD'):
-            write_capability.require_client(method=method, path=path)
+            write_capability.require_client(method=method, path=path, data=data)
         if method.upper() == 'HEAD' and data is not None:
             raise PermissionError('BLOCKED: HEAD must not carry a request body')
         url = f'{self.base_url}{path}'

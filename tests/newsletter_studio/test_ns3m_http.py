@@ -332,12 +332,17 @@ def test_canonical_live_client_refuses_mutation_redirect() -> None:
         origin.set_target(target)
         with mock.patch.object(live_client_module, "_validate_course", lambda *args, **kwargs: None):
             client = live_client_module.Phase22LiveCanvasClient(origin.base, TOKEN)
-            write_capability.mint(
+            write_capability._mint(
                 {"authorizationId": "rel-auth-" + "9" * 32},
                 operation="UPDATE_PAGE_BODY", course_id=26429, page_id="798104",
                 page_slug="q2w9-december-14-18-2026", before_state_sha256="0" * 64,
+                expected_published=True, expected_front_page=False,
+                _token=write_capability._MINT_TOKEN,
             )
-            write_capability.require_writer(course_id=26429, page_id="798104", before_state_sha256="0" * 64)
+            write_capability.require_writer(
+                course_id=26429, page_id="798104", before_state_sha256="0" * 64,
+                expected_published=True, expected_front_page=False,
+            )
             try:
                 client.request("PUT", "/api/v1/courses/26429/pages/798104", {"wiki_page[body]": "synthetic"})
                 raise AssertionError("canonical client followed a PUT redirect")

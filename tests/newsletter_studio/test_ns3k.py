@@ -293,7 +293,7 @@ def test_executor_updates_only_the_page_body_and_preserves_state() -> None:
     ok((root / "backups" / f"{auth['authorizationId']}.json").stat().st_mode & 0o777 == 0o600, "backup is owner-only")
     consumed = release_authority.AUTHORITY_ROOT / "consumed" / f"{auth['authorizationId']}.json"
     ok(consumed.exists() and stat.S_IMODE(consumed.stat().st_mode) == 0o600, "consumed authorization marker is owner-only")
-    ok(write_capability.current() is None, "write capability context leaked after execute")
+    ok(write_capability.current_snapshot() is None, "write capability context leaked after execute")
     ok(audit.verify()["ok"], "audit chain verifies")
 
 
@@ -578,10 +578,12 @@ def test_live_writer_never_guesses_published_state() -> None:
         # exercises the pre-PUT guard directly without constructing a live client.
         writer = object.__new__(production_release.TrustedLivePageBodyWriter)
         writer._client = LiveClient()
-        write_capability.mint(
+        write_capability._mint(
             {"authorizationId": "rel-auth-" + "9" * 32},
             operation="UPDATE_PAGE_BODY", course_id=COURSE, page_id=PAGE_ID,
             page_slug=SLUG, before_state_sha256=models.sha_text(BEFORE),
+            expected_published=True, expected_front_page=False,
+            _token=write_capability._MINT_TOKEN,
         )
         try:
             writer.update_page_body(COURSE, PAGE_ID, HTML)

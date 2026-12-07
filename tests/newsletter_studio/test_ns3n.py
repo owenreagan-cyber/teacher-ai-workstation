@@ -45,6 +45,9 @@ def ok(condition: bool, message: str) -> None:
 
 def keychain_test(func):
     def wrapper():
+        import os
+        if os.environ.get("NS3N_RUN_LIVE_KEYCHAIN_TESTS") != "1":
+            raise unittest.SkipTest("Live Keychain test disabled")
         if not KEYCHAIN_AVAILABLE:
             raise unittest.SkipTest("macOS Keychain unavailable")
         func()
@@ -85,6 +88,9 @@ def record(authorization_id: str = AUTH_ID, **overrides):
 
 @contextlib.contextmanager
 def isolated_keychain():
+    import os
+    if os.environ.get("NS3N_RUN_LIVE_KEYCHAIN_TESTS") != "1":
+        raise unittest.SkipTest("Live Keychain fixture disabled")
     tmp = Path(tempfile.mkdtemp(prefix="ns3n-keychain-"))
     keychain = tmp / "ns3n-test.keychain-db"
     password = secrets.token_hex(16)

@@ -23,7 +23,7 @@ from typing import Any
 
 from scripts.newsletter_studio import integrity
 from scripts.newsletter_studio.publishing import approvals, audit, models, release_authority, scopes
-from scripts.newsletter_studio.publishing.models import PUBLISH_ROOT, PublishingError, _now, atomic_write, load_candidate, sha_text
+from scripts.newsletter_studio.publishing.models import PUBLISH_ROOT, PublishingError, _now, atomic_write, durable_exclusive_write, load_candidate, sha_text
 from scripts.newsletter_studio.publishing import transport as transport_boundary
 from scripts.newsletter_studio.publishing.transport import LiveTransportUnavailable, OperationNotAuthorized
 
@@ -157,11 +157,9 @@ def _acquire_lock(root: Path, authorization_id: str) -> Path:
     path = _lock_path(root, authorization_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        durable_exclusive_write(path, {"startedAt": _now()})
     except FileExistsError as exc:
         raise ProductionReleaseError("another release is already in progress", code="RELEASE_IN_PROGRESS") from exc
-    os.write(fd, _now().encode("utf-8"))
-    os.close(fd)
     return path
 
 
@@ -180,14 +178,12 @@ def _acquire_claim(root: Path, candidate_id: str, authorization_id: str) -> Path
     path = _claim_path(root, candidate_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        durable_exclusive_write(path, {"authorizationId": authorization_id, "startedAt": _now()})
     except FileExistsError as exc:
         raise ProductionReleaseError(
             "another production release claim already exists for this candidate",
             code="RELEASE_ALREADY_EXISTS",
         ) from exc
-    os.write(fd, json.dumps({"authorizationId": authorization_id, "startedAt": _now()}).encode("utf-8"))
-    os.close(fd)
     return path
 
 

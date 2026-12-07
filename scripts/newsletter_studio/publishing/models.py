@@ -82,6 +82,48 @@ def atomic_write_text(path: Path, text: str) -> Path:
     return path
 
 
+def _fsync_directory(path: Path) -> None:
+    """Best-effort durability for a newly created directory entry."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        # Some filesystems do not support fsync on directories.
+        pass
+    finally:
+        os.close(fd)
+
+
+def durable_exclusive_write(path: Path, payload: dict[str, Any]) -> Path:
+    """Create a replay/lock marker exactly once and fsync it before returning.
+
+    ``O_CREAT|O_EXCL`` is the atomic replay guard. The file fsync and the
+    best-effort directory fsync make the marker durable across an ordinary
+    process restart. A crash can still leave a zero-byte or partial marker,
+    which fails closed because any existing marker blocks replay. This does
+    **not** make the marker rollback-resistant: restoring an older copy of the
+    state tree can remove it.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        data = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError("short marker write")
+            view = view[written:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    _fsync_directory(path.parent)
+    return path
+
+
 def week_slug_safe(week: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", week.lower()).strip("-")
 

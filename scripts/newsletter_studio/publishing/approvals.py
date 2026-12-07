@@ -8,14 +8,14 @@ scope so approvals are never interchangeable.
 from __future__ import annotations
 
 import json
-import os
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from scripts.newsletter_studio.publishing import scopes
-from scripts.newsletter_studio.publishing.models import APPROVAL_ROOT, PublishingError, _now, atomic_write, load_candidate, sha_payload
+from scripts.newsletter_studio.publishing.models import APPROVAL_ROOT, PublishingError, _now, atomic_write, durable_exclusive_write, load_candidate, sha_payload
 
 APPROVAL_TTL_MINUTES = 24 * 60
 PAGE_SCOPE = "page"
@@ -185,10 +185,14 @@ def validate_approval(
 
 
 CONSUMED_ROOT = APPROVAL_ROOT / "consumed"
+NONCE_RE = re.compile(r"[a-f0-9]{32}")
 
 
 def consumed_path(nonce: str) -> Path:
-    return CONSUMED_ROOT / f"{nonce}.json"
+    value = str(nonce or "")
+    if not NONCE_RE.fullmatch(value):
+        raise PublishingError("approval nonce is invalid", code="BAD_APPROVAL_NONCE", status=409)
+    return CONSUMED_ROOT / f"{value}.json"
 
 
 def nonce_consumed(nonce: str | None) -> bool:
@@ -209,11 +213,14 @@ def consume_nonce(record: dict[str, Any], *, actor: str = "release") -> Path:
     path = consumed_path(nonce)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        durable_exclusive_write(path, {
+            "nonce": nonce,
+            "approvalId": record.get("approvalId"),
+            "consumedAt": _now(),
+            "actor": actor,
+        })
     except FileExistsError as exc:
         raise PublishingError("approval nonce has already been used; obtain a new approval", code="APPROVAL_REPLAY", status=409) from exc
-    os.write(fd, json.dumps({"nonce": nonce, "approvalId": record.get("approvalId"), "consumedAt": _now(), "actor": actor}).encode("utf-8"))
-    os.close(fd)
     return path
 
 

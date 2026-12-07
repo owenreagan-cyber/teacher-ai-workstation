@@ -48,8 +48,9 @@ NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
 
 def ok(condition: bool, message: str) -> None:
+    # Raise immediately so pytest fails closed; main() catches and records it.
     if not condition:
-        FAILURES.append(message)
+        raise AssertionError(message)
 
 
 def keypair(name: str) -> tuple[Path, Path]:

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,7 +9,7 @@ from typing import Any
 
 from scripts.canvas_llm_deploy.client import FakeDeployClient
 from scripts.newsletter_studio.publishing import announcements, approvals, audit, scopes
-from scripts.newsletter_studio.publishing.models import RECOVERY_ROOT, RELEASE_ROOT, PublishingError, _now, atomic_write, load_candidate, sha_text
+from scripts.newsletter_studio.publishing.models import RECOVERY_ROOT, RELEASE_ROOT, PublishingError, _now, atomic_write, durable_exclusive_write, load_candidate, sha_text
 from scripts.newsletter_studio.publishing.preflight import load_preflight, lock_path, validate_preflight
 
 def simulated_display(status: str, display: str, transport: Any) -> str:
@@ -47,11 +46,9 @@ def _acquire_lock(candidate_id: str, scope: str) -> Path:
     path = lock_path(candidate_id, scope)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        durable_exclusive_write(path, {"startedAt": _now()})
     except FileExistsError as exc:
         raise PublishingError("Another release is already in progress for this candidate and scope.", code="RELEASE_IN_PROGRESS", status=409) from exc
-    os.write(fd, _now().encode("utf-8"))
-    os.close(fd)
     return path
 
 
@@ -165,6 +162,8 @@ def execute_page_release(candidate_id: str, *, preflight_id: str, confirmation: 
         raise PublishingError("A release already exists for this candidate/scope. Inspect its history before retrying.", code="RELEASE_ALREADY_EXISTS", status=409)
     if transport is None:
         transport = sandbox_transport(candidate)
+    if getattr(transport, "transport", "") == "live":
+        raise PublishingError("Live Canvas transport is not available in this release path. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
     release_id = f"rel-{candidate_id}-page-{uuid.uuid4().hex[:8]}"
     lock = _acquire_lock(candidate_id, canonical_scope)
     before_counts = dict(getattr(transport, "_write_counts", {}) or {})
@@ -301,6 +300,8 @@ def execute_announcement_release(candidate_id: str, *, preflight_id: str, confir
         raise PublishingError("A release already exists for this candidate/scope. Inspect its history before retrying.", code="RELEASE_ALREADY_EXISTS", status=409)
     if transport is None:
         transport = sandbox_transport(candidate)
+    if getattr(transport, "transport", "") == "live":
+        raise PublishingError("Live Canvas transport is not available in this release path. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
     classification = announcements.classify(candidate_id, transport=transport)
     state = classification["classification"]
     lock = _acquire_lock(candidate_id, canonical_scope)
@@ -479,6 +480,8 @@ def execute_announcement_operation_release(
     """Edit or reschedule exactly one existing announcement (fake transport)."""
     if live:
         raise PublishingError("Live Canvas publication is disabled in NS3-E. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    if getattr(transport, "transport", "") == "live":
+        raise PublishingError("Live Canvas transport is not available in this release path. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
     audit.require_healthy()
     canonical = scopes.normalize_scope(scope)
     if canonical == scopes.ANNOUNCEMENT_UPDATE:
@@ -715,6 +718,8 @@ def simulate_rollback(
     """Fake rollback from a verified backup. Never runs live in NS3-E."""
     if live:
         raise PublishingError("Live rollback is disabled in NS3-E. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    if getattr(transport, "transport", "") == "live":
+        raise PublishingError("Live Canvas transport is not available in this release path. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
     audit.require_healthy()
     clock = now or datetime.now(timezone.utc)
     candidate, _directory = load_candidate(candidate_id)

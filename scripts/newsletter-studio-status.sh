@@ -864,6 +864,59 @@ else
   fail 'NS3-L trust anchor or key posture is red'
 fi
 
+section 'NS3-M authenticated transport and replay hardening'
+for file in scripts/canvas_llm_phase22/safe_http.py \
+            tests/newsletter_studio/test_ns3m_http.py \
+            tests/newsletter_studio/test_ns3m_replay.py \
+            docs/programs/newsletter-studio-3m.md; do
+  check_file "$file"
+done
+if grep -Fq -- 'safe_http.open_authenticated' scripts/canvas_llm_intake/canvas_readonly.py \
+  && grep -Fq -- 'safe_http.open_authenticated' scripts/canvas_llm_phase22/canvas_connection_manager.py \
+  && grep -Fq -- 'safe_http.open_authenticated' scripts/canvas_llm_phase22/canvas_live_inventory.py; then
+  pass 'canonical Canvas clients use the fail-closed HTTP layer'
+else
+  fail 'canonical Canvas clients do not use the fail-closed HTTP layer'
+fi
+if grep -Eq 'urlopen\(' scripts/canvas_llm_intake/canvas_readonly.py scripts/canvas_llm_phase22/canvas_connection_manager.py scripts/canvas_llm_phase22/canvas_live_inventory.py; then
+  fail 'canonical Canvas client still calls urlopen directly'
+else
+  pass 'canonical Canvas clients contain no direct urlopen call'
+fi
+if python3 - <<'PY'
+import sys
+from scripts.newsletter_studio.publishing import release_authority as ra
+from scripts.canvas_llm_phase22 import safe_http
+
+status = ra.authority_status()
+replay = status.get('replayRegistry') or {}
+problems = []
+if status.get('liveWritesEnabled') is not False:
+    problems.append('live writes enabled')
+if status.get('liveReleaseAuthorized') is not False:
+    problems.append('live release authorized')
+if status.get('productionActivationBlocked') is not True:
+    problems.append('production activation is not blocked')
+if replay.get('rollbackResistant') is not False:
+    problems.append('replay registry falsely claims rollback resistance')
+if replay.get('atomicExclusiveWrite') is not True:
+    problems.append('atomic exclusive marker write is absent')
+if replay.get('fileAndDirectoryFsync') is not True:
+    problems.append('marker fsync durability is absent')
+if not hasattr(safe_http, '_NoRedirect') or not callable(getattr(safe_http, 'open_authenticated', None)):
+    problems.append('safe_http redirect refusal API is missing')
+print(f"PASS: activationBlocked={status.get('productionActivationBlocked')} rollbackResistant={replay.get('rollbackResistant')} build={status.get('buildSupportsLiveWrites')}")
+for problem in problems:
+    print(f'FAIL: {problem}')
+if problems:
+    sys.exit(1)
+PY
+then
+  pass 'NS3-M replay registry is durable and production activation is blocked'
+else
+  fail 'NS3-M replay registry or activation boundary is red'
+fi
+
 section 'Discoverability'
 grep -Fq -- 'newsletter-studio-3b.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-B design studio' || fail 'production guide missing the NS3-B studio link'

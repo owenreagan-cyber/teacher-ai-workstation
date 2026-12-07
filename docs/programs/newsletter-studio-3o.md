@@ -21,8 +21,9 @@ New module:
 
 - The executor validates the signed capability and consumes the Keychain
   candidate + authorization claims.
-- Minting is private and token-gated; `consume_signed_authorization` verifies
-  the signature before arming when the write capability is requested.
+- Public `consume_signed_authorization` verifies the pinned signature and never
+  arms a write capability. The executor mints only after full candidate/target/
+  before-state/approval validation and Keychain consumption.
 - Only after that does it mint a process/thread-local, one-use write capability
   bound to the signed authorization, candidate, course, page, operation
   `PAGE_BODY_UPDATE`, before-state hash, and expected published/front-page
@@ -43,8 +44,10 @@ New module:
 The public production entrypoint accepts no caller-supplied verification key,
 replay authority, clock, or state root. It uses the pinned public key and the
 trusted macOS Keychain authority; a fake writer uses only the local test
-authority. Synthetic dependency injection lives in the test harness, not in the
-installed production entrypoint. Legacy environment + token paths cannot perform
+authority. Synthetic key, replay-authority, clock, and state-root injection
+lives in the test harness, not in the installed production entrypoint. The
+`writer` object remains a caller parameter, but a write still requires the
+consumed capability context. Legacy environment + token paths cannot perform
 a page-body write without the consumed signed capability.
 
 Python-private names are not a sandbox. Code executing as the same OS user can

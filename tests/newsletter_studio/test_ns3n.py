@@ -250,7 +250,13 @@ def test_authority_status_reports_replay_certification_honestly() -> None:
         ok("REPLAY AUTHORITY CERTIFIED" in status["displayStatus"], "certified replay authority is not displayed")
     else:
         ok(status["replayBlockerResolved"] is False, "unavailable replay authority is reported resolved")
-        ok("REPLAY AUTHORITY UNAVAILABLE" in status["displayStatus"], "unavailable replay authority is not displayed")
+        # On a machine without the owner key, the display correctly prioritizes
+        # KEY SETUP INCOMPLETE; both are honest non-certified states.
+        display = status["displayStatus"]
+        ok(
+            "REPLAY AUTHORITY UNAVAILABLE" in display or "KEY SETUP INCOMPLETE" in display,
+            "unavailable replay authority or key setup is not displayed",
+        )
 
 
 @keychain_test

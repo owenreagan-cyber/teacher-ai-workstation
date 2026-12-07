@@ -172,8 +172,8 @@ fails closed.
 | Direct `test_ns3k.py` | PASS 22 |
 | Direct `test_ns3l.py` | PASS 12 |
 | Direct `test_ns3m_http.py` | PASS 20 |
-| Direct `test_ns3m_replay.py` | PASS 12 |
-| Local pytest on NS3-K/L/M | PASS 66 |
+| Direct `test_ns3m_replay.py` | PASS 13 |
+| Local pytest on NS3-K/L/M | PASS 67 |
 | CI direct invocation | PASS |
 | CI pytest | Runs when pytest is installed; otherwise NOT RUN (direct CI invocation is authoritative) |
 

@@ -318,6 +318,8 @@ def test_canonical_live_client_refuses_get_redirect() -> None:
             except live_client_module.CanvasTransportError as exc:
                 ok(exc.status == 302, f"canonical client status mismatch: {exc.status}")
                 ok(TOKEN not in str(exc), "canonical client leaked token in error")
+                chain = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+                ok(TOKEN not in chain, "canonical client leaked token in chained traceback")
         ok(target.records == [], "canonical client delivered a redirected GET")
 
 

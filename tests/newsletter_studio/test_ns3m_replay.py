@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.newsletter_studio.publishing import approvals, front_page, models, production_release, release_authority  # noqa: E402
+from scripts.newsletter_studio.publishing import approvals, front_page, models, production_release, release, release_authority  # noqa: E402
 
 FAILURES: list[str] = []
 AUTH_ID = "rel-auth-" + "a" * 32
@@ -208,6 +208,27 @@ def test_legacy_front_page_path_rejects_an_injected_live_transport() -> None:
         ok(False, "legacy front-page path accepted a live transport")
     except models.PublishingError as exc:
         ok(exc.code == "LIVE_WRITES_DISABLED", f"legacy live transport code: {exc.code}")
+
+
+def test_legacy_announcement_and_rollback_paths_reject_live_transports() -> None:
+    class LiveTransport:
+        transport = "live"
+
+    for label, call in (
+        ("announcement operation", lambda: release.execute_announcement_operation_release(
+            "synthetic-candidate", scope="ANNOUNCEMENT_UPDATE", preflight_id="synthetic",
+            confirmation="synthetic", transport=LiveTransport(),
+        )),
+        ("rollback", lambda: release.simulate_rollback(
+            "synthetic-candidate", release_id="synthetic", approval={}, transport=LiveTransport(),
+            confirmation="synthetic",
+        )),
+    ):
+        try:
+            call()
+            ok(False, f"legacy {label} path accepted a live transport")
+        except models.PublishingError as exc:
+            ok(exc.code == "LIVE_WRITES_DISABLED", f"legacy {label} code: {exc.code}")
 
 
 def test_restoring_an_older_marker_copy_is_not_claimed_as_detected() -> None:

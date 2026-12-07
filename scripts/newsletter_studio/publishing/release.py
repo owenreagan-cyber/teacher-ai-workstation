@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -301,6 +300,8 @@ def execute_announcement_release(candidate_id: str, *, preflight_id: str, confir
         raise PublishingError("A release already exists for this candidate/scope. Inspect its history before retrying.", code="RELEASE_ALREADY_EXISTS", status=409)
     if transport is None:
         transport = sandbox_transport(candidate)
+    if getattr(transport, "transport", "") == "live":
+        raise PublishingError("Live Canvas transport is not available in this release path. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
     classification = announcements.classify(candidate_id, transport=transport)
     state = classification["classification"]
     lock = _acquire_lock(candidate_id, canonical_scope)
@@ -479,6 +480,8 @@ def execute_announcement_operation_release(
     """Edit or reschedule exactly one existing announcement (fake transport)."""
     if live:
         raise PublishingError("Live Canvas publication is disabled in NS3-E. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    if getattr(transport, "transport", "") == "live":
+        raise PublishingError("Live Canvas transport is not available in this release path. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
     audit.require_healthy()
     canonical = scopes.normalize_scope(scope)
     if canonical == scopes.ANNOUNCEMENT_UPDATE:
@@ -715,6 +718,8 @@ def simulate_rollback(
     """Fake rollback from a verified backup. Never runs live in NS3-E."""
     if live:
         raise PublishingError("Live rollback is disabled in NS3-E. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
+    if getattr(transport, "transport", "") == "live":
+        raise PublishingError("Live Canvas transport is not available in this release path. No write was attempted.", code="LIVE_WRITES_DISABLED", status=403)
     audit.require_healthy()
     clock = now or datetime.now(timezone.utc)
     candidate, _directory = load_candidate(candidate_id)

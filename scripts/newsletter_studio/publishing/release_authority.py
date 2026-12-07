@@ -424,7 +424,8 @@ def _scan_consumed_markers(root: Path) -> tuple[int, list[str]]:
 def replay_registry_status() -> dict[str, Any]:
     """Report the local replay registry and its rollback limitation.
 
-    ``O_EXCL`` plus fsync makes consumption durable across a crash or restart.
+    ``O_EXCL`` plus fsync is best-effort across a crash and durable across an
+    ordinary restart; a zero-byte/partial marker still fails closed.
     It does not make the marker rollback-resistant: restoring an older copy of
     the state tree can remove a consumed marker. Production activation therefore
     remains blocked until an OS-backed or external monotonic authority exists.

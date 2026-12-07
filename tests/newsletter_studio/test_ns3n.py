@@ -193,7 +193,6 @@ def test_local_snapshot_restore_cannot_replay_through_keychain() -> None:
 
 
 @keychain_test
-@keychain_test
 def test_keychain_add_is_atomic_without_a_shared_lock() -> None:
     with isolated_keychain() as (keychain, lock):
         # Independent lock files prove the Keychain create-if-absent operation is
@@ -223,6 +222,7 @@ def test_keychain_add_is_atomic_without_a_shared_lock() -> None:
         ok(results.count("ok") == 1, f"expected one Keychain add winner without a shared lock, got {results}")
 
 
+@keychain_test
 def test_keychain_cross_process_has_one_winner() -> None:
     with isolated_keychain() as (keychain, lock):
         script = (

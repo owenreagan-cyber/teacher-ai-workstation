@@ -170,6 +170,9 @@ def test_capability_rejects_wrong_course_page_and_operation() -> None:
 
 
 def test_mint_is_not_public_and_unsigned_consume_cannot_arm() -> None:
+    import inspect
+    from scripts.newsletter_studio.publishing import production_release, release_authority
+
     ok(not hasattr(write_capability, "mint"), "write_capability exposes a public mint function")
     try:
         write_capability._mint(
@@ -180,13 +183,21 @@ def test_mint_is_not_public_and_unsigned_consume_cannot_arm() -> None:
         ok(False, "private mint accepted a caller without the module token")
     except write_capability.WriteCapabilityError:
         pass
-    from scripts.newsletter_studio.publishing import release_authority
+
+    consume_params = inspect.signature(release_authority.consume_signed_authorization).parameters
+    ok("arm_write_capability" not in consume_params, "public consume exposes capability arming")
+    ok("public_key_path" not in consume_params, "public consume exposes a caller key")
+    ok("replay_authority" not in consume_params, "public consume exposes a caller replay authority")
+
+    executor_params = inspect.signature(production_release.execute_page_body_release).parameters
+    ok("public_key_path" not in executor_params, "public executor exposes a caller key")
+    ok("replay_authority" not in executor_params, "public executor exposes a caller replay authority")
+
     try:
         release_authority.consume_signed_authorization(
             {"authorizationId": "rel-auth-" + "f" * 32, "operation": "UPDATE_PAGE_BODY"},
-            arm_write_capability=True,
         )
-        ok(False, "unsigned consume armed a write capability")
+        ok(False, "unsigned public consume succeeded")
     except models.PublishingError as exc:
         ok(exc.code == "RELEASE_NOT_AUTHORIZED", f"unsigned consume code: {exc.code}")
     ok(write_capability.current_snapshot() is None, "unsigned consume left a capability context")

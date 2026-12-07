@@ -181,12 +181,12 @@ def test_local_snapshot_restore_cannot_replay_through_keychain() -> None:
         authority = keychain_authority(keychain, lock)
         local_root = Path(local) / "release-authority"
         with mock.patch.object(release_authority, "AUTHORITY_ROOT", local_root):
-            first = release_authority.consume_signed_authorization(record(), replay_authority=authority)
+            first = release_authority._consume_signed_authorization(record(), replay_authority=authority)
             local_marker = Path(first["path"])
             ok(local_marker.exists(), "local evidence marker was not written")
             local_marker.unlink()  # simulate restoring .local to before consumption
             try:
-                release_authority.consume_signed_authorization(record(), replay_authority=authority)
+                release_authority._consume_signed_authorization(record(), replay_authority=authority)
                 ok(False, "restored .local state allowed a Keychain replay")
             except models.PublishingError as exc:
                 ok(exc.code == "AUTHORIZATION_REPLAY", f"restored-state replay code: {exc.code}")

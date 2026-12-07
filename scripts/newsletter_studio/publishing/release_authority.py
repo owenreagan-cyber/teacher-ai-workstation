@@ -42,7 +42,6 @@ from scripts.newsletter_studio.publishing.models import (
     sha_text,
 )
 from scripts.newsletter_studio.publishing import replay_authority as replay_authority_module
-from scripts.newsletter_studio.publishing import write_capability
 from scripts.newsletter_studio.publishing import transport as transport_boundary
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -392,13 +391,11 @@ def validate_signed_authorization(
     return reasons
 
 
-def consume_signed_authorization(
+def _consume_signed_authorization(
     record: dict[str, Any],
     *,
     actor: str = "production-release",
     replay_authority: Any | None = None,
-    arm_write_capability: bool = False,
-    public_key_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Consume a signed capability through the authoritative replay registry.
 
@@ -408,10 +405,6 @@ def consume_signed_authorization(
     fails closed.
     """
     authorization_id = str(record.get("authorizationId") or "")
-    if arm_write_capability:
-        signature_reasons = verify_authorization_signature(record, public_key_path=public_key_path)
-        if signature_reasons:
-            raise ReleaseAuthorityError("; ".join(signature_reasons), code="RELEASE_NOT_AUTHORIZED")
     path = consumed_path(authorization_id)
     if path.exists():
         raise ReleaseAuthorityError("release authorization replay detected", code="AUTHORIZATION_REPLAY")
@@ -436,28 +429,30 @@ def consume_signed_authorization(
         )
         failure.replay_result = result
         raise failure from exc
-    armed = False
-    if arm_write_capability:
-        write_capability._mint(
-            record,
-            operation=str(record.get("operation") or ""),
-            course_id=int(record.get("courseId")),
-            page_id=str(record.get("pageId")),
-            page_slug=str(record.get("pageSlug")),
-            before_state_sha256=str(record.get("beforeStateSha256")),
-            expected_published=bool(record.get("expectedPublished")),
-            expected_front_page=bool(record.get("expectedFrontPage")),
-            binding_sha256=result.get("bindingSha256"),
-            _token=write_capability._MINT_TOKEN,
-        )
-        armed = True
     return {
         "path": str(path),
         "authority": result.get("authority"),
         "bindingSha256": result.get("bindingSha256"),
         "claimToken": result.get("claimToken"),
-        "writeCapabilityArmed": armed,
     }
+
+
+def consume_signed_authorization(
+    record: dict[str, Any],
+    *,
+    actor: str = "production-release",
+) -> dict[str, Any]:
+    """Consume a signed capability using the pinned key and production Keychain.
+
+    This public entrypoint never arms a Canvas write capability. It validates the
+    signature against the pinned key and consumes the Keychain claim; the release
+    executor arms the one-use write context only after full candidate/target/
+    before-state/approval validation.
+    """
+    reasons = verify_authorization_signature(record)
+    if reasons:
+        raise ReleaseAuthorityError("; ".join(reasons), code="RELEASE_NOT_AUTHORIZED")
+    return _consume_signed_authorization(record, actor=actor, replay_authority=None)
 
 
 def release_replay_claim(

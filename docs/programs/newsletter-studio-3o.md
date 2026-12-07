@@ -40,9 +40,17 @@ New module:
   `RELEASE_CAPABILITY_CONSUMED`, or `OPERATION_NOT_AUTHORIZED`.
 - The executor clears the capability context in its `finally` path.
 
-This applies to the default repo and to a production artifact built from it.
-Legacy environment + token paths can no longer perform a page-body write
-without the consumed signed capability.
+The public production entrypoint accepts no caller-supplied verification key,
+replay authority, clock, or state root. It uses the pinned public key and the
+trusted macOS Keychain authority; a fake writer uses only the local test
+authority. Synthetic dependency injection lives in the test harness, not in the
+installed production entrypoint. Legacy environment + token paths cannot perform
+a page-body write without the consumed signed capability.
+
+Python-private names are not a sandbox. Code executing as the same OS user can
+still import private helpers, invoke `security`, or read the owner key. The
+strong boundary is the separate production artifact/process and the owner OS
+account, not a Python module variable.
 
 ## 2. Tests
 

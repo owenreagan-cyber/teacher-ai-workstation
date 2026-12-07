@@ -13,6 +13,7 @@ import stat
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -159,11 +160,18 @@ TEST_REPLAY = replay_authority.FileReplayAuthority(WORK / "replay-authority")
 
 
 def execute(auth, writer, private, public, *, root: Path, candidate: dict, replay_authority=None) -> dict:
-    return production_release.execute_page_body_release(
-        auth, writer=writer, candidate_id=candidate["candidateId"], target=target(),
-        before_state_sha256=models.sha_text(BEFORE), public_key_path=public,
-        now=NOW, production_root=root, replay_authority=replay_authority or TEST_REPLAY,
-    )
+    authority = replay_authority or replay_authority_file(root)
+    with mock.patch.object(release_authority, "PUBLIC_KEY_PATH", public), \
+         mock.patch.object(production_release, "PRODUCTION_ROOT", root), \
+         mock.patch.object(production_release.replay_authority_module, "FileReplayAuthority", return_value=authority):
+        return production_release.execute_page_body_release(
+            auth, writer=writer, candidate_id=candidate["candidateId"], target=target(),
+            before_state_sha256=models.sha_text(BEFORE),
+        )
+
+
+def replay_authority_file(root: Path):
+    return replay_authority.FileReplayAuthority(root / "replay-authority-simulated")
 
 
 def expect_blocked(func, label: str, code: str | None = None) -> None:
@@ -240,7 +248,7 @@ def test_expiry_future_date_revocation_replay_and_cross_candidate() -> None:
 
     approve(candidate)
     valid = issue(candidate, private, public)
-    release_authority.consume_signed_authorization(valid, replay_authority=TEST_REPLAY)
+    release_authority._consume_signed_authorization(valid, replay_authority=TEST_REPLAY)
     replay = release_authority.validate_signed_authorization(valid, candidate_id=candidate["candidateId"], target=target(), before_state_sha256=models.sha_text(BEFORE), now=NOW, public_key_path=public)
     ok(any("consumed" in r for r in replay), "replayed authorization is rejected")
 
@@ -608,10 +616,17 @@ def test_live_release_requires_the_macos_keychain_authority() -> None:
         client = object.__new__(LiveDeployClient)
         writer = production_release.build_trusted_live_writer(client)
         file_authority = replay_authority.FileReplayAuthority(WORK / "live-file-authority")
-        expect_blocked(
-            lambda: execute(auth, writer, private, public, root=production_root("live-authority"), candidate=candidate, replay_authority=file_authority),
-            "live release with a test replay authority", "REPLAY_AUTHORITY_REQUIRED",
-        )
+        root = production_root("live-authority")
+        with mock.patch.object(release_authority, "PUBLIC_KEY_PATH", public), \
+             mock.patch.object(production_release, "PRODUCTION_ROOT", root), \
+             mock.patch.object(production_release.replay_authority_module, "default_replay_authority", return_value=file_authority):
+            expect_blocked(
+                lambda: production_release.execute_page_body_release(
+                    auth, writer=writer, candidate_id=candidate["candidateId"], target=target(),
+                    before_state_sha256=models.sha_text(BEFORE),
+                ),
+                "live release with a test replay authority", "REPLAY_AUTHORITY_REQUIRED",
+            )
     finally:
         production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = old
 
@@ -659,11 +674,7 @@ def test_simulated_release_uses_local_test_authority_by_default() -> None:
     candidate = freeze(); approve(candidate)
     private, public = keypair("keys-sim-default-authority")
     auth = issue(candidate, private, public)
-    report = production_release.execute_page_body_release(
-        auth, writer=FakeWriter(), candidate_id=candidate["candidateId"], target=target(),
-        before_state_sha256=models.sha_text(BEFORE), public_key_path=public, now=NOW,
-        production_root=production_root("sim-default-authority"),
-    )
+    report = execute(auth, FakeWriter(), private, public, root=production_root("sim-default-authority"), candidate=candidate)
     ok(report["status"] == "SIMULATED_VERIFIED", f"simulated status: {report['status']}")
     ok(report["replayAuthority"] == "file-test", f"simulated default authority: {report['replayAuthority']}")
 

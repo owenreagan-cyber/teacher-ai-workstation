@@ -42,6 +42,7 @@ from scripts.newsletter_studio.publishing.models import (
     sha_text,
 )
 from scripts.newsletter_studio.publishing import replay_authority as replay_authority_module
+from scripts.newsletter_studio.publishing import write_capability
 from scripts.newsletter_studio.publishing import transport as transport_boundary
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -396,6 +397,7 @@ def consume_signed_authorization(
     *,
     actor: str = "production-release",
     replay_authority: Any | None = None,
+    arm_write_capability: bool = False,
 ) -> dict[str, Any]:
     """Consume a signed capability through the authoritative replay registry.
 
@@ -429,11 +431,24 @@ def consume_signed_authorization(
         )
         failure.replay_result = result
         raise failure from exc
+    armed = False
+    if arm_write_capability:
+        write_capability.mint(
+            record,
+            operation=str(record.get("operation") or ""),
+            course_id=int(record.get("courseId")),
+            page_id=str(record.get("pageId")),
+            page_slug=str(record.get("pageSlug")),
+            before_state_sha256=str(record.get("beforeStateSha256")),
+            binding_sha256=result.get("bindingSha256"),
+        )
+        armed = True
     return {
         "path": str(path),
         "authority": result.get("authority"),
         "bindingSha256": result.get("bindingSha256"),
         "claimToken": result.get("claimToken"),
+        "writeCapabilityArmed": armed,
     }
 
 

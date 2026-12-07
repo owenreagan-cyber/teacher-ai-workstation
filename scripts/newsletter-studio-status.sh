@@ -959,6 +959,48 @@ case "$NS3N_RC" in
   *) fail 'macOS Keychain replay authority is present but not certified';;
 esac
 
+section 'NS3-O write-capability boundary'
+for file in scripts/newsletter_studio/publishing/write_capability.py \
+            tests/newsletter_studio/test_ns3o.py \
+            docs/programs/newsletter-studio-3o.md; do
+  check_file "$file"
+done
+grep -Fq -- 'require_writer' scripts/newsletter_studio/publishing/production_release.py \
+  && pass 'trusted writer consumes the write capability' || fail 'trusted writer capability guard is missing'
+grep -Fq -- 'require_client' scripts/canvas_llm_phase22/canvas_connection_manager.py \
+  && pass 'canonical client enforces the write capability' || fail 'canonical client capability guard is missing'
+grep -Fq -- 'arm_write_capability' scripts/newsletter_studio/publishing/release_authority.py \
+  && pass 'release authority arms the write capability' || fail 'release authority capability arming is missing'
+grep -Fq -- 'write_capability.clear' scripts/newsletter_studio/publishing/production_release.py \
+  && pass 'executor clears the write capability' || fail 'executor does not clear the write capability'
+if python3 - <<'PY'
+import sys
+from scripts.newsletter_studio.publishing import write_capability
+problems = []
+try:
+    write_capability.require_client(method='PUT', path='/api/v1/courses/26429/pages/798104')
+    problems.append('client accepted a PUT without a capability')
+except write_capability.WriteCapabilityError:
+    pass
+try:
+    write_capability.require_writer(course_id=26429, page_id='798104')
+    problems.append('writer accepted a PUT without a capability')
+except write_capability.WriteCapabilityError:
+    pass
+print('PASS: direct writer/client writes without a consumed signed capability are refused')
+for problem in problems:
+    print(f'FAIL: {problem}')
+if problems:
+    sys.exit(1)
+PY
+then
+  pass 'NS3-O direct writer/client writes fail closed'
+else
+  fail 'NS3-O write-capability boundary is red'
+fi
+grep -Fq -- 'BUILD_SUPPORTS_LIVE_WRITES = False' scripts/newsletter_studio/publishing/transport.py \
+  && pass 'default repo build remains non-activated' || fail 'default repo build flag is not False'
+
 section 'Discoverability'
 grep -Fq -- 'newsletter-studio-3b.md' docs/programs/homeroom-newsletter-production-guide.md \
   && pass 'production guide links the NS3-B design studio' || fail 'production guide missing the NS3-B studio link'

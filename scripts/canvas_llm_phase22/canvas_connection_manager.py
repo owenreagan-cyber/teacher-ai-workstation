@@ -21,6 +21,7 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.canvas_llm_phase22 import canvas_connection as connection  # noqa: E402
 from scripts.canvas_llm_phase22 import phase22_workstation as p22  # noqa: E402
 from scripts.canvas_llm_phase22 import safe_http  # noqa: E402
+from scripts.newsletter_studio.publishing import write_capability  # noqa: E402
 
 HOMEROOM_COURSE_ID = connection.HOMEROOM_COURSE_ID
 MATH_COURSE_ID = connection.MATH_COURSE_ID
@@ -457,6 +458,8 @@ class Phase22LiveCanvasClient:
         data: dict[str, Any] | None = None,
     ) -> Any:
         _validate_path(method, path)
+        if method.upper() not in ('GET', 'HEAD'):
+            write_capability.require_client(method=method, path=path)
         if method.upper() == 'HEAD' and data is not None:
             raise PermissionError('BLOCKED: HEAD must not carry a request body')
         url = f'{self.base_url}{path}'

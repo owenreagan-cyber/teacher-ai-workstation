@@ -26,6 +26,7 @@ from scripts.newsletter_studio.publishing import approvals, audit, models, relea
 from scripts.newsletter_studio.publishing.models import PUBLISH_ROOT, PublishingError, _now, atomic_write, durable_exclusive_write, load_candidate, sha_text
 from scripts.newsletter_studio.publishing import replay_authority as replay_authority_module
 from scripts.newsletter_studio.publishing import transport as transport_boundary
+from scripts.newsletter_studio.publishing import write_capability
 from scripts.newsletter_studio.publishing.transport import LiveTransportUnavailable, OperationNotAuthorized
 
 PRODUCTION_ROOT = PUBLISH_ROOT / "production-releases"
@@ -102,6 +103,11 @@ class TrustedLivePageBodyWriter:
         expected_published: bool | None = None,
         expected_front_page: bool | None = None,
     ) -> dict[str, Any]:
+        write_capability.require_writer(
+            course_id=int(course_id),
+            page_id=str(page_id),
+            before_state_sha256=expected_before_sha256,
+        )
         # Re-read immediately before transmission so a page change in the
         # window between verification and write aborts without a PUT.
         if expected_published is None:
@@ -373,7 +379,7 @@ def execute_page_body_release(
             detail="production backup verified before write",
         )
         replay_result = release_authority.consume_signed_authorization(
-            authorization, replay_authority=replay_authority,
+            authorization, replay_authority=replay_authority, arm_write_capability=True,
         )
         consumed_here = True
         claim_token = replay_result.get("claimToken")
@@ -458,6 +464,7 @@ def execute_page_body_release(
             except Exception:  # noqa: BLE001
                 report["readback"] = None
     finally:
+        write_capability.clear()
         report["completedAt"] = _now()
         no_write = report.get("simulated") or (report["status"] == FAILED_STATUS and not wrote)
         if no_write:

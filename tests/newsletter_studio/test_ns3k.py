@@ -35,6 +35,7 @@ from scripts.newsletter_studio.publishing import (  # noqa: E402
     replay_authority,
     scopes,
     transport,
+    write_capability,
 )
 
 FAILURES: list[str] = []
@@ -292,6 +293,7 @@ def test_executor_updates_only_the_page_body_and_preserves_state() -> None:
     ok((root / "backups" / f"{auth['authorizationId']}.json").stat().st_mode & 0o777 == 0o600, "backup is owner-only")
     consumed = release_authority.AUTHORITY_ROOT / "consumed" / f"{auth['authorizationId']}.json"
     ok(consumed.exists() and stat.S_IMODE(consumed.stat().st_mode) == 0o600, "consumed authorization marker is owner-only")
+    ok(write_capability.current() is None, "write capability context leaked after execute")
     ok(audit.verify()["ok"], "audit chain verifies")
 
 
@@ -576,11 +578,18 @@ def test_live_writer_never_guesses_published_state() -> None:
         # exercises the pre-PUT guard directly without constructing a live client.
         writer = object.__new__(production_release.TrustedLivePageBodyWriter)
         writer._client = LiveClient()
+        write_capability.mint(
+            {"authorizationId": "rel-auth-" + "9" * 32},
+            operation="UPDATE_PAGE_BODY", course_id=COURSE, page_id=PAGE_ID,
+            page_slug=SLUG, before_state_sha256=models.sha_text(BEFORE),
+        )
         try:
             writer.update_page_body(COURSE, PAGE_ID, HTML)
             ok(False, "live write without expected_published should fail")
         except production_release.BeforeStateChanged as exc:
             ok(exc.code == "BEFORE_STATE_CHANGED", "missing published expectation is blocked")
+        finally:
+            write_capability.clear()
     finally:
         production_release.transport_boundary.BUILD_SUPPORTS_LIVE_WRITES = old
 

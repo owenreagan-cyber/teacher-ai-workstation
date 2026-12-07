@@ -24,6 +24,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from scripts.canvas_llm_phase22 import canvas_connection_manager as live_client_module  # noqa: E402
 from scripts.canvas_llm_phase22 import canvas_live_inventory as live_inventory  # noqa: E402
+from scripts.newsletter_studio.publishing import write_capability  # noqa: E402
 from scripts.canvas_llm_phase22 import safe_http  # noqa: E402
 from scripts.canvas_llm_intake.canvas_readonly import CanvasReadOnly, CanvasTransportError  # noqa: E402
 
@@ -77,6 +78,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._redirect(302, f"{target}/ok")
         elif path == "/api/v1/courses/26429/pages" and self.command == "POST":
             self._redirect(307, f"{target}/ok")
+        elif path == "/api/v1/courses/26429/pages/798104" and self.command == "PUT":
+            self._redirect(307, f"{target}/ok")
         elif path.startswith("/redirect/"):
             code = int(path.rsplit("/", 1)[1])
             self._redirect(code, query.get("to", ["/ok"])[0])
@@ -121,6 +124,7 @@ class _Handler(BaseHTTPRequestHandler):
     do_GET = _handle
     do_HEAD = _handle
     do_POST = _handle
+    do_PUT = _handle
 
 
 class MockServer:
@@ -328,12 +332,20 @@ def test_canonical_live_client_refuses_mutation_redirect() -> None:
         origin.set_target(target)
         with mock.patch.object(live_client_module, "_validate_course", lambda *args, **kwargs: None):
             client = live_client_module.Phase22LiveCanvasClient(origin.base, TOKEN)
+            write_capability.mint(
+                {"authorizationId": "rel-auth-" + "9" * 32},
+                operation="UPDATE_PAGE_BODY", course_id=26429, page_id="798104",
+                page_slug="q2w9-december-14-18-2026", before_state_sha256="0" * 64,
+            )
+            write_capability.require_writer(course_id=26429, page_id="798104", before_state_sha256="0" * 64)
             try:
-                client.request("POST", "/api/v1/courses/26429/pages", {"wiki_page[title]": "synthetic"})
-                raise AssertionError("canonical client followed a POST redirect")
+                client.request("PUT", "/api/v1/courses/26429/pages/798104", {"wiki_page[body]": "synthetic"})
+                raise AssertionError("canonical client followed a PUT redirect")
             except live_client_module.CanvasTransportError as exc:
                 ok(exc.status == 307, f"canonical mutation status mismatch: {exc.status}")
-        ok(target.records == [], "canonical client delivered a redirected POST")
+            finally:
+                write_capability.clear()
+        ok(target.records == [], "canonical client delivered a redirected PUT")
 
 
 def test_canonical_live_client_allows_head_without_body() -> None:

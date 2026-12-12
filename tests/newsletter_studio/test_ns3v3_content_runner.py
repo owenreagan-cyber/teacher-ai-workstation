@@ -322,6 +322,15 @@ class TestContentRecoveryValidation(ContentRunnerBase):
             self.run_runner(execute=False, document=document)
         self.assertEqual(ctx.exception.code, "RECOVERY_EVIDENCE_REQUIRED")
 
+    def test_later_epoch_with_doctored_report_hash_is_rejected(self):
+        document = self.epoch_two_document_with_recovery()
+        document["supersedes"][0]["recoveryReportSha256"] = "0" * 64
+        document["recoveryEvidenceSha256"] = recovery.recovery_evidence_sha256(document["supersedes"])
+        self.write_document(document)
+        with self.assertRaises(content.ContentReleaseError) as ctx:
+            self.run_runner(execute=False, document=document)
+        self.assertEqual(ctx.exception.code, "RECOVERY_EVIDENCE_MISMATCH")
+
     def test_page_backups_are_immutable_across_runs(self):
         self.run_runner(execute=False)
         report = json.loads((self.out / "content-preflight.json").read_text())
@@ -335,6 +344,9 @@ class TestContentRecoveryValidation(ContentRunnerBase):
         self.assertEqual(len(page_backup["history"]), 2)
         self.assertEqual(page_backup["bodySha256"], sha_text("<p>placeholder</p>"))
         self.assertEqual(page_backup["latestBodySha256"], sha_text(self.page_body))
+        self.run_runner(execute=False)
+        report3 = json.loads((self.out / "content-preflight.json").read_text())
+        self.assertEqual(len(report3["backups"]["pages"]["page:Math"]["history"]), 2)
 
 
 class TestContentExecution(ContentRunnerBase):

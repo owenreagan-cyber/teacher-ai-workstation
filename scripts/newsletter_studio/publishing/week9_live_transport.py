@@ -377,14 +377,23 @@ class Week9LiveCanvas:
     # HTTP primitives
     # ------------------------------------------------------------------
     def _validate_path(self, scope: str, method: str, path: str) -> None:
-        clean = urllib.parse.urlsplit(path).path
-        lowered = clean.lower()
+        split = urllib.parse.urlsplit(path)
+        clean = split.path
+        lowered = path.lower()
         if any(marker in lowered for marker in BLOCKED_PATH_MARKERS):
             raise Week9LiveError(
                 f"endpoint touches a blocked Canvas area: {safe_http.redact_url(clean)}",
                 code="BLOCKED_PATH",
                 status=403,
             )
+        allowed_query = {"page", "per_page", "only_announcements"}
+        for key in urllib.parse.parse_qs(split.query, keep_blank_values=True):
+            if key not in allowed_query:
+                raise Week9LiveError(
+                    f"query parameter {key!r} is not allowed for {scope}",
+                    code="QUERY_NOT_ALLOWED",
+                    status=403,
+                )
         for rule in SCOPE_PATH_RULES.get(scope, ()):
             if rule.method == method.upper() and rule.pattern.match(clean):
                 return
@@ -744,8 +753,14 @@ class Week9LiveCanvas:
         if int(readback.get("course_id") or 0) != int(course_id):
             raise Week9LiveError("created folder belongs to the wrong course", code="FOLDER_COURSE_MISMATCH", status=409)
         if self.normalize_folder_name(readback.get("full_name")) != wanted:
+            self._record({"operation": "CREATE_COURSE_FOLDER", "courseId": course_id,
+                          "folderId": folder_id, "orphan": True,
+                          "reason": "folder name mismatch"})
             raise Week9LiveError("created folder full name does not match", code="FOLDER_NAME_MISMATCH", status=409)
         if parent_folder_id is not None and str(readback.get("parent_folder_id")) != str(parent_folder_id):
+            self._record({"operation": "CREATE_COURSE_FOLDER", "courseId": course_id,
+                          "folderId": folder_id, "orphan": True,
+                          "reason": "folder parent mismatch"})
             raise Week9LiveError("created folder parent does not match", code="FOLDER_PARENT_MISMATCH", status=409)
         receipt = {
             "operation": "CREATE_COURSE_FOLDER",
@@ -830,6 +845,18 @@ class Week9LiveCanvas:
             except (UnicodeDecodeError, json.JSONDecodeError):
                 completion = {}
         file_id = completion.get("id") or initiation.get("id")
+        if not file_id:
+            # Some Canvas versions complete the storage POST without a JSON
+            # body. Look the file up by the exact approved identity before
+            # declaring the result unknown.
+            match = next(
+                (f for f in self.list_files(course_id)
+                 if str(f.get("display_name") or f.get("filename")) == filename
+                 and int(f.get("size") or -1) == len(data)
+                 and str(f.get("folder_id") or "") == str(parent_folder_id)),
+                None,
+            )
+            file_id = (match or {}).get("id")
         if not file_id:
             raise Week9LiveError("upload completion returned no file id", code="UPLOAD_IDENTITY_UNKNOWN", status=502)
         record = self.get_file(course_id, str(file_id))

@@ -86,6 +86,16 @@ class ReleaseLedger:
         self.audit_path = self.root / "audit.jsonl"
         self.lock_path = self.root / "ledger.lock"
         self._state: dict[str, dict[str, Any]] = {}
+        self._last_hash = "0" * 64
+        if self.audit_path.exists():
+            try:
+                for line in reversed(self.audit_path.read_text(encoding="utf-8").splitlines()):
+                    parsed = json.loads(line)
+                    if isinstance(parsed, dict) and parsed.get("hash"):
+                        self._last_hash = str(parsed["hash"])
+                        break
+            except (OSError, json.JSONDecodeError):
+                self._last_hash = "0" * 64
         if self.state_path.exists():
             try:
                 document = json.loads(self.state_path.read_text(encoding="utf-8"))
@@ -110,8 +120,13 @@ class ReleaseLedger:
         return str((self._state.get(descriptor_id) or {}).get("status") or PENDING)
 
     def _locked(self):
-        handle = open(self.lock_path, "a+")
+        fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        handle = os.fdopen(fd, "a+")
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            os.fchmod(handle.fileno(), 0o600)
+        except OSError:
+            pass
         return handle
 
     def record(self, descriptor_id: str, status: str, **detail: Any) -> None:
@@ -139,13 +154,27 @@ class ReleaseLedger:
                     tmp.flush()
                     os.fsync(tmp.fileno())
                 os.replace(tmp_name, self.state_path)
+                try:
+                    os.chmod(self.state_path, 0o600)
+                except OSError:
+                    pass
             finally:
                 if os.path.exists(tmp_name):
                     os.unlink(tmp_name)
-            with self.audit_path.open("a", encoding="utf-8") as audit:
-                audit.write(json.dumps(entry, sort_keys=True) + "\n")
-                audit.flush()
-                os.fsync(audit.fileno())
+            entry_json = json.dumps(entry, sort_keys=True)
+            chained = {
+                "prev": self._last_hash,
+                "entry": entry,
+                "hash": hashlib.sha256((self._last_hash + entry_json).encode("utf-8")).hexdigest(),
+            }
+            fd = os.open(self.audit_path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+            try:
+                with os.fdopen(fd, "a", encoding="utf-8") as audit:
+                    audit.write(json.dumps(chained, sort_keys=True) + "\n")
+                    audit.flush()
+                    os.fsync(audit.fileno())
+            finally:
+                self._last_hash = chained["hash"]
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
             handle.close()

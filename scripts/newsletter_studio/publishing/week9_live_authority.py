@@ -26,6 +26,7 @@ Design rules (all enforced here, not optional):
 from __future__ import annotations
 
 import json
+import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -440,6 +441,7 @@ def consume_capability(
             "replay consumption recorded but local evidence could not be written; claim released",
             code="REPLAY_MARKER_FAILED",
         ) from exc
+    archive_capability(record)
     return {
         "path": str(path),
         "authority": result.get("authority"),
@@ -467,6 +469,29 @@ def was_consumed(capability_id: str) -> bool:
     """True only when a durable, matching consumption marker exists."""
     marker = consume_marker(capability_id)
     return bool(marker and marker.get("capabilityId") == capability_id)
+
+
+def archive_capability(record: dict[str, Any]) -> Path | None:
+    """Move a consumed capability out of the active directory.
+
+    The signed record is public metadata, but leaving an in-TTL capability on
+    disk makes a fabricated local marker more useful to a local attacker. The
+    replay authority remains the authoritative one-use guard.
+    """
+    capability_id = str(record.get("capabilityId") or "")
+    try:
+        source = capability_path(capability_id)
+    except Week9AuthorityError:
+        return None
+    if not source.exists():
+        return None
+    target = AUTHORITY_ROOT / "archive" / f"{capability_id}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.replace(source, target)
+        return target
+    except OSError:
+        return None
 
 
 def release_local_marker(capability_id: str) -> bool:

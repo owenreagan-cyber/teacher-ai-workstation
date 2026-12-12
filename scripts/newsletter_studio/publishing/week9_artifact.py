@@ -188,3 +188,37 @@ def assert_activated(path: str | Path | None = None) -> dict[str, Any]:
         raise ActivationError("; ".join(reasons), code="PRODUCTION_NOT_ACTIVATED")
     target = Path(path) if path else ACTIVATION_PATH
     return json.loads(target.read_text(encoding="utf-8"))
+
+
+def _cli(argv: list[str]) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="NS3-T Week 9 production activation")
+    sub = parser.add_subparsers(dest="command", required=True)
+    status = sub.add_parser("status")
+    status.add_argument("--path", default=None)
+    status.add_argument("--public-key", default=None)
+    build = sub.add_parser("build")
+    build.add_argument("--source-revision", required=True)
+    build.add_argument("--path", default=None)
+    build.add_argument("--private-key", default=None)
+    build.add_argument("--public-key", default=None)
+    args = parser.parse_args(argv)
+    if args.command == "status":
+        reasons = verify_activation(args.path, public_key_path=args.public_key)
+        print(json.dumps({"certified": not reasons, "reasons": reasons}, indent=2))
+        return 0 if not reasons else 1
+    path = write_activation_record(
+        source_revision=args.source_revision,
+        path=args.path,
+        private_key_path=args.private_key,
+        public_key_path=args.public_key,
+    )
+    print(json.dumps({"path": str(path), "reasons": verify_activation(path, public_key_path=args.public_key)}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    raise SystemExit(_cli(sys.argv[1:]))

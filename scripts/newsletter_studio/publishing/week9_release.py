@@ -98,7 +98,11 @@ class Week9Authorization:
 
     def is_expired(self, now: datetime | None = None) -> bool:
         now = now or datetime.now(timezone.utc)
-        return now >= datetime.fromisoformat(self.expiresAt)
+        try:
+            expiry = datetime.fromisoformat(self.expiresAt)
+        except (TypeError, ValueError) as exc:
+            raise Week9Error("authorization expiry is invalid", code="AUTHORIZATION_INVALID", status=403) from exc
+        return now >= expiry
 
     def validate_shape(self) -> None:
         if self.scope not in ALLOWED_SCOPES:
@@ -366,6 +370,8 @@ class Week9FakeCanvas:
             raise Week9Error("assignment group is not approved for this course", code="WRONG_ASSIGNMENT_GROUP", status=409)
         with self._lock:
             existing = [a for a in self.assignments.values() if a.course_id == course_id and a.name == settings["title"]]
+            if len(existing) > 1:
+                raise Week9Error("multiple assignments share this title", code="ASSIGNMENT_AMBIGUOUS", status=409)
             if existing:
                 a = existing[0]
                 if self._settings_match(a, settings) and a.description == description:
@@ -396,7 +402,7 @@ class Week9FakeCanvas:
         )
 
     def create_announcement(self, course_id: int, *, title: str, message: str,
-                            delayed_post_at: str | None = None) -> AnnouncementRecord:
+                            delayed_post_at: str | None = None, published: bool = True) -> AnnouncementRecord:
         with self._lock:
             same_title = [a for a in self.announcements.values() if a.course_id == course_id and a.title == title]
             if same_title:
@@ -408,7 +414,7 @@ class Week9FakeCanvas:
                 raise Week9Error("same-title announcement has a different body or schedule", code="ANNOUNCEMENT_CONFLICT", status=409)
             record = AnnouncementRecord(
                 id=self._next_announcement, course_id=course_id, title=title, message=message,
-                published=True, delayed_post_at=delayed_post_at, posted_at=None,
+                published=published, delayed_post_at=delayed_post_at, posted_at=None,
             )
             self._next_announcement += 1
             self.announcements[record.id] = record
@@ -491,6 +497,7 @@ class Week9Release:
                 "courseId": auth.courseId,
                 "receipt": receipt,
                 "outcome": "SUCCESS",
+                "issuer": auth.issuer,
                 "status": "SIMULATED VERIFIED",
                 "transport": "fake",
                 "liveCanvasWrites": 0,
@@ -509,6 +516,7 @@ class Week9Release:
                     "courseId": auth.courseId,
                     "outcome": "FAILED",
                     "errorCode": code,
+                    "issuer": auth.issuer,
                     "transport": "fake",
                     "liveCanvasWrites": 0,
                     "writeCount": self.service.write_counts[auth.scope] - before_counts.get(auth.scope, 0),
@@ -591,6 +599,7 @@ class Week9Release:
                 raise Week9Error("announcement schedule does not match the package", code="SCHEDULE_MISMATCH", status=409)
             record = self.service.create_announcement(
                 auth.courseId, title=target["title"], message=payload, delayed_post_at=schedule,
+                published=bool(target.get("published", True)),
             )
             return {"announcementId": record.id, "title": record.title, "message": record.message,
                     "delayedPostAt": record.delayed_post_at, "published": record.published}
@@ -656,6 +665,7 @@ class Week9Release:
                 a.message != descriptor["target"]["messageHtml"]
                 or a.title != descriptor["target"]["title"]
                 or a.delayed_post_at != (auth.scheduleUtc or descriptor["target"].get("scheduleUtc"))
+                or a.published is not bool(descriptor["target"].get("published", True))
             ):
                 raise Week9Error("announcement readback mismatch", code="READBACK_MISMATCH", status=409)
         elif scope == ANNOUNCEMENT_UPDATE:

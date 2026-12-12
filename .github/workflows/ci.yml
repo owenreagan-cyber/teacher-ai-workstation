@@ -121,6 +121,7 @@ jobs:
           python3 tests/newsletter_studio/test_ns3r_week9_release.py
           python3 tests/newsletter_studio/test_ns3t_live_transport.py
           python3 tests/newsletter_studio/test_ns3v1_nonce_and_scope.py
+          python3 tests/newsletter_studio/test_ns3v2_folder_recovery.py
           python3 -m scripts.newsletter_studio.publishing.week9_artifact status
           if python3 -c "import pytest" 2>/dev/null; then
             python3 -m pytest -q \

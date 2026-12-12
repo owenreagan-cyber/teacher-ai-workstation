@@ -160,7 +160,7 @@ Planned mutations: **7**.
 | Local alias | `python3 .local/ns3v/run_stage_a.py --stage assets --execute` |
 | Nonce | generated internally per capability with `secrets`; never prompted or read from a file |
 | Stop condition | deny/cancel, any `security` failure, any readback mismatch; no automatic retry |
-| Recovery | ledger `ledger-a`, `stage-a-packet.json`, claim release only with `FAILED_NO_WRITE`; `UNKNOWN` requires manual reconciliation |
+| Recovery | ledger `ledger-a`, `stage-a-packet.json`, claim release only with `FAILED_NO_WRITE`; `UNKNOWN` requires read-only reconciliation and a new epoch (`--reconcile-unknown`, `--epoch 2`) per `docs/programs/newsletter-studio-3v2.md` |
 
 If folders already exist at execution time, the claim count drops accordingly.
 
@@ -203,3 +203,12 @@ announcement, schedule, or Front Page operation exists in this branch.
 Zero live Canvas mutations and zero login-Keychain accesses were performed while
 building and certifying this stage. NS3-V.1 changed code and tests only; it did
 not execute a live Canvas write.
+
+## 11. NS3-V.2 repair
+
+The Stage A live run failed at `folder:top` with `FOLDER_COURSE_MISMATCH` after
+Canvas created folder `463256` under `course files/unfiled`. Root cause,
+correction, recovery procedure, and the safe resume command are recorded in
+`docs/programs/newsletter-studio-3v2.md`. The Stage A scope is unchanged:
+course `26429`, two folders, five PNGs, and no page, Front Page, assignment,
+announcement, or scheduling operation.

@@ -17,6 +17,8 @@ from scripts.newsletter_studio.publishing.models import PublishingError
 
 COURSE_ID = 26429
 STAGE_A_STAGE = scope_module.ASSETS
+COURSE_FILES_ROOT_PATH = "Course Files"
+COURSE_FILES_ROOT_ID = "430392"
 PARENT_PATH = "Course Files / Q2W9 Newsletter"
 CHILD_PATH = "Course Files / Q2W9 Newsletter / Spirit Week"
 STAGE_A_SCOPES = frozenset({
@@ -65,6 +67,14 @@ class StageAPolicyError(PublishingError):
 def assert_invariants() -> None:
     if COURSE_ID != 26429:
         raise StageAPolicyError("Stage A course must be 26429")
+    if COURSE_FILES_ROOT_ID != "430392":
+        raise StageAPolicyError("Stage A Course Files root id changed")
+    if COURSE_FILES_ROOT_PATH != "Course Files":
+        raise StageAPolicyError("Stage A Course Files root path changed")
+    if PARENT_PATH != f"{COURSE_FILES_ROOT_PATH} / Q2W9 Newsletter":
+        raise StageAPolicyError("Stage A parent path is not the approved root-relative path")
+    if CHILD_PATH != f"{PARENT_PATH} / Spirit Week":
+        raise StageAPolicyError("Stage A child path is not beneath the approved parent")
     if STAGE_A_SCOPES != frozenset({authority.COURSE_FOLDER_CREATE, authority.COURSE_FILE_UPLOAD}):
         raise StageAPolicyError("Stage A scope set is not the approved pair")
     if set(PINNED_ASSETS) != {
@@ -97,11 +107,11 @@ def assert_operation_target_allowed(
         if descriptor == "folder:top":
             if (
                 str(target.get("folderPath")) != PARENT_PATH
-                or target.get("parentFolderPath") is not None
-                or target.get("parentFolderId") is not None
+                or str(target.get("parentFolderPath")) != COURSE_FILES_ROOT_PATH
+                or str(target.get("parentFolderId")) != COURSE_FILES_ROOT_ID
             ):
                 raise StageAPolicyError(
-                    "Stage A parent folder path is not the approved path",
+                    "Stage A parent folder path is not the approved path under the Course Files root",
                     code="STAGE_A_TARGET_NOT_ALLOWED",
                 )
             return

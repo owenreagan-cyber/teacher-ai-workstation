@@ -297,6 +297,7 @@ class Week9LiveCanvas:
         allowed_scopes: frozenset[str] | None = None,
         activation: Any | None = None,
         production: bool = False,
+        read_only: bool = False,
     ) -> None:
         if not base_url or not token:
             raise Week9LiveError("live Canvas requires a base URL and token", code="CREDENTIALS_REQUIRED", status=403)
@@ -321,6 +322,13 @@ class Week9LiveCanvas:
         )
         self._activation = activation
         self._production = bool(production)
+        self._read_only = bool(read_only)
+        if self._read_only and self._production:
+            raise Week9LiveError(
+                "a read-only transport cannot be a production write transport",
+                code="TRANSPORT_MODE_INVALID",
+                status=403,
+            )
         unknown = self.allowed_scopes - frozenset(authority.ALLOWED_SCOPES)
         if unknown:
             raise Week9LiveError(f"unknown stage scopes: {sorted(unknown)}", code="STAGE_SCOPE_INVALID", status=403)
@@ -343,6 +351,12 @@ class Week9LiveCanvas:
         reasons = authority.verify_capability(record, require_unused=False, now=self._clock())
         if reasons:
             raise Week9LiveError("; ".join(reasons), code="CAPABILITY_INVALID", status=403)
+        if self._read_only:
+            raise Week9LiveError(
+                "a read-only transport cannot arm a write capability",
+                code="READ_ONLY_TRANSPORT",
+                status=403,
+            )
         if str(record.get("scope")) not in self.allowed_scopes:
             raise Week9LiveError(
                 f"scope {record.get('scope')} is not allowed for this transport stage",
@@ -480,6 +494,12 @@ class Week9LiveCanvas:
         )
 
     def _api_response(self, scope: str, method: str, path: str, data: dict[str, Any] | None = None):
+        if self._read_only and method.upper() != "GET":
+            raise Week9LiveError(
+                "a read-only transport refused a mutating API request",
+                code="READ_ONLY_TRANSPORT",
+                status=403,
+            )
         self._validate_path(scope, method, path)
         url = f"{self.base_url}{path}"
         body = None
@@ -590,6 +610,12 @@ class Week9LiveCanvas:
         data: bytes | None = None,
         headers: dict[str, str] | None = None,
     ) -> tuple[int, dict[str, str], bytes, str]:
+        if self._read_only and method.upper() != "GET":
+            raise Week9LiveError(
+                "a read-only transport refused a mutating download/upload request",
+                code="READ_ONLY_TRANSPORT",
+                status=403,
+            )
         if not host_allowed(url, api_host=self.api_host, allow_loopback=self.allow_loopback):
             raise Week9LiveError(
                 f"refused non-allowlisted destination {safe_http.redact_url(url)}",
@@ -687,6 +713,305 @@ class Week9LiveCanvas:
         if parts and parts[0].lower() == "course files":
             parts = parts[1:]
         return "/".join(parts)
+
+    @staticmethod
+    def _full_name_parts(full_name: Any) -> list[str]:
+        return [part.strip() for part in str(full_name or "").split("/") if part.strip()]
+
+    @classmethod
+    def _leaf_name(cls, folder: dict[str, Any]) -> str:
+        parts = cls._full_name_parts(folder.get("full_name"))
+        return parts[-1] if parts else ""
+
+    @staticmethod
+    def folder_owner_id(folder: dict[str, Any]) -> str:
+        """Return the Canvas course owner from the fields Canvas really sends.
+
+        Canvas's course folder object does not normally include ``course_id``.
+        It identifies ownership with ``context_type`` + ``context_id``. Some
+        responses include a convenience ``course_id`` as well. Every observed
+        signal must agree; a missing or contradictory signal fails closed.
+        """
+        course_value = folder.get("course_id")
+        context_value = folder.get("context_id")
+        context_type = folder.get("context_type")
+        ids: set[str] = set()
+        if course_value not in (None, ""):
+            ids.add(str(course_value))
+        if context_value not in (None, ""):
+            ids.add(str(context_value))
+        if context_type not in (None, ""):
+            if str(context_type).strip().lower() != "course":
+                raise Week9LiveError(
+                    f"folder context_type {context_type!r} is not a course context",
+                    code="FOLDER_OWNERSHIP_CONFLICT",
+                    status=409,
+                )
+            if context_value in (None, ""):
+                raise Week9LiveError(
+                    "folder declares a course context_type without a context_id",
+                    code="FOLDER_OWNERSHIP_UNKNOWN",
+                    status=409,
+                )
+        if not ids:
+            raise Week9LiveError(
+                "folder response has no course ownership field",
+                code="FOLDER_OWNERSHIP_UNKNOWN",
+                status=409,
+            )
+        if len(ids) > 1:
+            raise Week9LiveError(
+                "folder ownership fields disagree",
+                code="FOLDER_OWNERSHIP_CONFLICT",
+                status=409,
+            )
+        return next(iter(ids))
+
+    @classmethod
+    def assert_folder_owned_by_course(cls, folder: dict[str, Any], course_id: int) -> None:
+        owner = cls.folder_owner_id(folder)
+        if owner != str(int(course_id)):
+            raise Week9LiveError(
+                "created folder belongs to the wrong course",
+                code="FOLDER_COURSE_MISMATCH",
+                status=409,
+            )
+
+    @staticmethod
+    def _folder_index(folders: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        index: dict[str, dict[str, Any]] = {}
+        for folder in folders:
+            folder_id = str(folder.get("id") or "")
+            if not folder_id:
+                raise Week9LiveError("folder response has no id", code="FOLDER_IDENTITY_INVALID", status=502)
+            if folder_id in index:
+                raise Week9LiveError(
+                    f"folder id {folder_id} appears more than once",
+                    code="FOLDER_IDENTITY_AMBIGUOUS",
+                    status=409,
+                )
+            index[folder_id] = folder
+        return index
+
+    def _folder_chain(
+        self,
+        folder: dict[str, Any],
+        index: dict[str, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Return the leaf-to-root ancestor chain, failing closed on any gap."""
+        chain: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        current: dict[str, Any] | None = folder
+        while current is not None:
+            folder_id = str(current.get("id") or "")
+            if folder_id in seen:
+                raise Week9LiveError("folder parent chain contains a cycle", code="FOLDER_CHAIN_CYCLE", status=409)
+            seen.add(folder_id)
+            chain.append(current)
+            parent_id = current.get("parent_folder_id")
+            if parent_id in (None, ""):
+                break
+            current = index.get(str(parent_id))
+            if current is None:
+                raise Week9LiveError(
+                    "folder parent chain is incomplete",
+                    code="FOLDER_CHAIN_INCOMPLETE",
+                    status=409,
+                )
+        return chain
+
+    def _course_root_folder(
+        self,
+        course_id: int,
+        folders: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        records = list(folders) if folders is not None else self.list_folders(course_id)
+        roots = [
+            folder for folder in records
+            if self.normalize_folder_name(folder.get("full_name")) == ""
+            and folder.get("parent_folder_id") in (None, "")
+        ]
+        if not roots:
+            raise Week9LiveError("course files root folder is missing", code="FOLDER_ROOT_MISSING", status=409)
+        if len(roots) > 1:
+            raise Week9LiveError("course files root folder is ambiguous", code="FOLDER_ROOT_AMBIGUOUS", status=409)
+        root = roots[0]
+        self.assert_folder_owned_by_course(root, course_id)
+        return root
+
+    def inspect_folder_path(
+        self,
+        course_id: int,
+        folder_path: str,
+        *,
+        expected_root_id: str | None = None,
+        folders: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Inspect a folder path and its complete parent chain without writing.
+
+        The result is deliberately data-only: callers that make a decision
+        (preflight, recovery) can report every problem instead of relying on
+        the last folder name alone.
+        """
+        records = list(folders) if folders is not None else self.list_folders(course_id)
+        index = self._folder_index(records)
+        wanted = self.normalize_folder_name(folder_path)
+        wanted_segments = tuple(part for part in wanted.split("/") if part)
+        result: dict[str, Any] = {
+            "folderPath": folder_path,
+            "normalizedPath": wanted,
+            "present": False,
+            "ok": False,
+            "folder": None,
+            "folderId": None,
+            "chainIds": [],
+            "rootFolderId": None,
+            "errors": [],
+            "duplicateNameArtifacts": [],
+        }
+        leaf = wanted_segments[-1] if wanted_segments else ""
+        result["duplicateNameArtifacts"] = [
+            {
+                "id": str(folder.get("id")),
+                "fullName": folder.get("full_name"),
+                "parentFolderId": folder.get("parent_folder_id"),
+            }
+            for folder in records
+            if leaf and self._leaf_name(folder) == leaf
+            and self.normalize_folder_name(folder.get("full_name")) != wanted
+        ]
+        candidates = [
+            folder for folder in records
+            if self.normalize_folder_name(folder.get("full_name")) == wanted
+        ]
+        if not candidates:
+            return result
+        if len(candidates) > 1:
+            result["errors"].append("FOLDER_AMBIGUOUS")
+            result["folderIds"] = sorted(str(folder.get("id")) for folder in candidates)
+            return result
+        folder = candidates[0]
+        result.update({"present": True, "folder": folder, "folderId": str(folder.get("id"))})
+        try:
+            self.assert_folder_owned_by_course(folder, course_id)
+        except Week9LiveError as exc:
+            result["errors"].append(exc.code)
+        try:
+            chain = self._folder_chain(folder, index)
+        except Week9LiveError as exc:
+            result["errors"].append(exc.code)
+            return result
+        result["chainIds"] = [str(item.get("id")) for item in chain]
+        root = chain[-1]
+        result["rootFolderId"] = str(root.get("id"))
+        for ancestor in chain:
+            try:
+                self.assert_folder_owned_by_course(ancestor, course_id)
+            except Week9LiveError as exc:
+                result["errors"].append(exc.code)
+        if expected_root_id is not None and str(root.get("id")) != str(expected_root_id):
+            result["errors"].append("FOLDER_ROOT_MISMATCH")
+        if expected_root_id is None:
+            try:
+                self._course_root_folder(course_id, records)
+            except Week9LiveError as exc:
+                result["errors"].append(exc.code)
+        if (
+            self.normalize_folder_name(root.get("full_name")) != ""
+            or root.get("parent_folder_id") not in (None, "")
+        ):
+            result["errors"].append("FOLDER_ROOT_INVALID")
+        chain_segments = tuple(
+            self._leaf_name(item) for item in reversed(chain)
+        )[1:]
+        if chain_segments != wanted_segments:
+            result["errors"].append("FOLDER_PATH_CONTRADICTION")
+        if self.normalize_folder_name(folder.get("full_name")) != "/".join(chain_segments):
+            result["errors"].append("FOLDER_PATH_CONTRADICTION")
+        result["ok"] = not result["errors"]
+        return result
+
+    def resolve_folder(
+        self,
+        course_id: int,
+        folder_path: str,
+        *,
+        expected_root_id: str | None = None,
+        folders: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Resolve one exact folder path and verify its full parent chain."""
+        state = self.inspect_folder_path(
+            course_id, folder_path, expected_root_id=expected_root_id, folders=folders,
+        )
+        if "FOLDER_AMBIGUOUS" in (state.get("errors") or []):
+            raise Week9LiveError(
+                "more than one folder has this exact full path",
+                code="FOLDER_AMBIGUOUS",
+                status=409,
+            )
+        if not state["present"]:
+            raise Week9LiveError("folder is missing", code="PARENT_FOLDER_MISSING", status=409)
+        if not state["ok"]:
+            code = str((state.get("errors") or ["FOLDER_PATH_MISMATCH"])[0])
+            raise Week9LiveError(
+                f"folder path is not the approved nested location: {code}",
+                code=code,
+                status=409,
+            )
+        return dict(state["folder"])
+
+    def folder_chain_ids(
+        self,
+        course_id: int,
+        folder: dict[str, Any],
+        *,
+        folders: list[dict[str, Any]] | None = None,
+    ) -> list[str]:
+        records = list(folders) if folders is not None else self.list_folders(course_id)
+        index = self._folder_index(records)
+        return [str(item.get("id")) for item in self._folder_chain(folder, index)]
+
+    def _resolve_parent_folder(
+        self,
+        course_id: int,
+        *,
+        parent_folder_id: str | None,
+        parent_folder_path: str | None,
+        folders: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        index = self._folder_index(folders)
+        by_id = None
+        if parent_folder_id is not None:
+            by_id = index.get(str(parent_folder_id))
+            if by_id is None:
+                raise Week9LiveError("parent folder id is missing", code="PARENT_FOLDER_MISSING", status=409)
+        by_path = None
+        if parent_folder_path is not None:
+            if self.normalize_folder_name(parent_folder_path) == "":
+                by_path = self._course_root_folder(course_id, folders)
+            else:
+                by_path = self.resolve_folder(course_id, parent_folder_path, folders=folders)
+        if by_id is not None and by_path is not None:
+            if str(by_id.get("id")) != str(by_path.get("id")):
+                raise Week9LiveError(
+                    "parent folder id and path point at different folders",
+                    code="FOLDER_PARENT_CONFLICT",
+                    status=409,
+                )
+        parent = by_path or by_id
+        if parent is None:
+            raise Week9LiveError(
+                "folder creation needs an explicit course-files parent; Canvas defaults are refused",
+                code="FOLDER_PARENT_REQUIRED",
+                status=403,
+            )
+        self.assert_folder_owned_by_course(parent, course_id)
+        parent_path = self.normalize_folder_name(parent.get("full_name"))
+        if parent_path == "":
+            self._course_root_folder(course_id, folders)
+        else:
+            self.resolve_folder(course_id, str(parent.get("full_name")), folders=folders)
+        return parent
 
     # ------------------------------------------------------------------
     # PAGE_BODY_UPDATE
@@ -789,51 +1114,112 @@ class Week9LiveCanvas:
         if int(course_id) != armed.courseId or str(full_name) != str(target.get("folderPath")):
             raise Week9LiveError("folder target does not match the capability", code="TARGET_MISMATCH", status=403)
         wanted = self.normalize_folder_name(full_name)
-        for folder in self.list_folders(course_id):
-            if self.normalize_folder_name(folder.get("full_name")) == wanted:
-                receipt = {
-                    "operation": "CREATE_COURSE_FOLDER",
-                    "courseId": course_id,
-                    "folderId": str(folder.get("id")),
-                    "fullName": folder.get("full_name"),
-                    "alreadySatisfied": True,
-                }
-                self._record(receipt)
-                return receipt
-        if parent_folder_path is None:
-            parent_folder_path = target.get("parentFolderPath")
-        if parent_folder_path is not None:
-            if str(parent_folder_path) != str(target.get("parentFolderPath")):
-                raise Week9LiveError("parent folder path does not match the capability", code="TARGET_MISMATCH", status=403)
-            wanted_parent = self.normalize_folder_name(parent_folder_path)
-            match = next(
-                (f for f in self.list_folders(course_id)
-                 if self.normalize_folder_name(f.get("full_name")) == wanted_parent),
-                None,
+        target_parent_id = target.get("parentFolderId")
+        target_parent_path = target.get("parentFolderPath")
+        if parent_folder_id is not None and target_parent_id is not None \
+                and str(parent_folder_id) != str(target_parent_id):
+            raise Week9LiveError("parent folder id does not match the capability", code="TARGET_MISMATCH", status=403)
+        if parent_folder_path is not None and target_parent_path is not None \
+                and str(parent_folder_path) != str(target_parent_path):
+            raise Week9LiveError("parent folder path does not match the capability", code="TARGET_MISMATCH", status=403)
+        requested_parent_id = parent_folder_id if parent_folder_id is not None else target_parent_id
+        requested_parent_path = parent_folder_path if parent_folder_path is not None else target_parent_path
+        folders = self.list_folders(course_id)
+        parent = self._resolve_parent_folder(
+            course_id,
+            parent_folder_id=requested_parent_id,
+            parent_folder_path=requested_parent_path,
+            folders=folders,
+        )
+        parent_id = str(parent.get("id"))
+
+        existing = self.inspect_folder_path(course_id, full_name, folders=folders)
+        if "FOLDER_AMBIGUOUS" in (existing.get("errors") or []):
+            self._record({
+                "operation": "CREATE_COURSE_FOLDER", "courseId": course_id,
+                "conflict": True, "reason": "duplicate full path already exists",
+                "errors": existing.get("errors"),
+            })
+            raise Week9LiveError(
+                "more than one folder already has this exact full path",
+                code="FOLDER_LOCATION_CONFLICT",
+                status=409,
             )
-            if match is None:
-                raise Week9LiveError("parent folder is missing", code="PARENT_FOLDER_MISSING", status=409)
-            parent_folder_id = str(match.get("id"))
+        if existing["present"]:
+            if not existing["ok"]:
+                self._record({
+                    "operation": "CREATE_COURSE_FOLDER", "courseId": course_id,
+                    "folderId": existing.get("folderId"), "conflict": True,
+                    "reason": "existing folder is not at the approved nested path",
+                    "errors": existing.get("errors"),
+                })
+                code = str((existing.get("errors") or ["FOLDER_PATH_MISMATCH"])[0])
+                raise Week9LiveError(
+                    "a folder with this name exists outside the approved nested location",
+                    code="FOLDER_LOCATION_CONFLICT",
+                    status=409,
+                )
+            if str(existing["folder"].get("parent_folder_id")) != parent_id:
+                self._record({
+                    "operation": "CREATE_COURSE_FOLDER", "courseId": course_id,
+                    "folderId": existing.get("folderId"), "conflict": True,
+                    "reason": "folder exists under a different parent",
+                })
+                raise Week9LiveError(
+                    "a folder with this name exists under a different parent",
+                    code="FOLDER_LOCATION_CONFLICT",
+                    status=409,
+                )
+            receipt = {
+                "operation": "CREATE_COURSE_FOLDER",
+                "courseId": course_id,
+                "folderId": str(existing["folder"].get("id")),
+                "fullName": existing["folder"].get("full_name"),
+                "parentFolderId": existing["folder"].get("parent_folder_id"),
+                "rootFolderId": existing.get("rootFolderId"),
+                "parentChainIds": existing.get("chainIds"),
+                "alreadySatisfied": True,
+            }
+            self._record(receipt)
+            return receipt
+
         self._write_attempted = True
-        data: dict[str, Any] = {"name": str(full_name).split("/")[-1].strip()}
-        if parent_folder_id is not None:
-            data["parent_folder_id"] = str(parent_folder_id)
-        created = self._api_json(COURSE_FOLDER_CREATE, "POST", f"/api/v1/courses/{course_id}/folders", data)
+        created = self._api_json(COURSE_FOLDER_CREATE, "POST", f"/api/v1/courses/{course_id}/folders", {
+            "name": str(full_name).split("/")[-1].strip(),
+            "parent_folder_id": parent_id,
+        })
         folder_id = str(created.get("id") or "")
         if not folder_id:
             raise Week9LiveError("folder create returned no id", code="FOLDER_IDENTITY_UNKNOWN", status=502)
-        # Independent readback: never trust the write response alone.
-        readback = next((f for f in self.list_folders(course_id) if str(f.get("id")) == folder_id), None)
+        # Independent readback: never trust the write response, and never accept
+        # the last folder name alone. The full chain must reach the course root.
+        readback_folders = self.list_folders(course_id)
+        readback = next((f for f in readback_folders if str(f.get("id")) == folder_id), None)
         if readback is None:
             raise Week9LiveError("created folder is absent on independent readback", code="READBACK_MISSING", status=409)
-        if int(readback.get("course_id") or 0) != int(course_id):
-            raise Week9LiveError("created folder belongs to the wrong course", code="FOLDER_COURSE_MISMATCH", status=409)
-        if self.normalize_folder_name(readback.get("full_name")) != wanted:
+        try:
+            self.assert_folder_owned_by_course(readback, course_id)
+        except Week9LiveError:
             self._record({"operation": "CREATE_COURSE_FOLDER", "courseId": course_id,
                           "folderId": folder_id, "orphan": True,
-                          "reason": "folder name mismatch"})
-            raise Week9LiveError("created folder full name does not match", code="FOLDER_NAME_MISMATCH", status=409)
-        if parent_folder_id is not None and str(readback.get("parent_folder_id")) != str(parent_folder_id):
+                          "reason": "folder ownership is missing or contradictory"})
+            raise
+        state = self.inspect_folder_path(course_id, full_name, folders=readback_folders)
+        if not state["present"] or not state["ok"]:
+            self._record({"operation": "CREATE_COURSE_FOLDER", "courseId": course_id,
+                          "folderId": folder_id, "orphan": True,
+                          "reason": "created folder is not at the approved nested path",
+                          "errors": state.get("errors")})
+            code = str((state.get("errors") or ["FOLDER_NAME_MISMATCH"])[0])
+            raise Week9LiveError(
+                "created folder is not at the approved nested path",
+                code="FOLDER_LOCATION_CONFLICT" if code in (
+                    "FOLDER_PATH_CONTRADICTION", "FOLDER_CHAIN_INCOMPLETE",
+                    "FOLDER_CHAIN_CYCLE", "FOLDER_ROOT_INVALID",
+                ) else code,
+                status=409,
+            )
+        if str(readback.get("parent_folder_id")) != parent_id:
             self._record({"operation": "CREATE_COURSE_FOLDER", "courseId": course_id,
                           "folderId": folder_id, "orphan": True,
                           "reason": "folder parent mismatch"})
@@ -844,10 +1230,13 @@ class Week9LiveCanvas:
             "folderId": folder_id,
             "fullName": readback.get("full_name"),
             "parentFolderId": readback.get("parent_folder_id"),
+            "rootFolderId": state.get("rootFolderId"),
+            "parentChainIds": state.get("chainIds"),
             "alreadySatisfied": False,
         }
         self._record(receipt)
         return receipt
+
 
     # ------------------------------------------------------------------
     # COURSE_FILE_UPLOAD
@@ -856,14 +1245,10 @@ class Week9LiveCanvas:
         return self._resolve_folder_id(course_id, folder_path)
 
     def _resolve_folder_id(self, course_id: int, folder_path: str) -> str:
-        wanted = self.normalize_folder_name(folder_path)
-        match = next(
-            (f for f in self.list_folders(course_id) if self.normalize_folder_name(f.get("full_name")) == wanted),
-            None,
-        )
-        if match is None or not str(match.get("id") or ""):
-            raise Week9LiveError("upload folder is missing", code="PARENT_FOLDER_MISSING", status=409)
-        return str(match["id"])
+        folder = self.resolve_folder(course_id, folder_path)
+        if not str(folder.get("id") or ""):
+            raise Week9LiveError("upload folder has no id", code="PARENT_FOLDER_MISSING", status=409)
+        return str(folder["id"])
 
     def upload_file(
         self,
@@ -1224,6 +1609,10 @@ class Week9LiveCanvas:
     def _record(self, receipt: dict[str, Any]) -> None:
         self._audit.append({"at": self._clock().isoformat(), **receipt})
 
+    def record_decision(self, receipt: dict[str, Any]) -> None:
+        """Record a read-only reconciliation decision in the transport audit."""
+        self._record(receipt)
+
     def audit_trail(self) -> list[dict[str, Any]]:
         return list(self._audit)
 
@@ -1252,4 +1641,27 @@ def from_env(
         allowed_scopes=allowed_scopes,
         activation=activation,
         production=True,
+    )
+
+
+def from_env_read_only(
+    *,
+    clock: Callable[[], datetime] | None = None,
+) -> Week9LiveCanvas:
+    """Construct a transport that can only read Canvas.
+
+    Recovery reconciliation runs after a failed write and must remain usable
+    when the signed write activation is stale. This constructor still requires
+    the canonical host and credentials, exposes only the read primitives, and
+    refuses every ``arm()`` call, so it cannot mutate Canvas.
+    """
+    from scripts.canvas_llm_phase22 import canvas_credentials
+
+    credentials = canvas_credentials.load_credentials()
+    return Week9LiveCanvas(
+        base_url=credentials.get("CANVAS_BASE_URL") or "",
+        token=credentials.get("CANVAS_TOKEN") or "",
+        clock=clock,
+        allowed_scopes=frozenset({authority.COURSE_FOLDER_CREATE}),
+        read_only=True,
     )

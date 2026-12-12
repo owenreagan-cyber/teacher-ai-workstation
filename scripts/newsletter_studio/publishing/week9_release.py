@@ -545,7 +545,7 @@ class Week9Release:
         scope = descriptor["scope"]
         target = descriptor["target"]
         if scope == PAGE_BODY_UPDATE:
-            if target.get("candidateSha256") and sha_text(payload) != target["candidateSha256"]:
+            if sha_text(payload) != target["candidateSha256"]:
                 raise Week9Error("page candidate hash mismatch", code="CANDIDATE_HASH_MISMATCH", status=409)
             page = self.service.pages.get((auth.courseId, str(target["pageId"])))
             if not page:
@@ -607,7 +607,7 @@ class Week9Release:
             current = self.service.announcements.get(int(target["announcementId"]))
             if not current or current.course_id != auth.courseId:
                 raise Week9Error("announcement not found", code="ANNOUNCEMENT_NOT_FOUND", status=404)
-            if sha_text(current.message) != target["beforeMessageSha"] or current.title != target.get("beforeTitle", current.title):
+            if sha_text(current.message) != target["beforeMessageSha"] or current.title != target["beforeTitle"]:
                 raise Week9Error("announcement before-state changed", code="BEFORE_STATE_CHANGED", status=409)
             record = self.service.update_announcement(
                 auth.courseId, int(target["announcementId"]), title=target["title"], message=payload,
@@ -625,7 +625,7 @@ class Week9Release:
             try:
                 if datetime.fromisoformat(schedule.replace("Z", "+00:00")) <= self.service.now:
                     raise Week9Error("schedule is in the past", code="SCHEDULE_IN_PAST", status=409)
-            except ValueError as exc:
+            except (TypeError, ValueError) as exc:
                 raise Week9Error("schedule is invalid", code="SCHEDULE_INVALID", status=409) from exc
             record = self.service.schedule_announcement(
                 auth.courseId, int(target["announcementId"]), schedule,
@@ -691,7 +691,12 @@ class Week9Release:
                 try:
                     handle.seek(0)
                     lines = handle.read().splitlines()
-                    previous = json.loads(lines[-1]).get("recordHash", "") if lines else ""
+                    previous = ""
+                    if lines:
+                        try:
+                            previous = json.loads(lines[-1]).get("recordHash", "")
+                        except json.JSONDecodeError:
+                            previous = ""
                     record = {**result, "prevHash": previous, "recordedAt": datetime.now(timezone.utc).isoformat()}
                     record["recordHash"] = sha_payload(record)
                     handle.seek(0, os.SEEK_END)

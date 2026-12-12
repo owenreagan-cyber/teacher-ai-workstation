@@ -237,9 +237,12 @@ class TestUploadAuthority:
 
 # Process-local one-use capability context.
 _local = threading.local()
+_MINT_TOKEN = object()
 
 
-def _mint_capability(auth: UploadAuthorization) -> dict[str, str]:
+def _mint_capability(auth: UploadAuthorization, *, _token: Any = None) -> dict[str, str]:
+    if _token is not _MINT_TOKEN:
+        raise UploadError("upload capability minting is private", code="UPLOAD_CAPABILITY_REQUIRED", status=403)
     context = {"binding": auth.binding_sha256(), "authorizationId": auth.authorizationId, "used": "0"}
     _local.context = context
     return dict(context)
@@ -369,7 +372,7 @@ class TrustedCourseFileUploader:
         if not self.service.is_fake and not BUILD_SUPPORTS_LIVE_FILE_UPLOADS:
             raise UploadError("live file uploads are disabled in this build", code="LIVE_UPLOADS_DISABLED", status=403)
         self.authority.consume(auth)
-        _mint_capability(auth)
+        _mint_capability(auth, _token=_MINT_TOKEN)
         try:
             _consume_capability(auth)
             record = self.service.upload(

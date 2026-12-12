@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from scripts.canvas_llm_phase22 import safe_http
+from scripts.newsletter_studio.publishing import replay_authority as replay_authority_module
 from scripts.newsletter_studio.publishing import week9_live_authority as authority
 from scripts.newsletter_studio.publishing.models import PublishingError, sha_payload, sha_text
 
@@ -293,6 +294,7 @@ class Week9LiveCanvas:
         allow_loopback: bool = False,
         timeout: int = 30,
         clock: Callable[[], datetime] | None = None,
+        allowed_scopes: frozenset[str] | None = None,
     ) -> None:
         if not base_url or not token:
             raise Week9LiveError("live Canvas requires a base URL and token", code="CREDENTIALS_REQUIRED", status=403)
@@ -311,6 +313,15 @@ class Week9LiveCanvas:
         self.allow_loopback = bool(allow_loopback)
         self.timeout = int(timeout)
         self._clock = clock or _utc_now
+        self.allowed_scopes = (
+            frozenset(allowed_scopes) if allowed_scopes is not None
+            else frozenset(authority.ALLOWED_SCOPES)
+        )
+        unknown = self.allowed_scopes - frozenset(authority.ALLOWED_SCOPES)
+        if unknown:
+            raise Week9LiveError(f"unknown stage scopes: {sorted(unknown)}", code="STAGE_SCOPE_INVALID", status=403)
+        if not self.allowed_scopes:
+            raise Week9LiveError("a live transport needs at least one allowed scope", code="STAGE_SCOPE_INVALID", status=403)
         self._armed: ArmedCapability | None = None
         self._write_attempted = False
         self._audit: list[dict[str, Any]] = []
@@ -328,13 +339,20 @@ class Week9LiveCanvas:
         reasons = authority.verify_capability(record, require_unused=False, now=self._clock())
         if reasons:
             raise Week9LiveError("; ".join(reasons), code="CAPABILITY_INVALID", status=403)
+        if str(record.get("scope")) not in self.allowed_scopes:
+            raise Week9LiveError(
+                f"scope {record.get('scope')} is not allowed for this transport stage",
+                code="SCOPE_NOT_ALLOWED_FOR_STAGE",
+                status=403,
+            )
         capability_id = str(record.get("capabilityId") or "")
         marker = authority.consume_marker(capability_id)
+        expected_binding = replay_authority_module.binding_sha256(record)
         if (
             not marker
             or marker.get("capabilityId") != capability_id
             or marker.get("approvalNonceSha256") != record.get("approvalNonceSha256")
-            or not marker.get("bindingSha256")
+            or marker.get("bindingSha256") != expected_binding
         ):
             raise Week9LiveError(
                 "capability must be consumed through the replay authority before arming",
@@ -776,6 +794,9 @@ class Week9LiveCanvas:
     # ------------------------------------------------------------------
     # COURSE_FILE_UPLOAD
     # ------------------------------------------------------------------
+    def resolve_folder_id(self, course_id: int, folder_path: str) -> str:
+        return self._resolve_folder_id(course_id, folder_path)
+
     def _resolve_folder_id(self, course_id: int, folder_path: str) -> str:
         wanted = self.normalize_folder_name(folder_path)
         match = next(
@@ -1149,7 +1170,11 @@ class Week9LiveCanvas:
         return list(self._audit)
 
 
-def from_env(*, clock: Callable[[], datetime] | None = None) -> Week9LiveCanvas:
+def from_env(
+    *,
+    clock: Callable[[], datetime] | None = None,
+    allowed_scopes: frozenset[str] | None = None,
+) -> Week9LiveCanvas:
     """Construct the production transport from the canonical Canvas credentials.
 
     This is the only production entrypoint. It refuses to construct unless the
@@ -1166,4 +1191,5 @@ def from_env(*, clock: Callable[[], datetime] | None = None) -> Week9LiveCanvas:
         base_url=credentials.get("CANVAS_BASE_URL") or "",
         token=credentials.get("CANVAS_TOKEN") or "",
         clock=clock,
+        allowed_scopes=allowed_scopes,
     )

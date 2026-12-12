@@ -232,6 +232,7 @@ class Week9LiveRelease:
         ledger: ReleaseLedger,
         release_manifest_path: str | Path,
         artifact_identity: str,
+        allowed_scopes: frozenset[str],
         confirmation: Callable[[Operation], str],
         approval_nonce: str,
         private_key_path: str | Path | None = None,
@@ -247,6 +248,12 @@ class Week9LiveRelease:
         self.release_manifest_path = manifest
         self.release_manifest_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
         self.artifact_identity = artifact_identity
+        self.allowed_scopes = frozenset(allowed_scopes)
+        unknown = self.allowed_scopes - frozenset(authority.ALLOWED_SCOPES)
+        if unknown:
+            raise ReleaseBlocked(f"unknown stage scopes: {sorted(unknown)}", code="STAGE_SCOPE_INVALID")
+        if not self.allowed_scopes:
+            raise ReleaseBlocked("an executor needs at least one allowed scope", code="STAGE_SCOPE_INVALID")
         self.confirmation = confirmation
         self.approval_nonce = approval_nonce
         try:
@@ -292,10 +299,19 @@ class Week9LiveRelease:
                 return ALREADY_SATISFIED
             return PENDING
         if op.scope == live.COURSE_FILE_UPLOAD:
+            try:
+                expected_folder = self.canvas.resolve_folder_id(
+                    op.courseId, str(op.target.get("parentFolderPath") or op.target.get("folderPath"))
+                )
+            except Exception:  # noqa: BLE001
+                expected_folder = None
             for record in self.canvas.list_files(op.courseId):
                 if str(record.get("display_name") or record.get("filename")) != str(op.target.get("filename")):
                     continue
                 if int(record.get("size") or -1) != int(op.target.get("size") or -2):
+                    continue
+                if expected_folder is not None and str(record.get("folder_id") or "") != expected_folder:
+                    # A same-name file elsewhere is not this upload's identity.
                     continue
                 # Name and size are not identity. Download and hash the existing
                 # file before declaring the upload satisfied.
@@ -380,6 +396,11 @@ class Week9LiveRelease:
         }
 
     def _check_manifest(self, op: Operation) -> None:
+        if op.scope not in self.allowed_scopes:
+            raise ReleaseBlocked(
+                f"{op.scope} is not allowed for this release stage",
+                code="SCOPE_NOT_ALLOWED_FOR_STAGE",
+            )
         expected = self._manifest.get(op.descriptorId)
         if expected is None:
             raise ReleaseBlocked(

@@ -43,6 +43,7 @@ from scripts.newsletter_studio.publishing import (  # noqa: E402
     week9_live_authority as auth,
     week9_live_release as release,
     week9_live_transport as live,
+    week9_stage_a as stage_a_policy,
 )
 from scripts.newsletter_studio.publishing.models import sha_payload, sha_text  # noqa: E402
 
@@ -960,6 +961,7 @@ class TestExecutor(NS3TBase):
             ledger=ledger,
             release_manifest_path=manifest,
             artifact_identity="artifact-test",
+            allowed_scopes=frozenset(auth.ALLOWED_SCOPES),
             confirmation=lambda op: auth.confirm_phrase(op.scope, op.courseId, op.target, NONCE),
             approval_nonce=NONCE,
             private_key_path=self.private,
@@ -1136,6 +1138,46 @@ class TestExecutor(NS3TBase):
             executor.execute(op)
         self.assertEqual(ctx.exception.code, "MANIFEST_DESCRIPTOR_MISMATCH")
 
+    def test_stage_a_executor_rejects_page_scope(self):
+        op = self._page_op()
+        manifest = self.tmp / "manifest-stage-a.json"
+        manifest.write_text(json.dumps({"release": "test",
+                                        "descriptors": [release.Week9LiveRelease.manifest_entry(op)]}))
+        ledger = release.ReleaseLedger(self.tmp / "ledger-stage-a", release_id="a",
+                                       manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                                       artifact_identity="artifact-test")
+        patcher = mock.patch.object(release.week9_artifact, "assert_activated",
+                                    return_value={"artifactIdentity": "artifact-test"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        executor = release.Week9LiveRelease(
+            canvas=self.client, ledger=ledger, release_manifest_path=manifest,
+            artifact_identity="artifact-test",
+            allowed_scopes=frozenset({live.COURSE_FOLDER_CREATE, live.COURSE_FILE_UPLOAD}),
+            confirmation=lambda op: auth.confirm_phrase(op.scope, op.courseId, op.target, NONCE),
+            approval_nonce=NONCE, private_key_path=self.private, public_key_path=self.public,
+            replay_authority=self.replay, clock=lambda: NOW,
+        )
+        with self.assertRaises(release.ReleaseBlocked) as ctx:
+            executor.execute(op)
+        self.assertEqual(ctx.exception.code, "SCOPE_NOT_ALLOWED_FOR_STAGE")
+        self.assertEqual(self.server.state.requests, [])
+
+    def test_stage_a_transport_rejects_page_capability(self):
+        body = "<p>x</p>"
+        record = self.issue(scope=live.PAGE_BODY_UPDATE, target=self.page_target(),
+                            payload_sha256=sha_text(body), before=sha_text("<p>placeholder</p>"))
+        auth.consume_capability(record, replay_authority=self.replay,
+                                public_key_path=self.public, now=NOW)
+        staged = live.Week9LiveCanvas(
+            base_url=self.server.base_url, token="SECRET-TOKEN", api_host="127.0.0.1",
+            allow_loopback=True, clock=lambda: NOW,
+            allowed_scopes=frozenset({live.COURSE_FOLDER_CREATE, live.COURSE_FILE_UPLOAD}),
+        )
+        with self.assertRaises(live.Week9LiveError) as ctx:
+            staged.arm(record)
+        self.assertEqual(ctx.exception.code, "SCOPE_NOT_ALLOWED_FOR_STAGE")
+
     def test_executor_does_not_retry_unknown(self):
         executor = self._executor()
         executor.ledger.record("page:Math", release.UNKNOWN)
@@ -1174,6 +1216,34 @@ class TestExecutor(NS3TBase):
         for thread in threads:
             thread.join()
         self.assertEqual(sorted(outcomes), ["blocked", "ok"])
+
+
+class TestStageAPolicy(NS3TBase):
+    def test_stage_a_invariants(self):
+        stage_a_policy.assert_invariants()
+        self.assertEqual(stage_a_policy.COURSE_ID, 26429)
+        self.assertEqual(
+            stage_a_policy.STAGE_A_SCOPES,
+            frozenset({live.COURSE_FOLDER_CREATE, live.COURSE_FILE_UPLOAD}),
+        )
+        self.assertEqual(len(stage_a_policy.PINNED_ASSETS), 5)
+
+    def test_stage_a_rejects_altered_bytes(self):
+        paths = {}
+        for key, pin in stage_a_policy.PINNED_ASSETS.items():
+            path = self.tmp / pin["filename"]
+            path.write_bytes(b"x" * int(pin["size"]))
+            paths[key] = path
+        with self.assertRaises(stage_a_policy.StageAPolicyError) as ctx:
+            stage_a_policy.verify_asset_bytes(paths)
+        self.assertEqual(ctx.exception.code, "ASSET_BYTES_CHANGED")
+
+    def test_stage_a_rejects_an_extra_asset(self):
+        paths = {key: self.tmp / pin["filename"]
+                 for key, pin in stage_a_policy.PINNED_ASSETS.items()}
+        paths["unapproved.png"] = self.tmp / "unapproved.png"
+        with self.assertRaises(stage_a_policy.StageAPolicyError):
+            stage_a_policy.verify_asset_bytes(paths)
 
 
 class TestActivation(NS3TBase):
@@ -1225,7 +1295,7 @@ class TestActivation(NS3TBase):
 def main() -> int:
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
-    for case in (TestProductionTransport, TestAuthorization, TestExecutor, TestActivation):
+    for case in (TestProductionTransport, TestAuthorization, TestExecutor, TestStageAPolicy, TestActivation):
         suite.addTests(loader.loadTestsFromTestCase(case))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

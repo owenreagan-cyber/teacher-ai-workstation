@@ -1039,6 +1039,55 @@ class TestExecutor(NS3TBase):
             executor.reconcile(op)
         self.assertEqual(ctx.exception.code, "FILE_CONFLICT")
 
+    def test_reconcile_announcement_create_requires_schedule_match(self):
+        message = "same body"
+        self.server.state.topics[COURSE] = {"9": {
+            "id": "9", "course_id": COURSE, "title": "Math - Week 9", "message": message,
+            "is_announcement": True, "published": True,
+            "delayed_post_at": "2026-12-13T13:00:00+00:00", "posted_at": None,
+        }}
+        executor = self._executor()
+        op = release.Operation(
+            descriptorId="ann:create", scope=live.ANNOUNCEMENT_CREATE, courseId=COURSE,
+            target={"title": "Math - Week 9", "messageSha256": sha_text(message), "published": True},
+            payload=message, payloadSha256=sha_text(message),
+            scheduleUtc="2026-12-14T13:00:00+00:00",
+        )
+        with self.assertRaises(release.ReleaseBlocked) as ctx:
+            executor.reconcile(op)
+        self.assertEqual(ctx.exception.code, "ANNOUNCEMENT_CONFLICT")
+
+    def test_reconcile_announcement_update_requires_title_match(self):
+        message = "same body"
+        self.server.state.topics[COURSE] = {"9": {
+            "id": "9", "course_id": COURSE, "title": "Old title", "message": message,
+            "is_announcement": True, "published": True, "delayed_post_at": None, "posted_at": None,
+        }}
+        executor = self._executor()
+        op = release.Operation(
+            descriptorId="ann:update", scope=live.ANNOUNCEMENT_UPDATE, courseId=COURSE,
+            target={"announcementId": "9", "title": "New title"},
+            payload=message, payloadSha256=sha_text(message),
+        )
+        self.assertEqual(executor.reconcile(op), release.PENDING)
+
+    def test_marker_failure_releases_the_replay_claim(self):
+        body = "<p>x</p>"
+        record = self.issue(scope=live.PAGE_BODY_UPDATE, target=self.page_target(),
+                            payload_sha256=sha_text(body), before=sha_text("<p>placeholder</p>"))
+        with mock.patch.object(auth, "durable_exclusive_write", side_effect=OSError("disk full")):
+            with self.assertRaises(auth.Week9AuthorityError) as ctx:
+                auth.consume_capability(record, replay_authority=self.replay,
+                                        public_key_path=self.public, now=NOW)
+        self.assertEqual(ctx.exception.code, "REPLAY_MARKER_FAILED")
+        # The candidate claim was released, so a fresh capability for the same
+        # descriptor can still be consumed.
+        record2 = self.issue(scope=live.PAGE_BODY_UPDATE, target=self.page_target(),
+                             payload_sha256=sha_text(body), before=sha_text("<p>placeholder</p>"),
+                             descriptor="op-1")
+        auth.consume_capability(record2, replay_authority=self.replay,
+                                public_key_path=self.public, now=NOW)
+
     def test_ledger_rejects_a_different_release_binding(self):
         manifest = self.tmp / "manifest.json"
         manifest.write_text(json.dumps({"release": "test"}), encoding="utf-8")

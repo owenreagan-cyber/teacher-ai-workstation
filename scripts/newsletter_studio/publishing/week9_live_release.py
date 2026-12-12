@@ -280,9 +280,15 @@ class Week9LiveRelease:
             if len(matches) > 1:
                 raise ReleaseBlocked("multiple same-title announcements exist", code="ANNOUNCEMENT_AMBIGUOUS")
             current = matches[0]
-            if sha_text(str(current.get("message") or "")) == op.payloadSha256:
+            same_message = sha_text(str(current.get("message") or "")) == op.payloadSha256
+            same_schedule = live._same_instant(current.get("delayed_post_at"), op.scheduleUtc)
+            same_published = current.get("published") is bool(op.target.get("published"))
+            if same_message and same_schedule and same_published:
                 return ALREADY_SATISFIED
-            raise ReleaseBlocked("a conflicting announcement already exists; refusing to overwrite", code="ANNOUNCEMENT_CONFLICT")
+            raise ReleaseBlocked(
+                "a conflicting announcement already exists; refusing to overwrite",
+                code="ANNOUNCEMENT_CONFLICT",
+            )
         if op.scope == live.FRONT_PAGE_SELECTION:
             current = self.canvas.get_front_page(op.courseId)
             current_id = str(current.get("page_id") or current.get("id") or "")
@@ -301,7 +307,9 @@ class Week9LiveRelease:
             return PENDING
         if op.scope in (live.ANNOUNCEMENT_UPDATE, live.ANNOUNCEMENT_SCHEDULE):
             current = self.canvas.get_announcement(op.courseId, str(op.target["announcementId"]))
-            if op.scope == live.ANNOUNCEMENT_UPDATE and sha_text(str(current.get("message") or "")) == op.payloadSha256:
+            if op.scope == live.ANNOUNCEMENT_UPDATE and \
+                    str(current.get("title")) == str(op.target.get("title")) and \
+                    sha_text(str(current.get("message") or "")) == op.payloadSha256:
                 return ALREADY_SATISFIED
             if op.scope == live.ANNOUNCEMENT_SCHEDULE and live._same_instant(current.get("delayed_post_at"), op.scheduleUtc):
                 return ALREADY_SATISFIED

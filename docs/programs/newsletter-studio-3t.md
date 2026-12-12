@@ -186,7 +186,7 @@ Covered:
   write → `UNKNOWN`, concurrent consumption (one winner).
 - Activation: certified record, missing record, tampered component, exact scopes.
 
-Result: **45 tests, 0 failures**.
+Result: **48 tests, 0 failures**.
 
 ## 9. Fresh live read-only preflight (2026-12-12)
 

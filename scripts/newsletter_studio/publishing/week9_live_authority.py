@@ -424,6 +424,22 @@ def consume_capability(
         })
     except FileExistsError as exc:
         raise Week9AuthorityError("capability replay detected", code="CAPABILITY_REPLAY") from exc
+    except OSError as exc:
+        # The replay authority accepted the claim but the local evidence could
+        # not be written. No write has occurred, so release the claim instead of
+        # leaving the candidate permanently claimed.
+        try:
+            authority.release_candidate(
+                record,
+                proof="FAILED_NO_WRITE",
+                claim_token=str(result.get("claimToken") or ""),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        raise Week9AuthorityError(
+            "replay consumption recorded but local evidence could not be written; claim released",
+            code="REPLAY_MARKER_FAILED",
+        ) from exc
     return {
         "path": str(path),
         "authority": result.get("authority"),

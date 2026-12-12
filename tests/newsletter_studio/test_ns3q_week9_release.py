@@ -148,6 +148,7 @@ class Week9ReleaseTests(unittest.TestCase):
         descriptor = copy.deepcopy(self.descriptors["assignment:math-lesson-60"])
         descriptor["target"]["settings"]["pointsPossible"] = 50
         descriptor["target"]["settingsHash"] = sha_payload(descriptor["target"]["settings"])
+        descriptor["payloadSha256"] = sha_payload({"settings": descriptor["target"]["settings"], "descriptionHtml": descriptor["target"]["descriptionHtml"]})
         release, auth, payload = self.run_custom(descriptor)
         with self.assertRaises(w9.Week9Error) as ctx:
             release.execute(auth, payload)
@@ -173,6 +174,7 @@ class Week9ReleaseTests(unittest.TestCase):
         descriptor = copy.deepcopy(self.descriptors["assignment:math-lesson-60"])
         descriptor["target"]["settings"]["assignmentGroupId"] = 60319
         descriptor["target"]["settingsHash"] = sha_payload(descriptor["target"]["settings"])
+        descriptor["payloadSha256"] = sha_payload({"settings": descriptor["target"]["settings"], "descriptionHtml": descriptor["target"]["descriptionHtml"]})
         release, auth, payload = self.run_custom(descriptor)
         with self.assertRaises(w9.Week9Error) as ctx:
             release.execute(auth, payload)
@@ -270,7 +272,7 @@ class Week9ReleaseTests(unittest.TestCase):
         )
         with self.assertRaises(w9.Week9Error) as ctx:
             self.release.execute(auth, payload_for(file_descriptor))
-        self.assertEqual(ctx.exception.code, "PAYLOAD_MISMATCH")
+        self.assertEqual(ctx.exception.code, "PAYLOAD_TYPE_INVALID")
         self.assertNotEqual(w9.SCOPE_OPERATIONS[w9.PAGE_BODY_UPDATE], w9.SCOPE_OPERATIONS[w9.COURSE_FILE_UPLOAD])
 
     def test_audit_records(self) -> None:
@@ -288,6 +290,58 @@ class Week9ReleaseTests(unittest.TestCase):
         self.assertEqual(record["liveCanvasWrites"], 0)
         self.assertTrue(record["recordHash"])
         self.assertEqual(record["prevHash"], "")
+
+    def test_mint_requires_private_token(self) -> None:
+        descriptor = self.descriptors["page:Math"]
+        auth = self.authority.issue(
+            packageId=PACKAGE["packageId"], descriptor=descriptor,
+            payloadSha256=descriptor["payloadSha256"], beforeSha256=descriptor["target"]["beforeSha256"],
+        )
+        with self.assertRaises(w9.Week9Error) as ctx:
+            w9._mint(auth)
+        self.assertEqual(ctx.exception.code, "CAPABILITY_REQUIRED")
+
+    def test_test_hooks_require_token(self) -> None:
+        descriptor = self.descriptors["page:Math"]
+        payload = payload_for(descriptor)
+        auth = self.authority.issue(
+            packageId=PACKAGE["packageId"], descriptor=descriptor, payloadSha256=sha_text(payload),
+            beforeSha256=descriptor["target"]["beforeSha256"],
+        )
+        with self.assertRaises(w9.Week9Error) as ctx:
+            self.release.execute(auth, payload, ambiguous=True)
+        self.assertEqual(ctx.exception.code, "TEST_HOOK_REJECTED")
+
+    def test_audit_chain_concurrent(self) -> None:
+        descriptors = [
+            self.descriptors["page:Math"], self.descriptors["page:Reading-Spelling"],
+            self.descriptors["page:Language-Arts"], self.descriptors["page:Science"],
+        ]
+        errors = []
+
+        def run(descriptor):
+            try:
+                payload = payload_for(descriptor)
+                auth = self.authority.issue(
+                    packageId=PACKAGE["packageId"], descriptor=descriptor, payloadSha256=sha_text(payload),
+                    beforeSha256=descriptor["target"]["beforeSha256"],
+                )
+                self.release.execute(auth, payload)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        threads = [threading.Thread(target=run, args=(d,)) for d in descriptors]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        lines = [json.loads(x) for x in (Path(self.tmp.name) / "audit.jsonl").read_text().splitlines()]
+        self.assertEqual(len(lines), 4)
+        previous = ""
+        for record in lines:
+            self.assertEqual(record["prevHash"], previous)
+            previous = record["recordHash"]
 
     def test_expired_authorization_rejected(self) -> None:
         descriptor = self.descriptors["page:Math"]
@@ -330,7 +384,7 @@ class Week9ReleaseTests(unittest.TestCase):
             packageId=PACKAGE["packageId"], descriptor=descriptor, payloadSha256=sha_bytes(payload)
         )
         with self.assertRaises(w9.Week9Error) as ctx:
-            self.release.execute(auth, payload, redirect_to="evil.example")
+            self.release.execute(auth, payload, redirect_to="evil.example", _test_token=w9._TEST_HOOK_TOKEN)
         self.assertEqual(ctx.exception.code, "REDIRECT_REFUSED")
 
     def test_no_bearer_token_or_live_path(self) -> None:
@@ -367,7 +421,7 @@ class Week9ReleaseTests(unittest.TestCase):
             packageId=PACKAGE["packageId"], descriptor=descriptor, payloadSha256=sha_bytes(payload)
         )
         with self.assertRaises(w9.Week9Error) as ctx:
-            self.release.execute(auth, payload, interrupt_at=1000)
+            self.release.execute(auth, payload, interrupt_at=1000, _test_token=w9._TEST_HOOK_TOKEN)
         self.assertEqual(ctx.exception.code, "UPLOAD_INTERRUPTED")
         self.assertEqual(self.service.write_counts[w9.COURSE_FILE_UPLOAD], 0)
         auth2 = self.authority.issue(
@@ -384,9 +438,15 @@ class Week9ReleaseTests(unittest.TestCase):
             beforeSha256=descriptor["target"]["beforeSha256"],
         )
         with self.assertRaises(w9.Week9Error) as ctx:
-            self.release.execute(auth, payload, ambiguous=True)
+            self.release.execute(auth, payload, ambiguous=True, _test_token=w9._TEST_HOOK_TOKEN)
         self.assertEqual(ctx.exception.code, "AMBIGUOUS_RESPONSE")
         self.assertEqual(self.service.write_counts[w9.PAGE_BODY_UPDATE], 1)
+        lines = (Path(self.tmp.name) / "audit.jsonl").read_text().splitlines()
+        self.assertTrue(lines)
+        failed = json.loads(lines[-1])
+        self.assertEqual(failed["outcome"], "FAILED")
+        self.assertEqual(failed["errorCode"], "AMBIGUOUS_RESPONSE")
+        self.assertEqual(failed["writeCount"], 1)
         auth2 = self.authority.issue(
             packageId=PACKAGE["packageId"], descriptor=descriptor, payloadSha256=sha_text(payload),
             beforeSha256=descriptor["target"]["beforeSha256"],
@@ -403,8 +463,10 @@ class Week9ReleaseTests(unittest.TestCase):
             beforeSha256=descriptor["target"]["beforeSha256"],
         )
         with self.assertRaises(w9.Week9Error) as ctx:
-            self.release.execute(auth, payload, readback_override={"bodySha256": "0" * 64})
+            self.release.execute(auth, payload, readback_override={"bodySha256": "0" * 64}, _test_token=w9._TEST_HOOK_TOKEN)
         self.assertEqual(ctx.exception.code, "READBACK_MISMATCH")
+        lines = (Path(self.tmp.name) / "audit.jsonl").read_text().splitlines()
+        self.assertEqual(json.loads(lines[-1])["outcome"], "FAILED")
 
     def test_unauthorized_front_page_rejected(self) -> None:
         descriptor = copy.deepcopy(self.descriptors["page:Math"])
@@ -445,7 +507,7 @@ class Week9ReleaseTests(unittest.TestCase):
             packageId=PACKAGE["packageId"], descriptor=descriptor,
             payloadSha256=descriptor["payloadSha256"], beforeSha256=descriptor["target"]["beforeSha256"],
         )
-        w9._mint(auth)
+        w9._mint(auth, _token=w9._MINT_TOKEN)
         w9._consume_capability(auth)
         with self.assertRaises(w9.Week9Error) as ctx:
             w9._consume_capability(auth)
@@ -464,6 +526,7 @@ class Week9ReleaseTests(unittest.TestCase):
                 "title": existing.title,
                 "messageHtml": "<p>Updated family note.</p>",
                 "beforeMessageSha": sha_text(existing.message),
+                "beforeTitle": existing.title,
             },
             "payloadSha256": sha_text("<p>Updated family note.</p>"),
         }

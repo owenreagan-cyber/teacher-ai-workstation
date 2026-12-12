@@ -11,6 +11,7 @@ and in-memory; every receipt is labeled SIMULATED VERIFIED.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import hmac
 import json
@@ -44,6 +45,8 @@ SCOPE_OPERATIONS = {
     ANNOUNCEMENT_SCHEDULE: "SCHEDULE_ANNOUNCEMENT",
 }
 ALLOWED_SCOPES = frozenset(SCOPE_OPERATIONS)
+_MINT_TOKEN = object()
+_TEST_HOOK_TOKEN = object()
 APPROVED_COURSES = frozenset({26429, 26404, 26442, 28171, 28166})
 APPROVED_FOLDER = "Course Files / Q2W9 Newsletter / Spirit Week"
 
@@ -182,7 +185,9 @@ class Week9TestAuthority:
 _current: ContextVar[dict[str, Any] | None] = ContextVar("ns3q_capability", default=None)
 
 
-def _mint(auth: Week9Authorization) -> None:
+def _mint(auth: Week9Authorization, *, _token: Any = None) -> None:
+    if _token is not _MINT_TOKEN:
+        raise Week9Error("capability minting is private", code="CAPABILITY_REQUIRED", status=403)
     _current.set({"binding": auth.binding_sha256(), "used": False})
 
 
@@ -440,15 +445,17 @@ class Week9Release:
         self.service = service
         self.audit_path = Path(audit_path)
         self.audit_path.parent.mkdir(parents=True, exist_ok=True)
+        self._audit_lock = threading.Lock()
         self._descriptors = {d["descriptorId"]: d for d in package["descriptors"]}
 
-    def execute(self, auth: Week9Authorization, payload: Any, *, interrupt_at: int | None = None,
-                redirect_to: str | None = None, ambiguous: bool = False,
-                readback_override: dict[str, Any] | None = None) -> dict[str, Any]:
-        if not self.service.is_fake and not BUILD_SUPPORTS_LIVE_WEEK9_WRITES:
+    def execute(self, auth: Week9Authorization, payload: Any, *, _test_token: Any = None,
+                interrupt_at: int | None = None, redirect_to: str | None = None,
+                ambiguous: bool = False, readback_override: dict[str, Any] | None = None) -> dict[str, Any]:
+        if self.service.is_fake is not True and not BUILD_SUPPORTS_LIVE_WEEK9_WRITES:
             raise Week9Error("live Week 9 writes are disabled", code="LIVE_WRITES_DISABLED", status=403)
-        if not self.service.is_fake and (interrupt_at is not None or redirect_to is not None or readback_override is not None or ambiguous):
-            raise Week9Error("test hooks are not available on the live entrypoint", code="TEST_HOOK_REJECTED", status=403)
+        hooks = interrupt_at is not None or redirect_to is not None or readback_override is not None or ambiguous
+        if hooks and (self.service.is_fake is not True or _test_token is not _TEST_HOOK_TOKEN):
+            raise Week9Error("test hooks are not available on the production entrypoint", code="TEST_HOOK_REJECTED", status=403)
         if auth.packageId != self.package["packageId"]:
             raise Week9Error("authorization package does not match", code="PACKAGE_MISMATCH", status=403)
         descriptor = self._descriptors.get(auth.descriptorId)
@@ -458,11 +465,17 @@ class Week9Release:
             raise Week9Error("operation descriptor changed", code="DESCRIPTOR_TAMPERED", status=409)
         if int(descriptor["courseId"]) != auth.courseId:
             raise Week9Error("course binding mismatch", code="COURSE_MISMATCH", status=403)
+        if auth.payloadSha256 != descriptor.get("payloadSha256"):
+            raise Week9Error("authorization payload does not match the package", code="PAYLOAD_MISMATCH", status=409)
+        expected_before = descriptor["target"].get("beforeSha256")
+        if expected_before is not None and auth.beforeSha256 != expected_before:
+            raise Week9Error("authorization before-state does not match the package", code="BEFORE_STATE_MISMATCH", status=409)
         payload_hash = self._payload_hash(descriptor["scope"], payload)
         if payload_hash != auth.payloadSha256:
             raise Week9Error("payload does not match authorization", code="PAYLOAD_MISMATCH", status=409)
         self.authority.consume(auth)
-        _mint(auth)
+        _mint(auth, _token=_MINT_TOKEN)
+        before_counts = dict(self.service.write_counts)
         try:
             _consume_capability(auth)
             receipt = self._dispatch(auth, descriptor, payload, interrupt_at=interrupt_at,
@@ -477,22 +490,47 @@ class Week9Release:
                 "operation": auth.operation,
                 "courseId": auth.courseId,
                 "receipt": receipt,
+                "outcome": "SUCCESS",
                 "status": "SIMULATED VERIFIED",
                 "transport": "fake",
                 "liveCanvasWrites": 0,
+                "writeCount": self.service.write_counts[auth.scope] - before_counts.get(auth.scope, 0),
             }
             self._audit(result)
             return result
+        except Exception as exc:  # noqa: BLE001
+            code = getattr(exc, "code", type(exc).__name__)
+            self._audit(
+                {
+                    "descriptorId": auth.descriptorId,
+                    "authorizationId": auth.authorizationId,
+                    "scope": auth.scope,
+                    "operation": auth.operation,
+                    "courseId": auth.courseId,
+                    "outcome": "FAILED",
+                    "errorCode": code,
+                    "transport": "fake",
+                    "liveCanvasWrites": 0,
+                    "writeCount": self.service.write_counts[auth.scope] - before_counts.get(auth.scope, 0),
+                }
+            )
+            raise
         finally:
             _clear()
 
     def _payload_hash(self, scope: str, payload: Any) -> str:
-        if isinstance(payload, bytes):
-            return sha_bytes(payload)
-        if scope in (COURSE_FILE_UPLOAD,):
-            return sha_bytes(str(payload).encode())
-        if isinstance(payload, str):
+        if scope in (PAGE_BODY_UPDATE, ANNOUNCEMENT_CREATE, ANNOUNCEMENT_UPDATE):
+            if not isinstance(payload, str):
+                raise Week9Error("payload type is invalid for this scope", code="PAYLOAD_TYPE_INVALID", status=400)
             return sha_text(payload)
+        if scope == COURSE_FILE_UPLOAD:
+            if not isinstance(payload, bytes):
+                raise Week9Error("upload payload must be bytes", code="PAYLOAD_TYPE_INVALID", status=400)
+            return sha_bytes(payload)
+        if scope == ASSIGNMENT_CREATE:
+            if not isinstance(payload, dict):
+                raise Week9Error("assignment payload must be an object", code="PAYLOAD_TYPE_INVALID", status=400)
+            return sha_payload(payload)
         return sha_payload(payload)
 
     def _dispatch(self, auth, descriptor, payload, *, interrupt_at, redirect_to, ambiguous):
@@ -560,7 +598,7 @@ class Week9Release:
             current = self.service.announcements.get(int(target["announcementId"]))
             if not current or current.course_id != auth.courseId:
                 raise Week9Error("announcement not found", code="ANNOUNCEMENT_NOT_FOUND", status=404)
-            if sha_text(current.message) != target["beforeMessageSha"]:
+            if sha_text(current.message) != target["beforeMessageSha"] or current.title != target.get("beforeTitle", current.title):
                 raise Week9Error("announcement before-state changed", code="BEFORE_STATE_CHANGED", status=409)
             record = self.service.update_announcement(
                 auth.courseId, int(target["announcementId"]), title=target["title"], message=payload,
@@ -572,8 +610,16 @@ class Week9Release:
                 raise Week9Error("announcement not found", code="ANNOUNCEMENT_NOT_FOUND", status=404)
             if (current.delayed_post_at or None) != (target.get("beforeSchedule") or None):
                 raise Week9Error("announcement schedule changed", code="BEFORE_STATE_CHANGED", status=409)
+            schedule = auth.scheduleUtc or target["scheduleUtc"]
+            if target.get("scheduleUtc") and schedule != target["scheduleUtc"]:
+                raise Week9Error("schedule does not match the package", code="SCHEDULE_MISMATCH", status=409)
+            try:
+                if datetime.fromisoformat(schedule.replace("Z", "+00:00")) <= self.service.now:
+                    raise Week9Error("schedule is in the past", code="SCHEDULE_IN_PAST", status=409)
+            except ValueError as exc:
+                raise Week9Error("schedule is invalid", code="SCHEDULE_INVALID", status=409) from exc
             record = self.service.schedule_announcement(
-                auth.courseId, int(target["announcementId"]), auth.scheduleUtc or target["scheduleUtc"],
+                auth.courseId, int(target["announcementId"]), schedule,
             )
             return {"announcementId": record.id, "delayedPostAt": record.delayed_post_at}
         raise Week9Error("operation is not allowed", code="OPERATION_NOT_ALLOWED", status=403)
@@ -582,7 +628,7 @@ class Week9Release:
         scope = descriptor["scope"]
         if scope == PAGE_BODY_UPDATE:
             page = self.service.pages[(auth.courseId, str(descriptor["target"]["pageId"]))]
-            expected = override.get("bodySha256") if override else auth.payloadSha256
+            expected = override.get("bodySha256") if override else descriptor["target"]["candidateSha256"]
             if sha_text(page.body) != expected:
                 raise Week9Error("page readback mismatch", code="READBACK_MISMATCH", status=409)
             if page.title != descriptor["target"]["title"] or page.published is not bool(descriptor["target"]["published"]):
@@ -591,7 +637,7 @@ class Week9Release:
                 raise Week9Error("front page changed", code="UNAUTHORIZED_FRONT_PAGE", status=409)
         elif scope == COURSE_FILE_UPLOAD:
             f = self.service.files[receipt["fileId"]]
-            expected = override.get("sha256") if override else auth.payloadSha256
+            expected = override.get("sha256") if override else descriptor["target"]["sha256"]
             if (
                 f.sha256 != expected
                 or f.size != descriptor["target"]["size"]
@@ -620,16 +666,27 @@ class Week9Release:
             a = self.service.announcements[receipt["announcementId"]]
             if a.delayed_post_at != (auth.scheduleUtc or descriptor["target"]["scheduleUtc"]):
                 raise Week9Error("announcement schedule readback mismatch", code="READBACK_MISMATCH", status=409)
+        elif scope == COURSE_FOLDER_CREATE:
+            match = [
+                f for f in self.service.folders.values()
+                if f.course_id == auth.courseId and f.full_name == descriptor["target"]["folderPath"]
+            ]
+            if not match:
+                raise Week9Error("folder readback mismatch", code="READBACK_MISMATCH", status=409)
 
     def _audit(self, result: dict[str, Any]) -> None:
-        previous = ""
-        if self.audit_path.exists():
-            lines = self.audit_path.read_text(encoding="utf-8").splitlines()
-            if lines:
-                previous = json.loads(lines[-1]).get("recordHash", "")
-        record = {**result, "prevHash": previous}
-        record["recordHash"] = sha_payload(record)
-        with self.audit_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, sort_keys=True) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+        with self._audit_lock:
+            with self.audit_path.open("a+", encoding="utf-8") as handle:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                try:
+                    handle.seek(0)
+                    lines = handle.read().splitlines()
+                    previous = json.loads(lines[-1]).get("recordHash", "") if lines else ""
+                    record = {**result, "prevHash": previous, "recordedAt": datetime.now(timezone.utc).isoformat()}
+                    record["recordHash"] = sha_payload(record)
+                    handle.seek(0, os.SEEK_END)
+                    handle.write(json.dumps(record, sort_keys=True) + "\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                finally:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)

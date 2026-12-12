@@ -11,7 +11,7 @@
     "FRONT_PAGE_SELECTION",
     "PAGE_BODY_UPDATE"
   ],
-  "artifactIdentity": "4148ba44f5c73fb350a55278cb085c3af92da4e9d0654b7bf35549bcaf8b6640",
+  "artifactIdentity": "1c88f0c6ec226d16391960904051d12f7594cfbb55bc21f5b75cff50cc6f4ace",
   "componentSha256": {
     "scripts/canvas_llm_phase22/safe_http.py": "70d21521e5c0fd526ce3b1a117b0d263872aa918e2827d293363bb817777d84c",
     "scripts/newsletter_studio/publishing/models.py": "8b4ab694dc43dff137760c6c7984f57fd2a5fb2117ddbd2143f1921d6242b288",
@@ -19,13 +19,13 @@
     "scripts/newsletter_studio/publishing/replay_authority.py": "0273c53bb30fd9871506aefc5cba56e548dfd7c00b17fe2d80aab1a358abd33b",
     "scripts/newsletter_studio/publishing/scopes.py": "c428005f4af17fe8675a10c32ae3120256fc081161cccfc623625b262237f789",
     "scripts/newsletter_studio/publishing/week9_live_authority.py": "47c8643d1e523c7ef046417b0afc5a497a8388616e9733c85a3babfeff5fe2ff",
-    "scripts/newsletter_studio/publishing/week9_live_release.py": "ca5f17f18cf0b60a3a576cf5a23c38e8578c34961b79b939233315f54c498c67",
+    "scripts/newsletter_studio/publishing/week9_live_release.py": "d8930f70cd2339b6297f0c7bb58dfc4e9bbd623dfa16eaa29e561ee84b166716",
     "scripts/newsletter_studio/publishing/week9_live_transport.py": "614facdd9eae80f578007b85f6e94d63d17026b2907ab1fb8f81a0d1260b1c9e"
   },
-  "createdAt": "2026-12-12T17:03:19.818263+00:00",
+  "createdAt": "2026-12-12T17:11:07.228466+00:00",
   "publicKeyId": "f980381236bfaf08648779a766e25f6d8affdff735ea06d65c9590e42dc2642b",
   "schemaVersion": 1,
-  "signature": "lpF0Te5rKiVdilKyNVeuiSVU+hkgh+HQY4YwY7zzNRTAdAxTBTt9mcszzmE2DLv6GBLGps6c31BA5SCU9qpBDw==",
+  "signature": "bIMaGaJSETB4gOvFWNpivTvWLJ2InfBlP5Baa7jmgyM3q0QP7Z5whSIa0f5zWqMy2RCLdWQoriffkshSsr4pAg==",
   "signatureAlgorithm": "ed25519",
   "sourceRevision": "a4443d5",
   "status": "CERTIFIED"

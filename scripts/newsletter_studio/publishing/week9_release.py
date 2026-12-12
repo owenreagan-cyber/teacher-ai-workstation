@@ -34,6 +34,8 @@ ASSIGNMENT_CREATE = "ASSIGNMENT_CREATE"
 ANNOUNCEMENT_CREATE = "ANNOUNCEMENT_CREATE"
 ANNOUNCEMENT_UPDATE = "ANNOUNCEMENT_UPDATE"
 ANNOUNCEMENT_SCHEDULE = "ANNOUNCEMENT_SCHEDULE"
+FRONT_PAGE_SELECTION = "FRONT_PAGE_SELECTION"
+FRONT_PAGE_RESTORE = "FRONT_PAGE_RESTORE"
 
 SCOPE_OPERATIONS = {
     PAGE_BODY_UPDATE: "UPDATE_PAGE_BODY",
@@ -43,12 +45,15 @@ SCOPE_OPERATIONS = {
     ANNOUNCEMENT_CREATE: "CREATE_ANNOUNCEMENT",
     ANNOUNCEMENT_UPDATE: "UPDATE_ANNOUNCEMENT",
     ANNOUNCEMENT_SCHEDULE: "SCHEDULE_ANNOUNCEMENT",
+    FRONT_PAGE_SELECTION: "SELECT_FRONT_PAGE",
+    FRONT_PAGE_RESTORE: "RESTORE_FRONT_PAGE",
 }
 ALLOWED_SCOPES = frozenset(SCOPE_OPERATIONS)
 _MINT_TOKEN = object()
 _TEST_HOOK_TOKEN = object()
 APPROVED_COURSES = frozenset({26429, 26404, 26442, 28171, 28166})
 APPROVED_FOLDER = "Course Files / Q2W9 Newsletter / Spirit Week"
+APPROVED_FOLDER_PATHS = frozenset({"Course Files / Q2W9 Newsletter", APPROVED_FOLDER})
 
 
 class Week9Error(RuntimeError):
@@ -251,6 +256,7 @@ class FolderRecord:
     id: int
     course_id: int
     full_name: str
+    parent_id: int | None = None
 
 
 @dataclass
@@ -282,7 +288,7 @@ class Week9FakeCanvas:
         self._next_assignment = 1_200_000
         self._next_announcement = 180_000
         self._next_folder = 700_000
-        self._next_file = 9500
+        self._next_file = 9001
         self._lock = threading.Lock()
         for subject, course in preflight["courses"].items():
             cid = course["courseId"]
@@ -310,6 +316,46 @@ class Week9FakeCanvas:
                 self.folders[f["id"]] = FolderRecord(id=f["id"], course_id=cid, full_name=f["full_name"])
 
     # ---- exact write primitives ----
+    def front_page(self, course_id: int) -> PageRecord | None:
+        matches = [p for p in self.pages.values() if p.course_id == course_id and p.front_page]
+        if len(matches) > 1:
+            raise Week9Error("multiple front pages exist", code="FRONT_PAGE_AMBIGUOUS", status=409)
+        return matches[0] if matches else None
+
+    def select_front_page(self, course_id: int, page_id: str, *, expected_previous_id: str) -> dict[str, Any]:
+        with self._lock:
+            target = self.pages.get((course_id, str(page_id)))
+            if not target:
+                raise Week9Error("front-page target not found", code="PAGE_NOT_FOUND", status=404)
+            if target.published is not True:
+                raise Week9Error("front-page target is not published", code="PAGE_NOT_PUBLISHED", status=409)
+            current = self.front_page(course_id)
+            current_id = str(current.page_id) if current else ""
+            if current_id != str(expected_previous_id):
+                raise Week9Error("previous front page does not match", code="FRONT_PAGE_BEFORE_STATE", status=409)
+            for page in self.pages.values():
+                if page.course_id == course_id:
+                    page.front_page = page.page_id == target.page_id
+            self.write_counts[FRONT_PAGE_SELECTION] += 1
+            return {"previousFrontPageId": current_id, "frontPageId": target.page_id, "slug": target.url, "title": target.title}
+
+    def restore_front_page(self, course_id: int, previous_page_id: str, *, expected_current_id: str) -> dict[str, Any]:
+        with self._lock:
+            previous = self.pages.get((course_id, str(previous_page_id)))
+            if not previous:
+                raise Week9Error("restore target not found", code="PAGE_NOT_FOUND", status=404)
+            if previous.published is not True:
+                raise Week9Error("restore target is not published", code="PAGE_NOT_PUBLISHED", status=409)
+            current = self.front_page(course_id)
+            current_id = str(current.page_id) if current else ""
+            if current_id != str(expected_current_id):
+                raise Week9Error("current front page does not match", code="FRONT_PAGE_BEFORE_STATE", status=409)
+            for page in self.pages.values():
+                if page.course_id == course_id:
+                    page.front_page = page.page_id == previous.page_id
+            self.write_counts[FRONT_PAGE_RESTORE] += 1
+            return {"previousFrontPageId": current_id, "frontPageId": previous.page_id, "slug": previous.url, "title": previous.title}
+
     def update_page_body(self, course_id: int, page_id: str, body: str) -> PageRecord:
         with self._lock:
             page = self.pages.get((course_id, str(page_id)))
@@ -319,12 +365,12 @@ class Week9FakeCanvas:
             self.write_counts[PAGE_BODY_UPDATE] += 1
             return page
 
-    def create_folder(self, course_id: int, full_name: str) -> FolderRecord:
+    def create_folder(self, course_id: int, full_name: str, parent_folder_id: int | None = None) -> FolderRecord:
         with self._lock:
             for folder in self.folders.values():
                 if folder.course_id == course_id and folder.full_name.lower() == full_name.lower():
                     return folder
-            folder = FolderRecord(id=self._next_folder, course_id=course_id, full_name=full_name)
+            folder = FolderRecord(id=self._next_folder, course_id=course_id, full_name=full_name, parent_id=parent_folder_id)
             self._next_folder += 1
             self.folders[folder.id] = folder
             self.write_counts[COURSE_FOLDER_CREATE] += 1
@@ -571,9 +617,17 @@ class Week9Release:
             return {"fileId": record.id, "filename": record.filename, "mime": record.mime,
                     "size": record.size, "sha256": record.sha256, "folder": record.folder, "url": record.url}
         if scope == COURSE_FOLDER_CREATE:
-            if target["folderPath"] != APPROVED_FOLDER:
+            if target["folderPath"] not in APPROVED_FOLDER_PATHS:
                 raise Week9Error("folder path is not approved", code="FOLDER_NOT_APPROVED", status=403)
-            folder = self.service.create_folder(auth.courseId, target["folderPath"])
+            parent_id = None
+            if target.get("parentFolderPath"):
+                if target["parentFolderPath"] != "Course Files / Q2W9 Newsletter":
+                    raise Week9Error("parent folder path is not approved", code="FOLDER_NOT_APPROVED", status=403)
+                parent = next((f for f in self.service.folders.values() if f.course_id == auth.courseId and f.full_name == target["parentFolderPath"]), None)
+                if not parent:
+                    raise Week9Error("parent folder is missing", code="PARENT_FOLDER_MISSING", status=409)
+                parent_id = parent.id
+            folder = self.service.create_folder(auth.courseId, target["folderPath"], parent_folder_id=parent_id)
             return {"folderId": folder.id, "fullName": folder.full_name}
         if scope == ASSIGNMENT_CREATE:
             if target.get("settingsHash") and sha_payload(target["settings"]) != target["settingsHash"]:
@@ -614,8 +668,8 @@ class Week9Release:
             )
             return {"announcementId": record.id, "title": record.title, "message": record.message}
         if scope == ANNOUNCEMENT_SCHEDULE:
-            current = self.service.announcements.get(int(target["announcementId"]))
-            if not current or current.course_id != auth.courseId:
+            current = self._resolve_announcement(auth.courseId, target)
+            if not current:
                 raise Week9Error("announcement not found", code="ANNOUNCEMENT_NOT_FOUND", status=404)
             if (current.delayed_post_at or None) != (target.get("beforeSchedule") or None):
                 raise Week9Error("announcement schedule changed", code="BEFORE_STATE_CHANGED", status=409)
@@ -628,10 +682,49 @@ class Week9Release:
             except (TypeError, ValueError) as exc:
                 raise Week9Error("schedule is invalid", code="SCHEDULE_INVALID", status=409) from exc
             record = self.service.schedule_announcement(
-                auth.courseId, int(target["announcementId"]), schedule,
+                auth.courseId, int(current.id), schedule,
             )
             return {"announcementId": record.id, "delayedPostAt": record.delayed_post_at}
+        if scope == FRONT_PAGE_SELECTION:
+            page = self.service.pages.get((auth.courseId, str(target["pageId"])))
+            if not page:
+                raise Week9Error("front-page page not found", code="PAGE_NOT_FOUND", status=404)
+            if page.url != target["slug"] or page.title != target["title"]:
+                raise Week9Error("front-page identity mismatch", code="PAGE_MISMATCH", status=409)
+            if page.published is not True:
+                raise Week9Error("front-page page is not published", code="PAGE_NOT_PUBLISHED", status=409)
+            if auth.beforeSha256 != sha_text(str(target["currentFrontPageId"])):
+                raise Week9Error("front-page before-state binding mismatch", code="BEFORE_STATE_MISMATCH", status=409)
+            result = self.service.select_front_page(
+                auth.courseId, str(target["pageId"]), expected_previous_id=str(target["currentFrontPageId"]),
+            )
+            return result
+        if scope == FRONT_PAGE_RESTORE:
+            previous = self.service.pages.get((auth.courseId, str(target["previousPageId"])))
+            if not previous:
+                raise Week9Error("restore target not found", code="PAGE_NOT_FOUND", status=404)
+            if previous.url != target["previousPageSlug"] or previous.title != target["previousPageTitle"]:
+                raise Week9Error("restore target identity mismatch", code="PAGE_MISMATCH", status=409)
+            if previous.published is not True:
+                raise Week9Error("restore target is not published", code="PAGE_NOT_PUBLISHED", status=409)
+            if auth.beforeSha256 != sha_text(str(target["currentFrontPageId"])):
+                raise Week9Error("front-page restore before-state binding mismatch", code="BEFORE_STATE_MISMATCH", status=409)
+            result = self.service.restore_front_page(
+                auth.courseId, str(target["previousPageId"]), expected_current_id=str(target["currentFrontPageId"]),
+            )
+            return result
         raise Week9Error("operation is not allowed", code="OPERATION_NOT_ALLOWED", status=403)
+
+    def _resolve_announcement(self, course_id: int, target: dict[str, Any]):
+        if target.get("announcementId") is not None:
+            return self.service.announcements.get(int(target["announcementId"]))
+        title = target.get("announcementTitle")
+        if not title:
+            return None
+        matches = [a for a in self.service.announcements.values() if a.course_id == course_id and a.title == title]
+        if len(matches) > 1:
+            raise Week9Error("announcement title is ambiguous", code="ANNOUNCEMENT_AMBIGUOUS", status=409)
+        return matches[0] if matches else None
 
     def _readback(self, auth, descriptor, receipt, *, override):
         scope = descriptor["scope"]
@@ -673,9 +766,28 @@ class Week9Release:
             if a.message != descriptor["target"]["messageHtml"] or a.title != descriptor["target"]["title"]:
                 raise Week9Error("announcement update readback mismatch", code="READBACK_MISMATCH", status=409)
         elif scope == ANNOUNCEMENT_SCHEDULE:
-            a = self.service.announcements[receipt["announcementId"]]
-            if a.delayed_post_at != (auth.scheduleUtc or descriptor["target"]["scheduleUtc"]):
+            a = self._resolve_announcement(auth.courseId, descriptor["target"])
+            if not a or a.delayed_post_at != (auth.scheduleUtc or descriptor["target"]["scheduleUtc"]):
                 raise Week9Error("announcement schedule readback mismatch", code="READBACK_MISMATCH", status=409)
+        elif scope == FRONT_PAGE_SELECTION:
+            current = self.service.front_page(auth.courseId)
+            if not current or current.page_id != str(descriptor["target"]["pageId"]):
+                raise Week9Error("front-page readback mismatch", code="READBACK_MISMATCH", status=409)
+            matches = [p for p in self.service.pages.values() if p.course_id == auth.courseId and p.front_page]
+            if len(matches) != 1:
+                raise Week9Error("front page is not unique", code="READBACK_MISMATCH", status=409)
+        elif scope == FRONT_PAGE_RESTORE:
+            current = self.service.front_page(auth.courseId)
+            if (
+                not current
+                or current.page_id != str(descriptor["target"]["previousPageId"])
+                or current.url != descriptor["target"]["previousPageSlug"]
+                or current.title != descriptor["target"]["previousPageTitle"]
+            ):
+                raise Week9Error("front-page restore readback mismatch", code="READBACK_MISMATCH", status=409)
+            matches = [p for p in self.service.pages.values() if p.course_id == auth.courseId and p.front_page]
+            if len(matches) != 1:
+                raise Week9Error("front page is not unique", code="READBACK_MISMATCH", status=409)
         elif scope == COURSE_FOLDER_CREATE:
             match = [
                 f for f in self.service.folders.values()
@@ -683,6 +795,10 @@ class Week9Release:
             ]
             if not match:
                 raise Week9Error("folder readback mismatch", code="READBACK_MISMATCH", status=409)
+            if descriptor["target"].get("parentFolderPath"):
+                parent = next((f for f in self.service.folders.values() if f.course_id == auth.courseId and f.full_name == descriptor["target"]["parentFolderPath"]), None)
+                if not parent or match[0].parent_id != parent.id:
+                    raise Week9Error("folder parent readback mismatch", code="READBACK_MISMATCH", status=409)
 
     def _audit(self, result: dict[str, Any]) -> None:
         with self._audit_lock:

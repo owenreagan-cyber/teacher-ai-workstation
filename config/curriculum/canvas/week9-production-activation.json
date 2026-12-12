@@ -11,7 +11,7 @@
     "FRONT_PAGE_SELECTION",
     "PAGE_BODY_UPDATE"
   ],
-  "artifactIdentity": "4c13714d9a5ef29df875b66079f4490b1eb000c467e2092ee901f54713ef465c",
+  "artifactIdentity": "a03980f0e71403c28fe265cb9e954b770e30912bf5892535a4d6c3ce966a62aa",
   "componentSha256": {
     "scripts/canvas_llm_phase22/safe_http.py": "70d21521e5c0fd526ce3b1a117b0d263872aa918e2827d293363bb817777d84c",
     "scripts/newsletter_studio/publishing/models.py": "8b4ab694dc43dff137760c6c7984f57fd2a5fb2117ddbd2143f1921d6242b288",
@@ -19,14 +19,15 @@
     "scripts/newsletter_studio/publishing/replay_authority.py": "0273c53bb30fd9871506aefc5cba56e548dfd7c00b17fe2d80aab1a358abd33b",
     "scripts/newsletter_studio/publishing/scopes.py": "c428005f4af17fe8675a10c32ae3120256fc081161cccfc623625b262237f789",
     "scripts/newsletter_studio/publishing/week9_live_authority.py": "47c8643d1e523c7ef046417b0afc5a497a8388616e9733c85a3babfeff5fe2ff",
-    "scripts/newsletter_studio/publishing/week9_live_release.py": "72576c1b2fa62cf2b145a256821496eee467e3af60364fa3623dce1daaac9a31",
-    "scripts/newsletter_studio/publishing/week9_live_transport.py": "614facdd9eae80f578007b85f6e94d63d17026b2907ab1fb8f81a0d1260b1c9e"
+    "scripts/newsletter_studio/publishing/week9_live_release.py": "8b2fbe2557301762a70378fe0af98e540d6b0acf07dcf7d11512bc4df6d29713",
+    "scripts/newsletter_studio/publishing/week9_live_transport.py": "d96fa96ecfd8624fe07ebbd1423db91eafdcd42c653035309358b0ee9a17781b",
+    "scripts/newsletter_studio/publishing/week9_stage_a.py": "54428486ec1ff7ed25f58e70eef970eedc9956890aca9b22792633241f0361cc"
   },
-  "createdAt": "2026-12-12T17:19:56.040013+00:00",
+  "createdAt": "2026-12-12T17:48:10.052788+00:00",
   "publicKeyId": "f980381236bfaf08648779a766e25f6d8affdff735ea06d65c9590e42dc2642b",
   "schemaVersion": 1,
-  "signature": "qOVHF8lAiwo6DDhTRspgPV8tRzoCAPl2q6jTf1s5Ser+0ayvTXgGde4SU7dDHMe5Nq98uu5m1XiLcOdTnOm2Aw==",
+  "signature": "fVrfheKYrD/B1Dys04ZJ3yNoi5BUYFiOovZKxx4qU4bRwzz1u7LY/XcsPD58K9OrnPBEDeq0AysQYteKcKZTBw==",
   "signatureAlgorithm": "ed25519",
-  "sourceRevision": "a4443d5",
+  "sourceRevision": "7b99fa8+ns3v",
   "status": "CERTIFIED"
 }

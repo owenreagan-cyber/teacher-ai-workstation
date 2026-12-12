@@ -40,6 +40,7 @@ COVERED_FILES = (
     "scripts/newsletter_studio/publishing/week9_live_authority.py",
     "scripts/newsletter_studio/publishing/week9_live_transport.py",
     "scripts/newsletter_studio/publishing/week9_live_release.py",
+    "scripts/newsletter_studio/publishing/week9_stage_a.py",
     "scripts/newsletter_studio/publishing/models.py",
     "scripts/newsletter_studio/publishing/replay_authority.py",
     "scripts/newsletter_studio/publishing/release_authority.py",

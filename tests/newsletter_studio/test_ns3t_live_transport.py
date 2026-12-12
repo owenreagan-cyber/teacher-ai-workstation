@@ -1059,6 +1059,14 @@ class TestProductionTransport(NS3TBase):
         self.assertTrue(any("page=2" in path for path in requested), requested)
 
 
+    def test_download_token_is_scoped_to_the_canvas_api_host(self):
+        api = f"https://{self.client.api_host}/files/1/download"
+        storage = "https://a11151-6214873.cluster319.canvas-user-content.com/files/1/download"
+        inscloud = "https://inst-fs-iad-prod.inscloudgate.net/files"
+        self.assertIn("Authorization", self.client._download_headers(api))
+        self.assertEqual(self.client._download_headers(storage), {})
+        self.assertEqual(self.client._download_headers(inscloud), {})
+
     def test_download_verification_uses_the_file_object_url(self):
         data = b"\x89PNG\r\n\x1a\n" + b"canonical-url-bytes"
         self.server.state.file_bytes["7777"] = data

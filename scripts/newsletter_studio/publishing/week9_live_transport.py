@@ -849,14 +849,27 @@ class Week9LiveCanvas:
     def list_files(self, course_id: int) -> list[dict[str, Any]]:
         return self._api_list(COURSE_FILE_UPLOAD, f"/api/v1/courses/{course_id}/files?per_page=100")
 
+    def _download_headers(self, url: str) -> dict[str, str]:
+        """Send the bearer token only to the Canvas API host, never storage.
+
+        Canvas file objects can point directly at ``canvas-user-content.com`` or
+        ``inscloudgate.net``. Those hosts must receive the verifier URL, not the
+        owner's Canvas token. Redirects already strip Authorization; this closes
+        the first-hop case as well.
+        """
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        if host == self.api_host.lower() or (self.allow_loopback and host in LOOPBACK_HOSTS):
+            return {"Authorization": f"Bearer {self.token}"}
+        return {}
+
     def download_file_sha256(self, course_id: int, file_id: str) -> tuple[str, int]:
-        """Download a course file with the bearer token and return (sha256, size).
+        """Download a course file and return (sha256, size).
 
         Canvas returns the canonical download URL on the file object, usually as
         ``/files/{id}/download?download_frd=1&verifier=...`` rather than a
         course-scoped API path. Try that first, then the documented fallbacks.
         Only read-only GETs are made and every candidate must pass the same host
-        policy.
+        policy. The bearer token is attached only to the Canvas API host.
         """
         candidates: list[str] = []
         try:
@@ -877,7 +890,7 @@ class Week9LiveCanvas:
         for url in candidates:
             try:
                 status, _headers, payload, _final = self._open_bytes(
-                    url, headers={"Authorization": f"Bearer {self.token}"},
+                    url, headers=self._download_headers(url),
                 )
             except Week9LiveError as exc:
                 last = exc

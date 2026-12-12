@@ -449,8 +449,9 @@ def run_stage_a(
     ops = build_stage_a(verified)
 
     recovery_evidence = None
+    supersedes_evidence: list[dict[str, Any]] = []
     if epoch > 1:
-        recovery_evidence = recovery.recovery_evidence_sha256([
+        supersedes_evidence = [
             {
                 "epoch": int(item["epoch"]),
                 "descriptorId": str(item["descriptorId"]),
@@ -460,7 +461,8 @@ def run_stage_a(
                 "revalidatedStateSha256": item["recovery"].get("revalidatedStateSha256"),
             }
             for item in supersedes
-        ])
+        ]
+        recovery_evidence = recovery.recovery_evidence_sha256(supersedes_evidence)
 
     manifest = manifest_path
     atomic_write(manifest, {
@@ -484,6 +486,16 @@ def run_stage_a(
         "descriptors": [release.Week9LiveRelease.manifest_entry(op) for op in ops],
     })
     manifest_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    recovery_token = None
+    if epoch > 1:
+        recovery_token = recovery._seal_release_recovery(
+            manifest_sha256=manifest_sha256,
+            release_epoch=epoch,
+            stage=STAGE_A_STAGE,
+            supersedes=supersedes_evidence,
+            validated=len(supersedes_evidence),
+            ledger_roots=sorted({str(item["ledgerRoot"]) for item in supersedes}),
+        )
     release_scope = policy.stage_a_release_scope(
         release_manifest_sha256=manifest_sha256,
         artifact_identity=artifact_identity,
@@ -505,6 +517,7 @@ def run_stage_a(
         public_key_path=public_key_path,
         replay_authority=replay_authority_override,
         clock=clock,
+        recovery_validation=recovery_token,
     )
 
     receipts: list[dict[str, Any]] = []

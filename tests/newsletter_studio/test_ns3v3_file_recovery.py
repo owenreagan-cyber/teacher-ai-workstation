@@ -134,6 +134,16 @@ class TestFileRecovery(FileRecoveryBase):
         self.assertEqual([str(item["id"]) for item in report["preservedArtifacts"]], ["9104"])
         self.assertFalse(report["action"]["deleteOrRelocateMisplaced"])
 
+    def test_exact_file_under_a_bad_folder_chain_blocks(self):
+        for folder in self.server.state.folders[COURSE]:
+            if str(folder["id"]) == "8003":
+                folder["parent_folder_id"] = ROOT
+        self.seed_file(file_id=9105, data=DATA)
+        report = self.reconcile()
+        self.assertEqual(report["decision"], recovery.DECISION_BLOCKED)
+        self.assertFalse(report["allowedToProceed"])
+        self.assertIn("FOLDER_PATH_CONTRADICTION", report["canvas"]["intended"]["errors"])
+
     def test_recovery_assert_requires_the_exact_file_target(self):
         self.reconcile()
         approved = recovery.assert_recovery_allows_proceed(

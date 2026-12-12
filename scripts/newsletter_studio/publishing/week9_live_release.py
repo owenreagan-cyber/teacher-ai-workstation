@@ -241,6 +241,7 @@ class Week9LiveRelease:
         public_key_path: str | Path | None = None,
         replay_authority: Any | None = None,
         clock: Callable[[], datetime] | None = None,
+        recovery_validation: Any | None = None,
     ) -> None:
         manifest = Path(release_manifest_path)
         if not manifest.exists():
@@ -358,6 +359,26 @@ class Week9LiveRelease:
                 raise ReleaseBlocked(
                     "release epoch 1 cannot carry recovery evidence",
                     code="RELEASE_EPOCH_INVALID",
+                )
+        self.recovery_validation = recovery_validation
+        if self.release_epoch > 1:
+            from scripts.newsletter_studio.publishing import week9_recovery
+
+            if not isinstance(recovery_validation, week9_recovery.ValidatedReleaseRecovery):
+                raise ReleaseBlocked(
+                    "a later release epoch requires sealed recovery validation",
+                    code="RELEASE_RECOVERY_UNVERIFIED",
+                )
+            validated = recovery_validation.data()
+            if (
+                str(validated.get("manifestSha256") or "") != self.release_manifest_sha256
+                or int(validated.get("releaseEpoch") or 0) != self.release_epoch
+                or str(validated.get("stage") or "") != release_scope.stage
+                or str(validated.get("recoveryEvidenceSha256") or "") != str(self.recovery_evidence_sha256)
+            ):
+                raise ReleaseBlocked(
+                    "sealed recovery validation does not match this release",
+                    code="RELEASE_RECOVERY_MISMATCH",
                 )
         self.private_key_path = private_key_path
         self.public_key_path = public_key_path

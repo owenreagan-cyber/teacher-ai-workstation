@@ -234,13 +234,34 @@ _VOID_TAGS = frozenset({
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
     "meta", "param", "source", "track", "wbr",
 })
-_FILE_REF_RE = re.compile(r"/files/(\d+)(?:/|(?:\?|$))")
+_FILE_REF_RE = re.compile(r"^/(?:courses/\d+/)?files/(\d+)(?:/|$)")
+_CANVAS_FILE_HOST_SUFFIXES = (
+    "amazonaws.com",
+    "canvas-user-content.com",
+    "inscloudgate.net",
+    "instructure.com",
+    "instructuremedia.com",
+    "cloudfront.net",
+)
 
 
 def _canonical_ref(value: Any) -> str:
-    """Canonical file/content reference, ignoring Canvas URL decoration."""
+    """Canonical Canvas file reference, ignoring URL decoration.
+
+    Only an Instructure-owned host with a real Canvas file path is collapsed to
+    ``file:<id>``. A foreign host or a ``/files/<id>`` fragment inside a query
+    string stays intact, so a changed link destination cannot masquerade as the
+    approved file.
+    """
     text = str(value or "")
-    match = _FILE_REF_RE.search(text)
+    parts = urllib.parse.urlsplit(text)
+    host = (parts.hostname or "").lower()
+    if host and not any(
+        host == suffix or host.endswith("." + suffix)
+        for suffix in _CANVAS_FILE_HOST_SUFFIXES
+    ):
+        return text
+    match = _FILE_REF_RE.match(parts.path)
     if match:
         return f"file:{match.group(1)}"
     return text
@@ -268,13 +289,16 @@ class _SemanticHTMLParser(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag = tag.lower()
         values = {name.lower(): (value or "") for name, value in attrs}
-        hidden = values.get("aria-hidden", "").lower() == "true"
+        # Do not exclude aria-hidden subtrees: aria-hidden hides content from
+        # assistive technology, not from sighted readers. Divergent visible text
+        # must remain part of the integrity comparison.
+        hidden = False
         section_id = values.get("data-hn-section")
         if section_id:
             self.sections.append(section_id)
         if tag not in _VOID_TAGS:
             self._stack.append((tag, hidden))
-        if (hidden or tag in _SKIP_TAGS) and tag not in _VOID_TAGS:
+        if tag in _SKIP_TAGS and tag not in _VOID_TAGS:
             self._skip += 1
         if self._skip:
             return
@@ -849,14 +873,27 @@ class Week9LiveCanvas:
     def list_files(self, course_id: int) -> list[dict[str, Any]]:
         return self._api_list(COURSE_FILE_UPLOAD, f"/api/v1/courses/{course_id}/files?per_page=100")
 
+    def _download_headers(self, url: str) -> dict[str, str]:
+        """Send the bearer token only to the Canvas API host, never storage.
+
+        Canvas file objects can point directly at ``canvas-user-content.com`` or
+        ``inscloudgate.net``. Those hosts must receive the verifier URL, not the
+        owner's Canvas token. Redirects already strip Authorization; this closes
+        the first-hop case as well.
+        """
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        if host == self.api_host.lower() or (self.allow_loopback and host in LOOPBACK_HOSTS):
+            return {"Authorization": f"Bearer {self.token}"}
+        return {}
+
     def download_file_sha256(self, course_id: int, file_id: str) -> tuple[str, int]:
-        """Download a course file with the bearer token and return (sha256, size).
+        """Download a course file and return (sha256, size).
 
         Canvas returns the canonical download URL on the file object, usually as
         ``/files/{id}/download?download_frd=1&verifier=...`` rather than a
         course-scoped API path. Try that first, then the documented fallbacks.
         Only read-only GETs are made and every candidate must pass the same host
-        policy.
+        policy. The bearer token is attached only to the Canvas API host.
         """
         candidates: list[str] = []
         try:
@@ -877,7 +914,7 @@ class Week9LiveCanvas:
         for url in candidates:
             try:
                 status, _headers, payload, _final = self._open_bytes(
-                    url, headers={"Authorization": f"Bearer {self.token}"},
+                    url, headers=self._download_headers(url),
                 )
             except Week9LiveError as exc:
                 last = exc

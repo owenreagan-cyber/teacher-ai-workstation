@@ -30,10 +30,12 @@ from scripts.newsletter_studio.publishing import (
     release_scope as scope_module,
     week9_live_release as release,
     week9_live_transport as live,
+    week9_recovery as recovery,
 )
 from scripts.newsletter_studio.publishing.models import (
     PublishingError,
     atomic_write,
+    atomic_write_text,
     sha_payload,
     sha_text,
 )
@@ -78,6 +80,16 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
     descriptors = document.get("descriptors")
     if not isinstance(descriptors, list) or not descriptors:
         raise ContentReleaseError("frozen content manifest has no descriptors", code="MANIFEST_INVALID")
+    if "releaseEpoch" in document:
+        try:
+            epoch = int(document.get("releaseEpoch"))
+        except (TypeError, ValueError) as exc:
+            raise ContentReleaseError("release epoch is invalid", code="RELEASE_EPOCH_INVALID") from exc
+        if epoch < 1:
+            raise ContentReleaseError("release epoch must be positive", code="RELEASE_EPOCH_INVALID")
+    supersedes = document.get("supersedes")
+    if supersedes is not None and not isinstance(supersedes, list):
+        raise ContentReleaseError("recovery evidence is malformed", code="RECOVERY_EVIDENCE_INVALID")
     return document
 
 
@@ -150,6 +162,13 @@ def build_operations(manifest_path: str | Path, manifest: dict[str, Any]) -> tup
         if course_id not in scope_module.CONTENT_COURSES:
             raise ContentReleaseError(f"course {course_id} is not approved for content", code="COURSE_NOT_ALLOWED")
         target = dict(entry.get("target") or {})
+        if scope == live.PAGE_BODY_UPDATE:
+            before = str(target.get("beforeSha256") or "")
+            if not re.fullmatch(r"[a-f0-9]{64}", before):
+                raise ContentReleaseError(
+                    f"{descriptor_id} has no frozen before-state hash",
+                    code="MANIFEST_INVALID",
+                )
         payload = _entry_payload(path, entry)
         digest = _payload_hash(scope, payload, entry)
         frozen_digest = str(entry.get("payloadSha256") or target.get("payloadSha256") or "")
@@ -185,6 +204,151 @@ def build_operations(manifest_path: str | Path, manifest: dict[str, Any]) -> tup
         "blocked": blocked,
         "frozenDescriptorCount": len(manifest["descriptors"]),
     }
+
+
+def _content_target_for_operation(op: release.Operation) -> dict[str, Any]:
+    target = op.target
+    if op.scope == live.PAGE_BODY_UPDATE:
+        return {
+            "kind": "page",
+            "pageId": str(target["pageId"]),
+            "payload": op.payload,
+            "payloadSha256": op.payloadSha256,
+            "beforeSha256": str(target["beforeSha256"]),
+            "title": str(target["title"]),
+            "slug": str(target["slug"]),
+        }
+    if op.scope == live.ASSIGNMENT_CREATE:
+        settings = dict(target.get("settings") or {})
+        description = str(settings.get("description") or "")
+        return {
+            "kind": "assignment",
+            "title": str(target["title"]),
+            "settings": settings,
+            "description": description,
+            "settingsSha256": sha_payload(settings),
+            "descriptionSha256": sha_text(description),
+        }
+    if op.scope == live.ANNOUNCEMENT_CREATE:
+        return {
+            "kind": "announcement",
+            "title": str(target["title"]),
+            "message": str(op.payload),
+            "messageSha256": op.payloadSha256,
+            "scheduleUtc": op.scheduleUtc,
+            "published": bool(target.get("published")),
+        }
+    if op.scope == live.FRONT_PAGE_SELECTION:
+        return {
+            "kind": "front_page",
+            "pageId": str(target["pageId"]),
+            "previousFrontPageId": str(target["previousFrontPageId"]),
+        }
+    raise ContentReleaseError(
+        f"{op.descriptorId} has no content recovery target", code="RECOVERY_EVIDENCE_INVALID",
+    )
+
+
+def _content_intended_path(op: release.Operation) -> str:
+    if op.scope == live.PAGE_BODY_UPDATE:
+        return f"page:{op.target['pageId']}"
+    if op.scope == live.ASSIGNMENT_CREATE:
+        return f"assignment:{op.target['title']}"
+    if op.scope == live.ANNOUNCEMENT_CREATE:
+        return f"announcement:{op.target['title']}"
+    if op.scope == live.FRONT_PAGE_SELECTION:
+        return f"front_page:{op.courseId}"
+    raise ContentReleaseError(
+        f"{op.descriptorId} has no content recovery target", code="RECOVERY_EVIDENCE_INVALID",
+    )
+
+
+def validate_recovery_evidence(
+    canvas: live.Week9LiveCanvas,
+    manifest: dict[str, Any],
+    operations: list[release.Operation],
+) -> dict[str, Any]:
+    """Independently re-validate every later-epoch recovery before any write.
+
+    The frozen manifest is not trusted on its own. Each superseded UNKNOWN must
+    have a matching append-only recovery record for that exact ledger, the
+    record must still match live Canvas state, and every UNKNOWN in the listed
+    ledgers must be covered. This closes the manifest-only epoch bypass.
+    """
+    try:
+        epoch = int(manifest.get("releaseEpoch") or 1)
+    except (TypeError, ValueError) as exc:
+        raise ContentReleaseError("release epoch is invalid", code="RELEASE_EPOCH_INVALID") from exc
+    if epoch <= 1:
+        return {"validated": 0, "ledgerRoots": []}
+    supersedes = manifest.get("supersedes")
+    if not isinstance(supersedes, list) or not supersedes:
+        raise ContentReleaseError(
+            "a later content epoch requires validated recovery evidence",
+            code="RECOVERY_EVIDENCE_REQUIRED",
+        )
+    recovery_dir = str(manifest.get("recoveryDir") or "")
+    if not recovery_dir:
+        raise ContentReleaseError(
+            "a later content epoch requires the recovery journal directory",
+            code="RECOVERY_EVIDENCE_REQUIRED",
+        )
+    expected = recovery.recovery_evidence_sha256(supersedes)
+    if str(manifest.get("recoveryEvidenceSha256") or "") != expected:
+        raise ContentReleaseError(
+            "content recovery evidence does not match the frozen manifest",
+            code="RECOVERY_EVIDENCE_MISMATCH",
+        )
+    by_id = {op.descriptorId: op for op in operations}
+    covered: set[tuple[str, str]] = set()
+    ledger_roots: set[str] = set()
+    for entry in supersedes:
+        if not isinstance(entry, dict):
+            raise ContentReleaseError("recovery evidence entry is malformed", code="RECOVERY_EVIDENCE_INVALID")
+        descriptor = str(entry.get("descriptorId") or "")
+        op = by_id.get(descriptor)
+        if op is None:
+            raise ContentReleaseError(
+                f"{descriptor} is not an executable operation in this manifest",
+                code="RECOVERY_EVIDENCE_INVALID",
+            )
+        ledger_root = str(entry.get("ledgerRoot") or "")
+        if not ledger_root:
+            raise ContentReleaseError(
+                f"{descriptor} has no recovery ledger root", code="RECOVERY_EVIDENCE_INVALID",
+            )
+        ledger_roots.add(ledger_root)
+        recovery.assert_recovery_allows_proceed(
+            canvas,
+            descriptor_id=descriptor,
+            course_id=op.courseId,
+            intended_path=_content_intended_path(op),
+            expected_root_id=None,
+            ledger_root=ledger_root,
+            out_dir=recovery_dir,
+            content_target=_content_target_for_operation(op),
+        )
+        covered.add((ledger_root, descriptor))
+    for ledger_root in sorted(ledger_roots):
+        evidence = recovery.ledger_evidence(ledger_root)
+        for recorded in evidence["entries"].values():
+            if not isinstance(recorded, dict):
+                continue
+            status = str(recorded.get("status") or "")
+            if status == release.FAILED_CLAIM_HELD or (
+                status == release.FAILED and bool(recorded.get("writeAttempted"))
+            ):
+                raise ContentReleaseError(
+                    "a prior content epoch may still hold a replay claim or an ambiguous write",
+                    code="RECOVERY_CLAIM_HELD",
+                )
+        for unknown in evidence.get("unknownDescriptors") or []:
+            if (ledger_root, str(unknown)) not in covered:
+                raise ContentReleaseError(
+                    f"{unknown} is UNKNOWN in {ledger_root} but is not covered by recovery evidence",
+                    code="RECOVERY_EVIDENCE_INCOMPLETE",
+                )
+    return {"validated": len(supersedes), "ledgerRoots": sorted(ledger_roots)}
 
 
 def preflight(canvas: live.Week9LiveCanvas, operations: list[release.Operation]) -> dict[str, Any]:
@@ -274,30 +438,77 @@ def preflight(canvas: live.Week9LiveCanvas, operations: list[release.Operation])
 def backup_pages(canvas: live.Week9LiveCanvas, operations: list[release.Operation], out_dir: str | Path) -> dict[str, Any]:
     root = Path(out_dir) / "backups"
     root.mkdir(parents=True, exist_ok=True)
-    index: dict[str, Any] = {"pages": {}, "frontPages": {}}
+    index_path = root / "index.json"
+    existing: dict[str, Any] = {"pages": {}, "frontPages": {}}
+    if index_path.exists():
+        try:
+            loaded = json.loads(index_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing["pages"] = dict(loaded.get("pages") or {})
+                existing["frontPages"] = dict(loaded.get("frontPages") or {})
+        except (OSError, json.JSONDecodeError):
+            existing = {"pages": {}, "frontPages": {}}
+    index: dict[str, Any] = {"pages": dict(existing["pages"]), "frontPages": dict(existing["frontPages"])}
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     for op in operations:
         if op.scope == live.PAGE_BODY_UPDATE:
             page = canvas.get_page(op.courseId, str(op.target["pageId"]))
             body = str(page.get("body") or "")
+            body_sha = sha_text(body)
             name = _safe_name(op.descriptorId)
-            (root / f"page-{name}.html").write_text(body, encoding="utf-8")
-            index["pages"][op.descriptorId] = {
-                "courseId": op.courseId,
-                "pageId": str(page.get("page_id") or op.target["pageId"]),
-                "slug": page.get("url"),
-                "title": page.get("title"),
-                "published": page.get("published"),
-                "bodySha256": sha_text(body),
-                "backupFile": f"page-{name}.html",
-            }
+            record = dict(index["pages"].get(op.descriptorId) or {})
+            history = list(record.get("history") or [])
+            if not record:
+                history = []
+            if not record or record.get("bodySha256") != body_sha:
+                candidate = root / f"page-{name}-{stamp}.html"
+                counter = 1
+                while candidate.exists():
+                    counter += 1
+                    candidate = root / f"page-{name}-{stamp}-{counter}.html"
+                atomic_write_text(candidate, body)
+                entry = {
+                    "at": datetime.now(timezone.utc).isoformat(),
+                    "bodySha256": body_sha,
+                    "backupFile": candidate.name,
+                }
+                history.append(entry)
+                if not record:
+                    record = {
+                        "courseId": op.courseId,
+                        "pageId": str(page.get("page_id") or op.target["pageId"]),
+                        "slug": page.get("url"),
+                        "title": page.get("title"),
+                        "published": page.get("published"),
+                        "bodySha256": body_sha,
+                        "backupFile": candidate.name,
+                    }
+            record["history"] = history
+            record["latestBodySha256"] = body_sha
+            index["pages"][op.descriptorId] = record
         elif op.scope == live.FRONT_PAGE_SELECTION:
             current = canvas.get_front_page(op.courseId)
-            index["frontPages"][str(op.courseId)] = {
-                "pageId": str(current.get("page_id") or current.get("id") or ""),
-                "slug": current.get("url"),
-                "title": current.get("title"),
-            }
-    atomic_write(Path(out_dir) / "backups" / "index.json", index)
+            current_id = str(current.get("page_id") or current.get("id") or "")
+            key = str(op.courseId)
+            record = dict(index["frontPages"].get(key) or {})
+            history = list(record.get("history") or [])
+            if not record:
+                record = {
+                    "pageId": current_id,
+                    "slug": current.get("url"),
+                    "title": current.get("title"),
+                }
+            if not history or history[-1].get("pageId") != current_id:
+                history.append({
+                    "at": datetime.now(timezone.utc).isoformat(),
+                    "pageId": current_id,
+                    "slug": current.get("url"),
+                    "title": current.get("title"),
+                })
+            record["history"] = history
+            record["latestPageId"] = current_id
+            index["frontPages"][key] = record
+    atomic_write(index_path, index)
     return index
 
 
@@ -321,6 +532,7 @@ def run_content_release(
     manifest_file = Path(manifest_path)
     manifest = load_manifest(manifest_file)
     operations, plan = build_operations(manifest_file, manifest)
+    recovery_validation = validate_recovery_evidence(canvas, manifest, operations)
     if execute and plan["blocked"] and not allow_partial:
         raise ContentReleaseError(
             "the frozen plan contains blocked operations; an explicit partial-release "
@@ -335,6 +547,7 @@ def run_content_release(
         "blocked": plan["blocked"],
         "frozenDescriptorCount": plan["frozenDescriptorCount"],
         "executableDescriptorCount": len(operations),
+        "recoveryValidation": recovery_validation,
     })
     atomic_write(out / "content-preflight.json", report)
     if report["conflicts"]:
@@ -361,6 +574,14 @@ def run_content_release(
         "descriptors": [release.Week9LiveRelease.manifest_entry(op) for op in operations],
     })
     manifest_sha = hashlib.sha256(execution_manifest.read_bytes()).hexdigest()
+    recovery_token = recovery._seal_release_recovery(
+        manifest_sha256=manifest_sha,
+        release_epoch=int(manifest.get("releaseEpoch") or 1),
+        stage=scope_module.CONTENT,
+        supersedes=list(manifest.get("supersedes") or []),
+        validated=int(recovery_validation.get("validated") or 0),
+        ledger_roots=list(recovery_validation.get("ledgerRoots") or []),
+    )
     grant = scope_module.authorize_release_scope(
         stage=scope_module.CONTENT,
         course_ids=sorted({op.courseId for op in operations}),
@@ -387,6 +608,7 @@ def run_content_release(
         public_key_path=public_key_path,
         replay_authority=replay_authority_override,
         clock=clock,
+        recovery_validation=recovery_token,
     )
     receipts: list[dict[str, Any]] = []
     for op in operations:

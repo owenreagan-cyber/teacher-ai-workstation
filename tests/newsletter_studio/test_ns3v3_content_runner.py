@@ -9,6 +9,7 @@ frozen before-state.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import sys
@@ -29,6 +30,7 @@ from scripts.newsletter_studio.publishing import (  # noqa: E402
     week9_artifact,
     week9_content_runner as content,
     week9_live_release as release,
+    week9_recovery as recovery,
 )
 from scripts.newsletter_studio.publishing.models import sha_payload, sha_text  # noqa: E402
 
@@ -158,6 +160,74 @@ class ContentRunnerBase(NS3TBase):
             course_ids={COURSE},
         )
 
+    def write_document(self, document):
+        self.manifest_path.write_text(json.dumps(document, indent=2), encoding="utf-8")
+        return document
+
+    def seed_unknown_page_ledger(self):
+        ledger_root = self.out / "ledger-content"
+        ledger_root.mkdir(parents=True, exist_ok=True)
+        entry = {
+            "at": "2026-12-12T21:27:56.564148+00:00",
+            "descriptorId": "page:Math",
+            "errorCode": "READBACK_MISMATCH",
+            "scope": "PAGE_BODY_UPDATE",
+            "status": "UNKNOWN",
+            "writeAttempted": True,
+        }
+        (ledger_root / "ledger.json").write_text(json.dumps({
+            "artifactIdentity": "artifact-test",
+            "entries": {"page:Math": entry},
+            "manifestSha256": "a" * 64,
+            "releaseId": "q2w9-content",
+        }, indent=2))
+        previous = "0" * 64
+        lines = []
+        for item in (
+            {"at": "2026-12-12T21:27:54.401682+00:00", "descriptorId": "page:Math",
+             "scope": "PAGE_BODY_UPDATE", "status": "STARTED"},
+            entry,
+        ):
+            chained = {
+                "prev": previous, "entry": item,
+                "hash": hashlib.sha256((previous + json.dumps(item, sort_keys=True)).encode()).hexdigest(),
+            }
+            previous = chained["hash"]
+            lines.append(json.dumps(chained, sort_keys=True))
+        (ledger_root / "audit.jsonl").write_text("\n".join(lines) + "\n")
+        return ledger_root
+
+    def epoch_two_document_with_recovery(self):
+        document = self.write_manifest(include_past=False)
+        ledger_root = self.seed_unknown_page_ledger()
+        report = recovery.reconcile_unknown_page(
+            self.client,
+            descriptor_id="page:Math",
+            course_id=COURSE,
+            page_id=PAGE_ID,
+            payload=self.page_body,
+            before_sha256=sha_text("<p>placeholder</p>"),
+            expected_title="Q2W9 - December 14–18, 2026",
+            expected_slug="q2w9-december-14-18-2026",
+            ledger_root=ledger_root,
+            out_dir=self.out,
+            now=NOW,
+        )
+        document["releaseEpoch"] = 2
+        document["recoveryDir"] = str(self.out)
+        document["supersedes"] = [{
+            "epoch": 1,
+            "ledgerRoot": str(ledger_root),
+            "descriptorId": "page:Math",
+            "recoveryReportSha256": report["reportSha256"],
+            "recoveryDecision": report["decision"],
+            "originalLedgerSha256": report["ledger"]["ledgerSha256"],
+            "revalidatedStateSha256": report["canvas"]["stateSha256"],
+        }]
+        document["recoveryEvidenceSha256"] = recovery.recovery_evidence_sha256(document["supersedes"])
+        self.write_document(document)
+        return document
+
     def run_runner(self, *, execute=True, document=None, allow_partial=True):
         document = document or self.write_manifest()
         activation = self.activation(document)
@@ -190,6 +260,14 @@ class TestContentPreflight(ContentRunnerBase):
         self.assertEqual(backup_file.read_text(encoding="utf-8"), "<p>placeholder</p>")
         self.assertEqual(backups["frontPages"][str(COURSE)]["pageId"], FRONT_PAGE)
 
+    def test_page_target_requires_a_frozen_before_state(self):
+        document = self.write_manifest(include_past=False)
+        document["descriptors"][0]["target"].pop("beforeSha256")
+        self.write_document(document)
+        with self.assertRaises(content.ContentReleaseError) as ctx:
+            self.run_runner(execute=False, document=document)
+        self.assertEqual(ctx.exception.code, "MANIFEST_INVALID")
+
     def test_conflicting_front_page_blocks_the_whole_run(self):
         document = self.write_manifest(include_past=False)
         document["descriptors"][-1]["target"]["previousFrontPageId"] = "798999"
@@ -206,6 +284,57 @@ class TestContentPreflight(ContentRunnerBase):
             content.build_operations(self.manifest_path, document)
         self.assertEqual(ctx.exception.code, "PAYLOAD_MISMATCH")
         self.assertEqual(self.server.state.requests, [])
+
+
+class TestContentRecoveryValidation(ContentRunnerBase):
+    def test_later_epoch_without_recovery_dir_is_rejected(self):
+        document = self.write_manifest(include_past=False)
+        document["releaseEpoch"] = 2
+        document["supersedes"] = [{
+            "epoch": 1,
+            "descriptorId": "page:Math",
+            "ledgerRoot": str(self.out / "ledger-content"),
+            "recoveryReportSha256": "a" * 64,
+            "recoveryDecision": recovery.DECISION_NOT_APPLIED,
+            "originalLedgerSha256": "b" * 64,
+            "revalidatedStateSha256": "c" * 64,
+        }]
+        document["recoveryEvidenceSha256"] = recovery.recovery_evidence_sha256(document["supersedes"])
+        self.write_document(document)
+        with self.assertRaises(content.ContentReleaseError) as ctx:
+            self.run_runner(execute=False, document=document)
+        self.assertEqual(ctx.exception.code, "RECOVERY_EVIDENCE_REQUIRED")
+        self.assertEqual(self.server.state.requests, [])
+
+    def test_later_epoch_with_valid_recovery_passes_preflight(self):
+        document = self.epoch_two_document_with_recovery()
+        result = self.run_runner(execute=False, document=document)
+        self.assertIn(result["verdict"], (content.PASS, content.WARN))
+        self.assertEqual(result["report"]["recoveryValidation"]["validated"], 1)
+        self.assertEqual(result["report"]["conflicts"], [])
+
+    def test_later_epoch_with_uncovered_unknown_is_rejected(self):
+        document = self.epoch_two_document_with_recovery()
+        document["supersedes"] = []
+        document["recoveryEvidenceSha256"] = recovery.recovery_evidence_sha256([])
+        self.write_document(document)
+        with self.assertRaises(content.ContentReleaseError) as ctx:
+            self.run_runner(execute=False, document=document)
+        self.assertEqual(ctx.exception.code, "RECOVERY_EVIDENCE_REQUIRED")
+
+    def test_page_backups_are_immutable_across_runs(self):
+        self.run_runner(execute=False)
+        report = json.loads((self.out / "content-preflight.json").read_text())
+        original = self.out / "backups" / report["backups"]["pages"]["page:Math"]["backupFile"]
+        original_text = original.read_text(encoding="utf-8")
+        self.server.state.pages[COURSE][PAGE_ID]["body"] = self.page_body
+        self.run_runner(execute=False)
+        report2 = json.loads((self.out / "content-preflight.json").read_text())
+        page_backup = report2["backups"]["pages"]["page:Math"]
+        self.assertEqual(original.read_text(encoding="utf-8"), original_text)
+        self.assertEqual(len(page_backup["history"]), 2)
+        self.assertEqual(page_backup["bodySha256"], sha_text("<p>placeholder</p>"))
+        self.assertEqual(page_backup["latestBodySha256"], sha_text(self.page_body))
 
 
 class TestContentExecution(ContentRunnerBase):
@@ -271,7 +400,7 @@ class TestContentExecution(ContentRunnerBase):
 def main() -> int:
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
-    for case in (TestContentPreflight, TestContentExecution):
+    for case in (TestContentPreflight, TestContentRecoveryValidation, TestContentExecution):
         suite.addTests(loader.loadTestsFromTestCase(case))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

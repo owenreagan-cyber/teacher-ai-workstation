@@ -385,31 +385,36 @@ def run_stage_a(
     epoch = int(epoch)
     manifest_path, ledger_root = _epoch_paths(out, epoch)
     existing_epochs = _ledger_epochs(out)
-    if epoch > 1:
+    reuse_epoch = epoch in existing_epochs
+    if epoch > 1 and not reuse_epoch:
         latest_epoch = max(existing_epochs) if existing_epochs else 0
         if epoch != latest_epoch + 1:
             raise StageAExecutionError(
                 f"release epoch must be the next sequential epoch {latest_epoch + 1}",
                 code="RELEASE_EPOCH_NOT_SEQUENTIAL",
             )
-    for recorded in _ledger_entries(out):
-        entry = recorded["entry"]
-        status = str(entry.get("status") or "")
-        if status == release.FAILED_CLAIM_HELD or (
-            status == release.FAILED and bool(entry.get("writeAttempted"))
-        ):
-            raise StageAExecutionError(
-                f"{recorded['descriptorId']} in epoch {recorded['epoch']} may still hold a "
-                "replay claim or an ambiguous write; manual reconciliation is required",
-                code="RECOVERY_CLAIM_HELD",
-            )
+    claim_roots = [out]
+    if scan_default_state and Path(out).resolve() != Path(DEFAULT_OUT).resolve():
+        claim_roots.append(DEFAULT_OUT)
+    for root in claim_roots:
+        for recorded in _ledger_entries(root):
+            entry = recorded["entry"]
+            status = str(entry.get("status") or "")
+            if status == release.FAILED_CLAIM_HELD or (
+                status == release.FAILED and bool(entry.get("writeAttempted"))
+            ):
+                raise StageAExecutionError(
+                    f"{recorded['descriptorId']} in epoch {recorded['epoch']} may still hold a "
+                    "replay claim or an ambiguous write; manual reconciliation is required",
+                    code="RECOVERY_CLAIM_HELD",
+                )
     unknowns = _unknown_entries(
         out,
         include_default=bool(
             scan_default_state and Path(out).resolve() != Path(DEFAULT_OUT).resolve()
         ),
     )
-    if epoch > 1 and not unknowns:
+    if epoch > 1 and not unknowns and not reuse_epoch:
         raise StageAExecutionError(
             "a later release epoch requires a validated UNKNOWN recovery record",
             code="RECOVERY_EVIDENCE_REQUIRED",
@@ -439,18 +444,14 @@ def run_stage_a(
             file_target=file_target,
         )
         supersedes.append({**unknown, "recovery": approved})
-    if epoch in existing_epochs:
-        raise StageAExecutionError(
-            f"release epoch {epoch} already has a ledger; use a new epoch",
-            code="RELEASE_EPOCH_REUSED",
-        )
     verified = policy.verify_asset_bytes(assets)
     assets_list = list(verified.items())
     ops = build_stage_a(verified)
 
     recovery_evidence = None
+    supersedes_evidence: list[dict[str, Any]] = []
     if epoch > 1:
-        recovery_evidence = recovery.recovery_evidence_sha256([
+        supersedes_evidence = [
             {
                 "epoch": int(item["epoch"]),
                 "descriptorId": str(item["descriptorId"]),
@@ -460,7 +461,8 @@ def run_stage_a(
                 "revalidatedStateSha256": item["recovery"].get("revalidatedStateSha256"),
             }
             for item in supersedes
-        ])
+        ]
+        recovery_evidence = recovery.recovery_evidence_sha256(supersedes_evidence)
 
     manifest = manifest_path
     atomic_write(manifest, {
@@ -484,6 +486,16 @@ def run_stage_a(
         "descriptors": [release.Week9LiveRelease.manifest_entry(op) for op in ops],
     })
     manifest_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    recovery_token = None
+    if epoch > 1:
+        recovery_token = recovery._seal_release_recovery(
+            manifest_sha256=manifest_sha256,
+            release_epoch=epoch,
+            stage=STAGE_A_STAGE,
+            supersedes=supersedes_evidence,
+            validated=len(supersedes_evidence),
+            ledger_roots=sorted({str(item["ledgerRoot"]) for item in supersedes}),
+        )
     release_scope = policy.stage_a_release_scope(
         release_manifest_sha256=manifest_sha256,
         artifact_identity=artifact_identity,
@@ -505,6 +517,7 @@ def run_stage_a(
         public_key_path=public_key_path,
         replay_authority=replay_authority_override,
         clock=clock,
+        recovery_validation=recovery_token,
     )
 
     receipts: list[dict[str, Any]] = []

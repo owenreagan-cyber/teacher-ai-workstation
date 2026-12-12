@@ -261,9 +261,48 @@ class TestRecoveryEvidenceBinding(EpochReplayBase):
                 allowed_scopes=policy.STAGE_A_SCOPES, release_scope=scope,
                 private_key_path=self.private, public_key_path=self.public,
                 replay_authority=self.replay, clock=lambda: NOW,
+                recovery_validation=recovery._seal_release_recovery(
+                    manifest_sha256=manifest_sha, release_epoch=2,
+                    stage=scope_module.ASSETS, supersedes=supersedes,
+                    validated=1, ledger_roots=[],
+                ),
             )
         self.assertEqual(executor.release_epoch, 2)
         self.assertEqual(executor.recovery_evidence_sha256, evidence)
+
+    def test_executor_rejects_a_later_epoch_without_sealed_recovery(self):
+        op = runner.build_stage_a(dict(FAKE_DATA))[0]
+        supersedes = [{
+            "epoch": 1,
+            "descriptorId": "folder:top",
+            "recoveryReportSha256": "a" * 64,
+            "recoveryDecision": recovery.DECISION_NOT_APPLIED,
+            "originalLedgerSha256": "b" * 64,
+            "revalidatedStateSha256": "c" * 64,
+        }]
+        evidence = recovery.recovery_evidence_sha256(supersedes)
+        manifest = self._manifest(
+            epoch=2, evidence=evidence, supersedes=supersedes,
+            descriptors=[release.Week9LiveRelease.manifest_entry(op)],
+        )
+        manifest_sha = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        scope = self._scope(manifest_sha256=manifest_sha, descriptors=[op.descriptorId])
+        ledger = release.ReleaseLedger(
+            self.tmp / "ledger-unsealed", release_id="unsealed",
+            manifest_sha256=manifest_sha, artifact_identity="artifact-test",
+        )
+        with mock.patch.object(
+            week9_artifact, "assert_activated", return_value=self.stage_activation,
+        ):
+            with self.assertRaises(release.ReleaseBlocked) as ctx:
+                release.Week9LiveRelease(
+                    canvas=self.stage_a_client, ledger=ledger,
+                    release_manifest_path=manifest, artifact_identity="artifact-test",
+                    allowed_scopes=policy.STAGE_A_SCOPES, release_scope=scope,
+                    private_key_path=self.private, public_key_path=self.public,
+                    replay_authority=self.replay, clock=lambda: NOW,
+                )
+        self.assertEqual(ctx.exception.code, "RELEASE_RECOVERY_UNVERIFIED")
 
     def test_forged_canvas_state_in_a_recovery_record_is_rejected(self):
         out = self.tmp / "forged-recovery"
@@ -356,6 +395,21 @@ class TestRunnerEpochGate(EpochReplayBase):
         with self.assertRaises(runner.StageAExecutionError) as ctx2:
             self._run(4)
         self.assertEqual(ctx2.exception.code, "RELEASE_EPOCH_NOT_SEQUENTIAL")
+
+    def test_same_epoch_retries_after_a_proven_no_write_failure(self):
+        with mock.patch.object(
+            self.stage_a_client, "arm",
+            side_effect=live.Week9LiveError("simulated pre-write failure", code="TEST_FAIL"),
+        ):
+            with self.assertRaises(live.Week9LiveError):
+                self._run(1)
+        ledger = json.loads((self.out / "ledger-a" / "ledger.json").read_text())
+        self.assertEqual(ledger["entries"]["folder:top"]["status"], release.FAILED)
+        self.assertFalse(ledger["entries"]["folder:top"]["writeAttempted"])
+        result = self._run(1)
+        self.assertIn(result["verdict"], (runner.PASS, runner.WARN))
+        self.assertEqual(result["packet"]["releaseEpoch"], 1)
+        self.assertEqual(result["packet"]["mutationCount"], 7)
 
     def test_claim_held_epoch_blocks_a_new_epoch(self):
         ledger = self.out / "ledger-a"

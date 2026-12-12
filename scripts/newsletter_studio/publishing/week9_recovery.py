@@ -62,14 +62,60 @@ _BLOCKING_CODES = _OWNERSHIP_CODES | frozenset({
     "FOLDER_IDENTITY_INVALID",
     "FOLDER_CHAIN_CYCLE",
     "FOLDER_CHAIN_INCOMPLETE",
+    "FOLDER_LOCATION_CONFLICT",
+    "FOLDER_PATH_CONTRADICTION",
     "FOLDER_ROOT_INVALID",
     "FOLDER_ROOT_AMBIGUOUS",
+    "FOLDER_ROOT_MISMATCH",
 })
 
 
 class RecoveryError(PublishingError):
     def __init__(self, message: str, *, code: str = "RECOVERY_ERROR", status: int = 409) -> None:
         super().__init__(message, code=code, status=status)
+
+
+_RECOVERY_SEAL = object()
+
+
+class ValidatedReleaseRecovery:
+    """In-process proof that a later epoch's recovery evidence was checked.
+
+    The executor refuses a later epoch unless it receives this sealed object for
+    the exact manifest fingerprint and epoch. It cannot be constructed outside
+    this module; callers must run the real recovery validation, which re-reads
+    the append-only journal, the original ledger, and live Canvas state.
+    """
+
+    __slots__ = ("_data", "_seal")
+
+    def __init__(self, data: dict[str, Any], *, _seal: object) -> None:
+        if _seal is not _RECOVERY_SEAL:
+            raise RecoveryError("recovery validation was not sealed", code="RECOVERY_EVIDENCE_INVALID")
+        self._data = dict(data)
+
+    def data(self) -> dict[str, Any]:
+        return dict(self._data)
+
+
+def _seal_release_recovery(
+    *,
+    manifest_sha256: str,
+    release_epoch: int,
+    stage: str,
+    supersedes: list[dict[str, Any]],
+    validated: int,
+    ledger_roots: list[str],
+) -> ValidatedReleaseRecovery:
+    return ValidatedReleaseRecovery({
+        "schemaVersion": 1,
+        "manifestSha256": str(manifest_sha256),
+        "releaseEpoch": int(release_epoch),
+        "stage": str(stage),
+        "recoveryEvidenceSha256": recovery_evidence_sha256(supersedes),
+        "validated": int(validated),
+        "ledgerRoots": list(ledger_roots),
+    }, _seal=_RECOVERY_SEAL)
 
 
 def _utc_iso() -> str:
@@ -252,7 +298,13 @@ def classify_canvas_file_state(
     misplaced = [record for record in candidates if str(record.get("folderId") or "") != folder_id]
     decision = DECISION_NOT_APPLIED
     matched: dict[str, Any] | None = None
-    if not folder_state.get("present") or not folder_id:
+    folder_present = bool(folder_state.get("present"))
+    folder_ok = bool(folder_state.get("ok"))
+    if folder_present and not folder_ok:
+        if not errors:
+            errors.append("FOLDER_PATH_CONTRADICTION")
+        decision = DECISION_BLOCKED
+    elif not folder_present or not folder_id:
         decision = DECISION_NOT_APPLIED
     elif len(in_folder) > 1:
         errors.append("FILE_AMBIGUOUS")
@@ -467,6 +519,50 @@ def classify_canvas_announcement_state(
         }),
         "announcements": stable,
         "matchedAnnouncementId": str((matched or {}).get("id") or "") or None,
+        "decision": decision,
+        "errors": errors,
+    }
+
+
+def classify_canvas_front_page_state(
+    canvas: live.Week9LiveCanvas,
+    *,
+    course_id: int,
+    page_id: str,
+    previous_front_page_id: str,
+) -> dict[str, Any]:
+    """Read-only reconciliation of one possibly-applied Front Page selection."""
+    try:
+        current = canvas.get_front_page(course_id)
+    except live.Week9LiveError as exc:
+        return {
+            "stateSha256": sha_payload({"courseId": int(course_id), "error": exc.code}),
+            "currentFrontPageId": None,
+            "decision": DECISION_BLOCKED,
+            "errors": [exc.code],
+        }
+    current_id = str(current.get("page_id") or current.get("id") or "")
+    errors: list[str] = []
+    if current_id == str(page_id):
+        decision = DECISION_ALREADY_SATISFIED
+    elif current_id == str(previous_front_page_id):
+        decision = DECISION_NOT_APPLIED
+    else:
+        decision = DECISION_BLOCKED
+        errors.append("FRONT_PAGE_CONTENT_CONFLICT")
+    return {
+        "stateSha256": sha_payload({
+            "courseId": int(course_id),
+            "currentFrontPageId": current_id,
+            "targetPageId": str(page_id),
+            "previousFrontPageId": str(previous_front_page_id),
+        }),
+        "currentFrontPageId": current_id,
+        "page": {
+            "pageId": current_id,
+            "slug": current.get("url"),
+            "title": current.get("title"),
+        },
         "decision": decision,
         "errors": errors,
     }
@@ -1125,6 +1221,7 @@ def assert_recovery_allows_proceed(
             "page": ("kind", "pageId", "payloadSha256", "beforeSha256", "title", "slug"),
             "assignment": ("kind", "title", "settingsSha256", "descriptionSha256"),
             "announcement": ("kind", "title", "messageSha256", "scheduleUtc", "published"),
+            "front_page": ("kind", "pageId", "previousFrontPageId"),
         }.get(kind)
         if fields is None:
             raise RecoveryError(
@@ -1188,6 +1285,12 @@ def assert_recovery_allows_proceed(
                 message=str(content_target.get("message") or ""),
                 schedule_utc=content_target.get("scheduleUtc"),
                 published=bool(content_target.get("published")),
+            )
+        elif kind == "front_page":
+            observed = classify_canvas_front_page_state(
+                canvas, course_id=course_id,
+                page_id=str(content_target.get("pageId")),
+                previous_front_page_id=str(content_target.get("previousFrontPageId")),
             )
         else:
             raise RecoveryError(

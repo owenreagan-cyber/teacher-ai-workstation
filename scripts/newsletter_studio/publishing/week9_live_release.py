@@ -249,6 +249,27 @@ class Week9LiveRelease:
         self.artifact_identity = artifact_identity
         self.confirmation = confirmation
         self.approval_nonce = approval_nonce
+        try:
+            document = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ReleaseBlocked("release manifest is unreadable", code="MANIFEST_INVALID") from exc
+        descriptors = document.get("descriptors") if isinstance(document, dict) else None
+        if not isinstance(descriptors, list) or not descriptors:
+            raise ReleaseBlocked(
+                "release manifest must contain a non-empty descriptor allowlist",
+                code="MANIFEST_INVALID",
+            )
+        self._manifest: dict[str, dict[str, Any]] = {}
+        for descriptor in descriptors:
+            if not isinstance(descriptor, dict) or not descriptor.get("descriptorId"):
+                raise ReleaseBlocked("release manifest descriptor is malformed", code="MANIFEST_INVALID")
+            descriptor_id = str(descriptor["descriptorId"])
+            if descriptor_id in self._manifest:
+                raise ReleaseBlocked(
+                    f"release manifest repeats descriptor {descriptor_id}",
+                    code="MANIFEST_INVALID",
+                )
+            self._manifest[descriptor_id] = descriptor
         self.private_key_path = private_key_path
         self.public_key_path = public_key_path
         self.replay_authority = replay_authority
@@ -346,6 +367,34 @@ class Week9LiveRelease:
         return PENDING
 
     @staticmethod
+    def manifest_entry(op: "Operation") -> dict[str, Any]:
+        """Canonical descriptor entry for the release manifest."""
+        return {
+            "descriptorId": op.descriptorId,
+            "scope": op.scope,
+            "courseId": op.courseId,
+            "payloadSha256": op.payloadSha256,
+            "targetSha256": sha_payload({key: op.target[key] for key in sorted(op.target)}),
+            "scheduleUtc": op.scheduleUtc,
+            "requires": sorted(op.requires),
+        }
+
+    def _check_manifest(self, op: Operation) -> None:
+        expected = self._manifest.get(op.descriptorId)
+        if expected is None:
+            raise ReleaseBlocked(
+                f"{op.descriptorId} is not in the release manifest allowlist",
+                code="MANIFEST_DESCRIPTOR_MISSING",
+            )
+        actual = self.manifest_entry(op)
+        for key in ("scope", "courseId", "payloadSha256", "targetSha256", "scheduleUtc", "requires"):
+            if expected.get(key) != actual[key]:
+                raise ReleaseBlocked(
+                    f"{op.descriptorId} does not match the release manifest ({key})",
+                    code="MANIFEST_DESCRIPTOR_MISMATCH",
+                )
+
+    @staticmethod
     def _assignment_matches(record: dict[str, Any], settings: dict[str, Any]) -> bool:
         return live.Week9LiveCanvas._assignment_matches(record, settings, str(settings.get("description") or ""))
 
@@ -369,9 +418,15 @@ class Week9LiveRelease:
         return True
 
     def execute(self, op: Operation) -> dict[str, Any]:
+        self._check_manifest(op)
         prior = self.ledger.status(op.descriptorId)
         if prior in TERMINAL:
             return {"descriptorId": op.descriptorId, "status": prior, "skipped": True}
+        if prior in (UNKNOWN, FAILED_CLAIM_HELD):
+            raise ReleaseBlocked(
+                f"{op.descriptorId} is {prior}; manual Canvas reconciliation is required before retry",
+                code="MANUAL_RECONCILIATION_REQUIRED",
+            )
         if not self._dependency_ok(op):
             raise ReleaseBlocked(
                 f"{op.descriptorId} depends on an operation that is not verified: {op.requires}",

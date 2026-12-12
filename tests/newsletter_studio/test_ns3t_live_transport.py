@@ -936,10 +936,14 @@ class TestAuthorization(NS3TBase):
 
 
 class TestExecutor(NS3TBase):
-    def _executor(self, suffix: str = ""):
+    def _executor(self, suffix: str = "", ops=None):
+        ops = list(ops) if ops is not None else [self._page_op()]
         manifest = self.tmp / "manifest.json"
-        if not manifest.exists():
-            manifest.write_text(json.dumps({"release": "test", "descriptors": []}), encoding="utf-8")
+        manifest.write_text(
+            json.dumps({"release": "test",
+                        "descriptors": [release.Week9LiveRelease.manifest_entry(op) for op in ops]}),
+            encoding="utf-8",
+        )
         manifest_sha = hashlib.sha256(manifest.read_bytes()).hexdigest()
         ledger = release.ReleaseLedger(
             self.tmp / f"ledger{suffix}", release_id="test",
@@ -984,9 +988,9 @@ class TestExecutor(NS3TBase):
         self.assertEqual(result["status"], release.ALREADY_SATISFIED)
 
     def test_executor_blocks_when_dependency_missing(self):
-        executor = self._executor()
         op = self._page_op()
         op.requires = ("upload:missing",)
+        executor = self._executor(ops=[op])
         with self.assertRaises(release.ReleaseBlocked) as ctx:
             executor.execute(op)
         self.assertEqual(ctx.exception.code, "DEPENDENCY_NOT_SATISFIED")
@@ -1109,6 +1113,35 @@ class TestExecutor(NS3TBase):
             ).hexdigest()
             self.assertEqual(line["hash"], expected)
             previous = line["hash"]
+
+    def test_executor_requires_a_manifest_entry(self):
+        executor = self._executor()
+        op = self._page_op(descriptor="page:not-in-manifest")
+        with self.assertRaises(release.ReleaseBlocked) as ctx:
+            executor.execute(op)
+        self.assertEqual(ctx.exception.code, "MANIFEST_DESCRIPTOR_MISSING")
+
+    def test_executor_rejects_a_manifest_mismatch(self):
+        executor = self._executor()
+        op = self._page_op(body="<p>different body</p>")
+        with self.assertRaises(release.ReleaseBlocked) as ctx:
+            executor.execute(op)
+        self.assertEqual(ctx.exception.code, "MANIFEST_DESCRIPTOR_MISMATCH")
+
+    def test_executor_rejects_a_manifest_schedule_mismatch(self):
+        op = self._page_op()
+        op.scheduleUtc = "2026-12-13T13:00:00+00:00"
+        executor = self._executor(ops=[self._page_op()])
+        with self.assertRaises(release.ReleaseBlocked) as ctx:
+            executor.execute(op)
+        self.assertEqual(ctx.exception.code, "MANIFEST_DESCRIPTOR_MISMATCH")
+
+    def test_executor_does_not_retry_unknown(self):
+        executor = self._executor()
+        executor.ledger.record("page:Math", release.UNKNOWN)
+        with self.assertRaises(release.ReleaseBlocked) as ctx:
+            executor.execute(self._page_op())
+        self.assertEqual(ctx.exception.code, "MANUAL_RECONCILIATION_REQUIRED")
 
     def test_ledger_rejects_a_different_release_binding(self):
         manifest = self.tmp / "manifest.json"

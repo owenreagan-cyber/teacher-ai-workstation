@@ -11,12 +11,14 @@ Design rules (all enforced here, not optional):
   verification key is the existing pinned public key. No new trust root is
   introduced and no HMAC test signer is reachable from this module.
 * Every capability binds one exact operation, course, Canvas target, descriptor
-  id, release-manifest fingerprint, payload SHA-256, before-state hash,
-  optional schedule, issuer, approval nonce, issue/expiry window, and
-  production artifact identity.
-* Issuance requires an out-of-band approval nonce *and* the exact owner
-  confirmation phrase for that operation, which includes the nonce. The phrase
-  is therefore not derivable from public target data alone.
+  id, release-manifest fingerprint, release-scope fingerprint, payload SHA-256,
+  before-state hash, optional schedule, issuer, technical nonce, issue/expiry
+  window, and production artifact identity.
+* Issuance is governed by the signed, stage-specific activation record. The
+  scoped production path generates its technical nonce and confirmation phrase
+  internally; no user-entered nonce is required. ``issue_capability`` remains
+  available for legacy record verification/tests, but it also checks the signed
+  activation allowlist and is not the normal release path.
 * A capability is single-use. Consumption goes through the same replay
   authority used by NS3-N, so a normal ``.local`` restore cannot replay it.
 * A test signer is only reachable by passing an explicit private-key path to
@@ -28,6 +30,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -151,6 +154,16 @@ def confirm_phrase(scope: str, course_id: int, target: dict[str, Any], approval_
     return f"AUTHORIZE {scope} {int(course_id)} {key} {approval_nonce}"
 
 
+def generate_approval_nonce() -> str:
+    """Return a cryptographically secure technical nonce.
+
+    This value binds one capability and makes the owner confirmation phrase
+    unguessable. It is **not** proof of owner approval; the trusted release-scope
+    authorization and the owner signing key remain the approval boundary.
+    """
+    return secrets.token_urlsafe(32)
+
+
 def _validate_target_shape(scope: str, target: dict[str, Any]) -> list[str]:
     reasons: list[str] = []
     if not isinstance(target, dict) or not target:
@@ -213,13 +226,16 @@ def issue_capability(
     private_key_path: str | Path | None = None,
     public_key_path: str | Path | None = None,
     now: datetime | None = None,
+    release_scope_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Issue one signed, single-use capability for exactly one operation.
 
-    ``approval_nonce`` is an out-of-band secret chosen by the owner; the
-    confirmation phrase contains it, so a phrase cannot be computed from the
-    public target alone. ``private_key_path`` is only overridden by synthetic
-    tests, and cannot verify against the pinned key.
+    The normal production path is :func:`issue_scoped_capability`, which
+    generates the technical nonce and confirmation phrase internally. This
+    lower-level entrypoint remains for legacy records and tests, but it always
+    checks the signed, stage-specific activation allowlist. ``private_key_path``
+    is only overridden by synthetic tests, and cannot verify against the pinned
+    key.
     """
     canonical_scope = str(scope or "")
     if canonical_scope not in ALLOWED_SCOPES:
@@ -229,6 +245,36 @@ def issue_capability(
         raise Week9AuthorityError(f"course {course_id} is not approved", code="COURSE_NOT_APPROVED")
     if not descriptor_id:
         raise Week9AuthorityError("descriptor id is required", code="DESCRIPTOR_REQUIRED")
+    from scripts.newsletter_studio.publishing import week9_artifact
+
+    try:
+        active_activation = week9_artifact.assert_activated()
+    except Exception as exc:  # noqa: BLE001 - fail closed
+        raise Week9AuthorityError(
+            f"production activation is not certified: {exc}",
+            code="PRODUCTION_NOT_ACTIVATED",
+        ) from exc
+    try:
+        week9_artifact.assert_operation_allowed(
+            active_activation, scope=canonical_scope,
+            course_id=int(course_id), descriptor_id=str(descriptor_id),
+        )
+    except week9_artifact.ActivationError as exc:
+        raise Week9AuthorityError(str(exc), code=exc.code) from exc
+    if active_activation.get("releaseStage") == "assets":
+        from scripts.newsletter_studio.publishing import week9_stage_a
+
+        try:
+            week9_stage_a.assert_operation_target_allowed(
+                descriptor_id=str(descriptor_id),
+                scope=canonical_scope,
+                target=target,
+                payload_sha256=str(payload_sha256),
+            )
+        except week9_stage_a.StageAPolicyError as exc:
+            raise Week9AuthorityError(str(exc), code=exc.code) from exc
+    if release_scope_sha256 is not None and not re.fullmatch(r"[a-f0-9]{64}", str(release_scope_sha256)):
+        raise Week9AuthorityError("release scope fingerprint must be a 64-character SHA-256", code="RELEASE_SCOPE_REQUIRED")
     if not re.fullmatch(r"[a-f0-9]{64}", str(release_manifest_sha256 or "")):
         raise Week9AuthorityError("release manifest fingerprint must be a 64-character SHA-256", code="MANIFEST_REQUIRED")
     if not re.fullmatch(r"[a-f0-9]{64}", str(payload_sha256 or "")):
@@ -283,6 +329,7 @@ def issue_capability(
         # allows eight distinct assignment creates in one release.
         "candidateId": str(descriptor_id),
         "releaseManifestSha256": str(release_manifest_sha256),
+        "releaseScopeSha256": str(release_scope_sha256) if release_scope_sha256 else None,
         "payloadSha256": str(payload_sha256),
         "beforeStateSha256": str(before_state_sha256) if before_state_sha256 else None,
         "scheduleUtc": str(schedule_utc) if schedule_utc else None,
@@ -311,6 +358,77 @@ def issue_capability(
     except OSError:
         pass
     return record
+
+
+def issue_scoped_capability(
+    *,
+    release_scope: Any,
+    scope: str,
+    course_id: int,
+    descriptor_id: str,
+    target: dict[str, Any],
+    payload_sha256: str,
+    release_manifest_sha256: str,
+    artifact_identity: str,
+    before_state_sha256: str | None = None,
+    schedule_utc: str | None = None,
+    ttl_seconds: int = DEFAULT_TTL_SECONDS,
+    private_key_path: str | Path | None = None,
+    public_key_path: str | Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Issue one capability for an operation covered by a release scope.
+
+    The owner-scope boundary is the signed, stage-specific activation record and
+    the ``release_scope`` derived from it. The nonce and confirmation phrase are
+    generated here, inside the trusted authority, and are never read from a
+    prompt or a CLI option.
+    """
+    # Import locally: release_scope imports this module at load time.
+    from scripts.newsletter_studio.publishing import release_scope as scope_module
+
+    if not isinstance(release_scope, scope_module.ReleaseScope):
+        raise Week9AuthorityError(
+            "a trusted release-scope authorization is required before issuing a live capability",
+            code="RELEASE_SCOPE_REQUIRED",
+        )
+    try:
+        release_scope.assert_operation(
+            descriptor_id=descriptor_id, scope=scope, course_id=course_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - convert to the authority error surface
+        raise Week9AuthorityError(
+            str(exc), code=getattr(exc, "code", "RELEASE_SCOPE_INVALID"),
+        ) from exc
+    if str(getattr(release_scope, "release_manifest_sha256", "")) != str(release_manifest_sha256):
+        raise Week9AuthorityError(
+            "release scope is not bound to this release manifest",
+            code="RELEASE_SCOPE_MANIFEST_MISMATCH",
+        )
+    if str(getattr(release_scope, "artifact_identity", "")) != str(artifact_identity):
+        raise Week9AuthorityError(
+            "release scope is not bound to this production artifact",
+            code="RELEASE_SCOPE_ARTIFACT_MISMATCH",
+        )
+    nonce = generate_approval_nonce()
+    return issue_capability(
+        scope=scope,
+        course_id=course_id,
+        descriptor_id=descriptor_id,
+        target=target,
+        payload_sha256=payload_sha256,
+        release_manifest_sha256=release_manifest_sha256,
+        artifact_identity=artifact_identity,
+        approval_nonce=nonce,
+        confirmation=confirm_phrase(scope, course_id, target, nonce),
+        before_state_sha256=before_state_sha256,
+        schedule_utc=schedule_utc,
+        ttl_seconds=ttl_seconds,
+        private_key_path=private_key_path,
+        public_key_path=public_key_path,
+        now=now,
+        release_scope_sha256=release_scope.scope_sha256(),
+    )
 
 
 def verify_capability(
@@ -359,6 +477,9 @@ def verify_capability(
         reasons.append("capability has no release manifest fingerprint")
     if not re.fullmatch(r"[a-f0-9]{64}", str(record.get("payloadSha256") or "")):
         reasons.append("capability payload SHA-256 is malformed")
+    scope_sha = record.get("releaseScopeSha256")
+    if scope_sha is not None and not re.fullmatch(r"[a-f0-9]{64}", str(scope_sha)):
+        reasons.append("capability release-scope fingerprint is malformed")
     if not str(record.get("artifactIdentity") or ""):
         reasons.append("capability has no production artifact identity")
     if not re.fullmatch(r"[a-f0-9]{64}", str(record.get("approvalNonceSha256") or "")):
@@ -422,6 +543,7 @@ def consume_capability(
             "replayAuthority": result.get("authority"),
             "bindingSha256": result.get("bindingSha256"),
             "approvalNonceSha256": record.get("approvalNonceSha256"),
+            "releaseScopeSha256": record.get("releaseScopeSha256"),
         })
     except FileExistsError as exc:
         raise Week9AuthorityError("capability replay detected", code="CAPABILITY_REPLAY") from exc

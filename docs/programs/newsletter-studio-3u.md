@@ -80,7 +80,7 @@ Source: independent NS3-T re-review (Critical 0, High 0; 7 Medium, 7 Low).
 | MR1 arm/issue/consume outside try | Medium | **Resolved** | All steps inside one `try`; claim release on any no-write failure |
 | MR2 claim release not recorded | Medium | **Resolved** | Separate release steps; `claimReleased`/`markerRemoved` in ledger; `FAILED_CLAIM_HELD` |
 | MR3 unsigned consumption marker | Medium | **Mitigated / accepted** | Capabilities archived after consume; marker binding checked; replay authority remains authoritative; a local-write attacker able to fabricate markers is outside the documented threat model |
-| MR4 approval nonce not one-use | Medium | **Accepted with justification** | Nonce is the release-wide owner approval; every mutation still gets an independent one-use capability. A stored approval-record phase is future work |
+| MR4 approval nonce not one-use | Medium | **Superseded by NS3-V.1** | The nonce is now an internal technical binding, not owner approval. The signed, stage-specific activation record plus the owner key is the owner boundary; every mutation still gets an independent one-use capability. |
 | MR5 pagination silent truncation | Medium | **Resolved** | Raises `PAGINATION_INCOMPLETE` / `PAGINATION_LOOP`; real two-page `Link` test |
 | MR6 status surface contradiction | Medium | **Mitigated** | Added `week9_artifact status`; dashboard line still describes the legacy transport only. Dashboard integration is follow-up |
 | MR7 descriptor/manifest fields unused | Medium | **Resolved** | `execute()` asserts the signed manifest equals the executing manifest |
@@ -138,8 +138,11 @@ python3 .local/ns3u/run_live_release.py            # read-only preflight
 python3 .local/ns3u/run_live_release.py --execute  # owner ceremony + release
 ```
 
-`--execute` prompts for the owner approval nonce with no echo and uses the
-login-Keychain replay authority.
+`--execute` uses the explicit release-scope authorization and the
+login-Keychain replay authority. NS3-V.1 removed the manual nonce prompt; the
+capability nonce is generated internally and is not owner-approval evidence.
+NS3-V.1 signs a Stage A-only activation record, so the full driver stops after
+Stage A. Stage C requires a separately signed content activation record.
 
 ## 6. Owner ceremony (to run only after all gates)
 

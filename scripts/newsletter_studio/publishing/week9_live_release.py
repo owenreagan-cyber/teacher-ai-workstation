@@ -7,7 +7,8 @@ writes directly. For every operation it:
 2. Skips with ``ALREADY_SATISFIED`` when the exact approved object exists.
 3. Refuses a conflicting object instead of overwriting it.
 4. Issues one signed Ed25519 capability bound to the exact payload, before-state
-   and out-of-band approval nonce.
+   and an internally generated technical nonce. The owner-approved release scope
+   is the approval boundary; the nonce is never treated as approval evidence.
 5. Consumes it through the replay authority (the owner-mediated Keychain claim
    in production) and arms the transport.
 6. Executes exactly one operation, which reads back its own result.
@@ -30,6 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from scripts.newsletter_studio.publishing import release_scope as release_scope_module
 from scripts.newsletter_studio.publishing import week9_artifact
 from scripts.newsletter_studio.publishing import week9_live_authority as authority
 from scripts.newsletter_studio.publishing import week9_live_transport as live
@@ -233,8 +235,7 @@ class Week9LiveRelease:
         release_manifest_path: str | Path,
         artifact_identity: str,
         allowed_scopes: frozenset[str],
-        confirmation: Callable[[Operation], str],
-        approval_nonce: str,
+        release_scope: release_scope_module.ReleaseScope,
         private_key_path: str | Path | None = None,
         public_key_path: str | Path | None = None,
         replay_authority: Any | None = None,
@@ -254,8 +255,28 @@ class Week9LiveRelease:
             raise ReleaseBlocked(f"unknown stage scopes: {sorted(unknown)}", code="STAGE_SCOPE_INVALID")
         if not self.allowed_scopes:
             raise ReleaseBlocked("an executor needs at least one allowed scope", code="STAGE_SCOPE_INVALID")
-        self.confirmation = confirmation
-        self.approval_nonce = approval_nonce
+        if release_scope is None or not isinstance(release_scope, release_scope_module.ReleaseScope):
+            raise ReleaseBlocked(
+                "a trusted release-scope authorization is required before execution",
+                code="RELEASE_SCOPE_REQUIRED",
+            )
+        if release_scope.allowed_scopes != self.allowed_scopes:
+            raise ReleaseBlocked(
+                "release-scope authorization does not match the executor stage scopes",
+                code="RELEASE_SCOPE_SCOPE_MISMATCH",
+            )
+        if release_scope.release_manifest_sha256 != self.release_manifest_sha256:
+            raise ReleaseBlocked(
+                "release-scope authorization is not bound to this release manifest",
+                code="RELEASE_SCOPE_MANIFEST_MISMATCH",
+            )
+        if release_scope.artifact_identity != artifact_identity:
+            raise ReleaseBlocked(
+                "release-scope authorization is not bound to this production artifact",
+                code="RELEASE_SCOPE_ARTIFACT_MISMATCH",
+            )
+        self.release_scope = release_scope
+        self.authorization_mode = "release-scope"
         try:
             document = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -277,6 +298,11 @@ class Week9LiveRelease:
                     code="MANIFEST_INVALID",
                 )
             self._manifest[descriptor_id] = descriptor
+        if set(self._manifest) != set(release_scope.descriptor_ids):
+            raise ReleaseBlocked(
+                "release manifest descriptors do not match the approved release scope",
+                code="RELEASE_SCOPE_DESCRIPTOR_MISMATCH",
+            )
         self.private_key_path = private_key_path
         self.public_key_path = public_key_path
         self.replay_authority = replay_authority
@@ -287,6 +313,28 @@ class Week9LiveRelease:
                 "executor artifact identity does not match the certified activation record",
                 code="ARTIFACT_IDENTITY_MISMATCH",
             )
+        self._activation = activation
+        allowed = week9_artifact.activation_scope(activation)
+        if allowed["stage"] != release_scope.stage:
+            raise ReleaseBlocked(
+                "release scope and signed activation record are for different stages",
+                code="RELEASE_SCOPE_STAGE_MISMATCH",
+            )
+        if allowed["scopes"] != self.allowed_scopes:
+            raise ReleaseBlocked(
+                "executor stage scopes do not match the signed activation record",
+                code="ACTIVATION_SCOPE_MISMATCH",
+            )
+        for descriptor in self._manifest.values():
+            try:
+                week9_artifact.assert_operation_allowed(
+                    activation,
+                    scope=str(descriptor.get("scope") or ""),
+                    course_id=int(descriptor.get("courseId") or 0),
+                    descriptor_id=str(descriptor.get("descriptorId") or ""),
+                )
+            except week9_artifact.ActivationError as exc:
+                raise ReleaseBlocked(str(exc), code=exc.code) from exc
         if ledger.manifest_sha256 != self.release_manifest_sha256 or ledger.artifact_identity != artifact_identity:
             raise ReleaseBlocked("ledger is not bound to this release manifest/artifact", code="LEDGER_BINDING_MISMATCH")
 
@@ -416,6 +464,30 @@ class Week9LiveRelease:
                     f"{op.descriptorId} does not match the release manifest ({key})",
                     code="MANIFEST_DESCRIPTOR_MISMATCH",
                 )
+        try:
+            self.release_scope.assert_operation(
+                descriptor_id=op.descriptorId, scope=op.scope, course_id=op.courseId,
+            )
+            week9_artifact.assert_operation_allowed(
+                self._activation,
+                scope=op.scope, course_id=op.courseId, descriptor_id=op.descriptorId,
+            )
+        except release_scope_module.ReleaseScopeError as exc:
+            raise ReleaseBlocked(str(exc), code=exc.code) from exc
+        except week9_artifact.ActivationError as exc:
+            raise ReleaseBlocked(str(exc), code=exc.code) from exc
+        if self._activation.get("releaseStage") == "assets":
+            from scripts.newsletter_studio.publishing import week9_stage_a
+
+            try:
+                week9_stage_a.assert_operation_target_allowed(
+                    descriptor_id=op.descriptorId,
+                    scope=op.scope,
+                    target=op.target,
+                    payload_sha256=op.payloadSha256,
+                )
+            except week9_stage_a.StageAPolicyError as exc:
+                raise ReleaseBlocked(str(exc), code=exc.code) from exc
 
     @staticmethod
     def _assignment_matches(record: dict[str, Any], settings: dict[str, Any]) -> bool:
@@ -465,7 +537,8 @@ class Week9LiveRelease:
         claim = None
         armed = False
         try:
-            record = authority.issue_capability(
+            record = authority.issue_scoped_capability(
+                release_scope=self.release_scope,
                 scope=op.scope,
                 course_id=op.courseId,
                 descriptor_id=op.descriptorId,
@@ -473,8 +546,6 @@ class Week9LiveRelease:
                 payload_sha256=op.payloadSha256,
                 release_manifest_sha256=self.release_manifest_sha256,
                 artifact_identity=self.artifact_identity,
-                approval_nonce=self.approval_nonce,
-                confirmation=self.confirmation(op),
                 before_state_sha256=before,
                 schedule_utc=op.scheduleUtc,
                 private_key_path=self.private_key_path,
@@ -491,6 +562,16 @@ class Week9LiveRelease:
                     "capability manifest does not match the executing release",
                     code="CAPABILITY_MANIFEST_MISMATCH",
                 )
+            if record.get("releaseScopeSha256") != self.release_scope.scope_sha256():
+                raise ReleaseBlocked(
+                    "capability release-scope fingerprint does not match the executing release",
+                    code="RELEASE_SCOPE_FINGERPRINT_MISMATCH",
+                )
+            if record.get("artifactIdentity") != self.artifact_identity:
+                raise ReleaseBlocked(
+                    "capability artifact identity does not match the executing release",
+                    code="CAPABILITY_ARTIFACT_MISMATCH",
+                )
             # Owner-mediated boundary in production: the Keychain claim happens here.
             claim = authority.consume_capability(
                 record,
@@ -498,7 +579,7 @@ class Week9LiveRelease:
                 public_key_path=self.public_key_path,
                 now=self.clock(),
             )
-            self.canvas.arm(record)
+            self.canvas.arm(record, expected_scope_sha256=self.release_scope.scope_sha256())
             armed = True
             receipt = self._dispatch(op)
         except Exception as exc:  # noqa: BLE001

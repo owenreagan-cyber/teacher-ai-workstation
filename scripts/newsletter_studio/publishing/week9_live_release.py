@@ -1,0 +1,530 @@
+"""NS3-T live Week 9 release executor: reconcile, authorize, write, read back.
+
+The executor is the only code path that drives ``Week9LiveCanvas``. It never
+writes directly. For every operation it:
+
+1. Reads current Canvas state and reconciles it (read-only).
+2. Skips with ``ALREADY_SATISFIED`` when the exact approved object exists.
+3. Refuses a conflicting object instead of overwriting it.
+4. Issues one signed Ed25519 capability bound to the exact payload, before-state
+   and out-of-band approval nonce.
+5. Consumes it through the replay authority (the owner-mediated Keychain claim
+   in production) and arms the transport.
+6. Executes exactly one operation, which reads back its own result.
+7. Records a durable ledger entry and an append-only audit line.
+
+The ledger is bound to the release id, manifest and artifact identity, and is
+updated under an exclusive file lock. A failure that provably made no write
+request releases the replay claim so a corrected retry is possible; a failure
+that may have applied a write is recorded ``UNKNOWN`` and never retried.
+"""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from scripts.newsletter_studio.publishing import week9_artifact
+from scripts.newsletter_studio.publishing import week9_live_authority as authority
+from scripts.newsletter_studio.publishing import week9_live_transport as live
+from scripts.newsletter_studio.publishing.models import PublishingError, sha_payload, sha_text
+
+PENDING = "PENDING"
+STARTED = "STARTED"
+VERIFIED = "VERIFIED"
+ALREADY_SATISFIED = "ALREADY_SATISFIED"
+FAILED = "FAILED"
+FAILED_CLAIM_HELD = "FAILED_CLAIM_HELD"
+UNKNOWN = "UNKNOWN"
+TERMINAL = frozenset({VERIFIED, ALREADY_SATISFIED})
+
+SCOPE_ORDER = (
+    live.COURSE_FOLDER_CREATE,
+    live.COURSE_FILE_UPLOAD,
+    live.PAGE_BODY_UPDATE,
+    live.FRONT_PAGE_SELECTION,
+    live.ASSIGNMENT_CREATE,
+    live.ANNOUNCEMENT_CREATE,
+    live.ANNOUNCEMENT_UPDATE,
+    live.ANNOUNCEMENT_SCHEDULE,
+    live.FRONT_PAGE_RESTORE,
+)
+
+
+class ReleaseBlocked(PublishingError):
+    def __init__(self, message: str, *, code: str = "RELEASE_BLOCKED") -> None:
+        super().__init__(message, code=code, status=409)
+
+
+def _utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class ReleaseLedger:
+    """Append-only ledger bound to one release, updated under an exclusive lock."""
+
+    def __init__(
+        self,
+        root: Path,
+        *,
+        release_id: str,
+        manifest_sha256: str,
+        artifact_identity: str,
+    ) -> None:
+        self.root = Path(root)
+        self.release_id = release_id
+        self.manifest_sha256 = manifest_sha256
+        self.artifact_identity = artifact_identity
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.state_path = self.root / "ledger.json"
+        self.audit_path = self.root / "audit.jsonl"
+        self.lock_path = self.root / "ledger.lock"
+        self._state: dict[str, dict[str, Any]] = {}
+        self._last_hash = "0" * 64
+        if self.audit_path.exists():
+            try:
+                for line in reversed(self.audit_path.read_text(encoding="utf-8").splitlines()):
+                    parsed = json.loads(line)
+                    if isinstance(parsed, dict) and parsed.get("hash"):
+                        self._last_hash = str(parsed["hash"])
+                        break
+            except (OSError, json.JSONDecodeError):
+                self._last_hash = "0" * 64
+        if self.state_path.exists():
+            try:
+                document = json.loads(self.state_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                raise ReleaseBlocked("release ledger is corrupt; refusing to continue", code="LEDGER_CORRUPT")
+            if isinstance(document, dict) and "entries" in document:
+                if document.get("releaseId") != release_id or \
+                        document.get("manifestSha256") != manifest_sha256 or \
+                        document.get("artifactIdentity") != artifact_identity:
+                    raise ReleaseBlocked(
+                        "release ledger belongs to a different release or artifact",
+                        code="LEDGER_RELEASE_MISMATCH",
+                    )
+                self._state = dict(document.get("entries") or {})
+            else:
+                raise ReleaseBlocked("release ledger is malformed", code="LEDGER_CORRUPT")
+
+    def get(self, descriptor_id: str) -> dict[str, Any] | None:
+        return self._state.get(descriptor_id)
+
+    def status(self, descriptor_id: str) -> str:
+        return str((self._state.get(descriptor_id) or {}).get("status") or PENDING)
+
+    def _locked(self):
+        fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        handle = os.fdopen(fd, "a+")
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            os.fchmod(handle.fileno(), 0o600)
+        except OSError:
+            pass
+        return handle
+
+    def record(self, descriptor_id: str, status: str, **detail: Any) -> None:
+        entry = {"descriptorId": descriptor_id, "status": status, "at": _utc().isoformat(), **detail}
+        handle = self._locked()
+        try:
+            # Re-read under the lock so concurrent writers never lose updates.
+            if self.state_path.exists():
+                try:
+                    document = json.loads(self.state_path.read_text(encoding="utf-8"))
+                    self._state = dict(document.get("entries") or {})
+                except (OSError, json.JSONDecodeError):
+                    raise ReleaseBlocked("release ledger became corrupt", code="LEDGER_CORRUPT")
+            self._state[descriptor_id] = entry
+            document = {
+                "releaseId": self.release_id,
+                "manifestSha256": self.manifest_sha256,
+                "artifactIdentity": self.artifact_identity,
+                "entries": self._state,
+            }
+            fd, tmp_name = tempfile.mkstemp(dir=self.root, prefix=".ledger-", suffix=".json")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as tmp:
+                    json.dump(document, tmp, indent=2, sort_keys=True)
+                    tmp.flush()
+                    os.fsync(tmp.fileno())
+                os.replace(tmp_name, self.state_path)
+                try:
+                    os.chmod(self.state_path, 0o600)
+                except OSError:
+                    pass
+            finally:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+            entry_json = json.dumps(entry, sort_keys=True)
+            chained = {
+                "prev": self._last_hash,
+                "entry": entry,
+                "hash": hashlib.sha256((self._last_hash + entry_json).encode("utf-8")).hexdigest(),
+            }
+            fd = os.open(self.audit_path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+            try:
+                with os.fdopen(fd, "a", encoding="utf-8") as audit:
+                    audit.write(json.dumps(chained, sort_keys=True) + "\n")
+                    audit.flush()
+                    os.fsync(audit.fileno())
+            finally:
+                self._last_hash = chained["hash"]
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+
+    def snapshot(self) -> dict[str, Any]:
+        return json.loads(json.dumps(self._state))
+
+
+@dataclass
+class Operation:
+    descriptorId: str
+    scope: str
+    courseId: int
+    target: dict[str, Any]
+    payload: Any
+    payloadSha256: str
+    beforeStateSha256: str | None = None
+    scheduleUtc: str | None = None
+    requires: tuple[str, ...] = ()
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def operation_from_descriptor(descriptor: dict[str, Any], payload: Any) -> Operation:
+    scope = str(descriptor["scope"])
+    target = dict(descriptor.get("target") or {})
+    if scope == live.PAGE_BODY_UPDATE:
+        digest = sha_text(str(payload))
+    elif scope == live.COURSE_FILE_UPLOAD:
+        digest = hashlib.sha256(payload).hexdigest() if isinstance(payload, (bytes, bytearray)) else sha_payload({})
+    elif scope == live.ASSIGNMENT_CREATE:
+        digest = sha_payload(target.get("settings") or {})
+    elif scope in (live.ANNOUNCEMENT_CREATE, live.ANNOUNCEMENT_UPDATE):
+        digest = sha_text(str(payload))
+    else:
+        digest = sha_payload({"descriptorId": descriptor["descriptorId"]})
+    return Operation(
+        descriptorId=str(descriptor["descriptorId"]),
+        scope=scope,
+        courseId=int(descriptor["courseId"]),
+        target=target,
+        payload=payload,
+        payloadSha256=digest,
+        scheduleUtc=descriptor.get("scheduleUtc") or target.get("scheduleUtc"),
+        requires=tuple(descriptor.get("requires") or ()),
+    )
+
+
+class Week9LiveRelease:
+    """Executes approved operations one at a time with fail-closed authorization."""
+
+    def __init__(
+        self,
+        *,
+        canvas: live.Week9LiveCanvas,
+        ledger: ReleaseLedger,
+        release_manifest_path: str | Path,
+        artifact_identity: str,
+        confirmation: Callable[[Operation], str],
+        approval_nonce: str,
+        private_key_path: str | Path | None = None,
+        public_key_path: str | Path | None = None,
+        replay_authority: Any | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        manifest = Path(release_manifest_path)
+        if not manifest.exists():
+            raise ReleaseBlocked("release manifest is missing", code="MANIFEST_MISSING")
+        self.canvas = canvas
+        self.ledger = ledger
+        self.release_manifest_path = manifest
+        self.release_manifest_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        self.artifact_identity = artifact_identity
+        self.confirmation = confirmation
+        self.approval_nonce = approval_nonce
+        self.private_key_path = private_key_path
+        self.public_key_path = public_key_path
+        self.replay_authority = replay_authority
+        self.clock = clock or _utc
+        activation = week9_artifact.assert_activated()
+        if activation.get("artifactIdentity") != artifact_identity:
+            raise ReleaseBlocked(
+                "executor artifact identity does not match the certified activation record",
+                code="ARTIFACT_IDENTITY_MISMATCH",
+            )
+        if ledger.manifest_sha256 != self.release_manifest_sha256 or ledger.artifact_identity != artifact_identity:
+            raise ReleaseBlocked("ledger is not bound to this release manifest/artifact", code="LEDGER_BINDING_MISMATCH")
+
+    # ---- reconciliation -------------------------------------------------
+    def reconcile(self, op: Operation) -> str:
+        """Return ALREADY_SATISFIED, PENDING, or raise on a conflict."""
+        if op.scope == live.PAGE_BODY_UPDATE:
+            page = self.canvas.get_page(op.courseId, str(op.target["pageId"]))
+            if sha_text(str(page.get("body") or "")) == op.payloadSha256:
+                return ALREADY_SATISFIED
+            return PENDING
+        if op.scope == live.COURSE_FILE_UPLOAD:
+            for record in self.canvas.list_files(op.courseId):
+                if str(record.get("display_name") or record.get("filename")) != str(op.target.get("filename")):
+                    continue
+                if int(record.get("size") or -1) != int(op.target.get("size") or -2):
+                    continue
+                # Name and size are not identity. Download and hash the existing
+                # file before declaring the upload satisfied.
+                digest, size = self.canvas.download_file_sha256(op.courseId, str(record.get("id")))
+                if digest == str(op.target.get("sha256")) and size == int(op.target.get("size") or -1):
+                    return ALREADY_SATISFIED
+                raise ReleaseBlocked(
+                    "a different file with the same name and size already exists; refusing to duplicate",
+                    code="FILE_CONFLICT",
+                )
+            return PENDING
+        if op.scope == live.COURSE_FOLDER_CREATE:
+            wanted = live.Week9LiveCanvas.normalize_folder_name(op.target.get("folderPath"))
+            for folder in self.canvas.list_folders(op.courseId):
+                if live.Week9LiveCanvas.normalize_folder_name(folder.get("full_name")) == wanted:
+                    return ALREADY_SATISFIED
+            return PENDING
+        if op.scope == live.ASSIGNMENT_CREATE:
+            matches = [a for a in self.canvas.list_assignments(op.courseId) if str(a.get("name")) == str(op.target["title"])]
+            if not matches:
+                return PENDING
+            if len(matches) > 1:
+                raise ReleaseBlocked("multiple assignments share this title", code="ASSIGNMENT_AMBIGUOUS")
+            settings = op.target.get("settings") or {}
+            if self._assignment_matches(matches[0], settings):
+                return ALREADY_SATISFIED
+            raise ReleaseBlocked("a conflicting assignment already exists; refusing to overwrite", code="ASSIGNMENT_CONFLICT")
+        if op.scope == live.ANNOUNCEMENT_CREATE:
+            matches = [a for a in self.canvas.list_announcements(op.courseId) if str(a.get("title")) == str(op.target["title"])]
+            if not matches:
+                return PENDING
+            if len(matches) > 1:
+                raise ReleaseBlocked("multiple same-title announcements exist", code="ANNOUNCEMENT_AMBIGUOUS")
+            current = matches[0]
+            same_message = sha_text(str(current.get("message") or "")) == op.payloadSha256
+            same_schedule = live._same_instant(current.get("delayed_post_at"), op.scheduleUtc)
+            same_published = current.get("published") is bool(op.target.get("published"))
+            if same_message and same_schedule and same_published:
+                return ALREADY_SATISFIED
+            raise ReleaseBlocked(
+                "a conflicting announcement already exists; refusing to overwrite",
+                code="ANNOUNCEMENT_CONFLICT",
+            )
+        if op.scope == live.FRONT_PAGE_SELECTION:
+            current = self.canvas.get_front_page(op.courseId)
+            current_id = str(current.get("page_id") or current.get("id") or "")
+            if current_id == str(op.target["pageId"]):
+                return ALREADY_SATISFIED
+            if current_id != str(op.target.get("previousFrontPageId")):
+                raise ReleaseBlocked("current front page moved; refusing a speculative change", code="FRONT_PAGE_CONFLICT")
+            return PENDING
+        if op.scope == live.FRONT_PAGE_RESTORE:
+            current = self.canvas.get_front_page(op.courseId)
+            current_id = str(current.get("page_id") or current.get("id") or "")
+            if current_id == str(op.target["pageId"]):
+                return ALREADY_SATISFIED
+            if current_id != str(op.target.get("currentFrontPageId")):
+                raise ReleaseBlocked("current front page moved; refusing a speculative restore", code="FRONT_PAGE_CONFLICT")
+            return PENDING
+        if op.scope in (live.ANNOUNCEMENT_UPDATE, live.ANNOUNCEMENT_SCHEDULE):
+            current = self.canvas.get_announcement(op.courseId, str(op.target["announcementId"]))
+            if op.scope == live.ANNOUNCEMENT_UPDATE and \
+                    str(current.get("title")) == str(op.target.get("title")) and \
+                    sha_text(str(current.get("message") or "")) == op.payloadSha256:
+                return ALREADY_SATISFIED
+            if op.scope == live.ANNOUNCEMENT_SCHEDULE and live._same_instant(current.get("delayed_post_at"), op.scheduleUtc):
+                return ALREADY_SATISFIED
+            return PENDING
+        return PENDING
+
+    @staticmethod
+    def _assignment_matches(record: dict[str, Any], settings: dict[str, Any]) -> bool:
+        return live.Week9LiveCanvas._assignment_matches(record, settings, str(settings.get("description") or ""))
+
+    def _before_state(self, op: Operation) -> str | None:
+        if op.scope == live.PAGE_BODY_UPDATE:
+            page = self.canvas.get_page(op.courseId, str(op.target["pageId"]))
+            return sha_text(str(page.get("body") or ""))
+        if op.scope in (live.FRONT_PAGE_SELECTION, live.FRONT_PAGE_RESTORE):
+            current = self.canvas.get_front_page(op.courseId)
+            return sha_text(str(current.get("page_id") or current.get("id") or ""))
+        if op.scope == live.ANNOUNCEMENT_UPDATE:
+            current = self.canvas.get_announcement(op.courseId, str(op.target["announcementId"]))
+            return sha_text(str(current.get("message") or ""))
+        return op.beforeStateSha256
+
+    # ---- execution ------------------------------------------------------
+    def _dependency_ok(self, op: Operation) -> bool:
+        for required in op.requires:
+            if self.ledger.status(required) not in TERMINAL:
+                return False
+        return True
+
+    def execute(self, op: Operation) -> dict[str, Any]:
+        prior = self.ledger.status(op.descriptorId)
+        if prior in TERMINAL:
+            return {"descriptorId": op.descriptorId, "status": prior, "skipped": True}
+        if not self._dependency_ok(op):
+            raise ReleaseBlocked(
+                f"{op.descriptorId} depends on an operation that is not verified: {op.requires}",
+                code="DEPENDENCY_NOT_SATISFIED",
+            )
+        state = self.reconcile(op)
+        if state == ALREADY_SATISFIED:
+            self.ledger.record(op.descriptorId, ALREADY_SATISFIED, scope=op.scope)
+            return {"descriptorId": op.descriptorId, "status": ALREADY_SATISFIED}
+        before = self._before_state(op)
+        self.ledger.record(op.descriptorId, STARTED, scope=op.scope)
+        record = None
+        claim = None
+        armed = False
+        try:
+            record = authority.issue_capability(
+                scope=op.scope,
+                course_id=op.courseId,
+                descriptor_id=op.descriptorId,
+                target=op.target,
+                payload_sha256=op.payloadSha256,
+                release_manifest_sha256=self.release_manifest_sha256,
+                artifact_identity=self.artifact_identity,
+                approval_nonce=self.approval_nonce,
+                confirmation=self.confirmation(op),
+                before_state_sha256=before,
+                schedule_utc=op.scheduleUtc,
+                private_key_path=self.private_key_path,
+                public_key_path=self.public_key_path,
+                now=self.clock(),
+            )
+            if record.get("descriptorId") != op.descriptorId:
+                raise ReleaseBlocked(
+                    "capability descriptor does not match the operation",
+                    code="CAPABILITY_DESCRIPTOR_MISMATCH",
+                )
+            if record.get("releaseManifestSha256") != self.release_manifest_sha256:
+                raise ReleaseBlocked(
+                    "capability manifest does not match the executing release",
+                    code="CAPABILITY_MANIFEST_MISMATCH",
+                )
+            # Owner-mediated boundary in production: the Keychain claim happens here.
+            claim = authority.consume_capability(
+                record,
+                replay_authority=self.replay_authority,
+                public_key_path=self.public_key_path,
+                now=self.clock(),
+            )
+            self.canvas.arm(record)
+            armed = True
+            receipt = self._dispatch(op)
+        except Exception as exc:  # noqa: BLE001
+            wrote = bool(armed and self.canvas.write_attempted())
+            if not wrote:
+                # No mutating request was sent. Release the claim so a corrected
+                # attempt is possible, and record whether that release worked.
+                released = False
+                marker_removed = False
+                if record is not None and claim is not None:
+                    try:
+                        released = authority.release_replay_claim(
+                            record,
+                            claim_token=str(claim.get("claimToken") or ""),
+                            replay_authority=self.replay_authority,
+                            proof="FAILED_NO_WRITE",
+                        )
+                    except Exception:  # noqa: BLE001
+                        released = False
+                    try:
+                        marker_removed = authority.release_local_marker(str(record.get("capabilityId")))
+                    except Exception:  # noqa: BLE001
+                        marker_removed = False
+                status = FAILED if (claim is None or released) else FAILED_CLAIM_HELD
+                self.ledger.record(
+                    op.descriptorId, status, scope=op.scope,
+                    errorCode=getattr(exc, "code", type(exc).__name__),
+                    writeAttempted=False, claimReleased=released, markerRemoved=marker_removed,
+                )
+                raise
+            # The mutating request was sent. Whether Canvas applied it is now
+            # unknown; record UNKNOWN and require manual reconciliation.
+            self.ledger.record(
+                op.descriptorId, UNKNOWN, scope=op.scope,
+                errorCode=getattr(exc, "code", type(exc).__name__), writeAttempted=True,
+            )
+            raise
+        finally:
+            self.canvas.disarm()
+        self.ledger.record(op.descriptorId, VERIFIED, scope=op.scope, receipt=receipt)
+        return {"descriptorId": op.descriptorId, "status": VERIFIED, "receipt": receipt}
+
+    def _dispatch(self, op: Operation) -> dict[str, Any]:
+        target = op.target
+        if op.scope == live.PAGE_BODY_UPDATE:
+            return self.canvas.update_page_body(op.courseId, str(target["pageId"]), str(op.payload))
+        if op.scope == live.FRONT_PAGE_SELECTION:
+            return self.canvas.select_front_page(
+                op.courseId, str(target["pageId"]), expected_previous_id=str(target["previousFrontPageId"]),
+            )
+        if op.scope == live.FRONT_PAGE_RESTORE:
+            return self.canvas.restore_front_page(
+                op.courseId, str(target["pageId"]), expected_current_id=str(target["currentFrontPageId"]),
+            )
+        if op.scope == live.COURSE_FOLDER_CREATE:
+            return self.canvas.create_folder(
+                op.courseId, str(target["folderPath"]),
+                parent_folder_id=target.get("parentFolderId"),
+                parent_folder_path=target.get("parentFolderPath"),
+            )
+        if op.scope == live.COURSE_FILE_UPLOAD:
+            return self.canvas.upload_file(
+                op.courseId,
+                filename=str(target["filename"]),
+                mime=str(target["mime"]),
+                data=op.payload,
+                folder_path=str(target["folderPath"]),
+            )
+        if op.scope == live.ASSIGNMENT_CREATE:
+            settings = target["settings"]
+            return self.canvas.create_assignment(
+                op.courseId,
+                title=str(target["title"]),
+                description=str(settings.get("description") or ""),
+                assignment_group_id=str(target["assignmentGroupId"]),
+                assignment_group=str(target["assignmentGroup"]),
+                points=int(settings["pointsPossible"]),
+                grading_type=str(settings["gradingType"]),
+                submission_types=list(settings["submissionTypes"]),
+                due_at=str(settings["dueAt"]),
+                published=bool(settings["published"]),
+                omit_from_final_grade=bool(settings["omitFromFinalGrade"]),
+            )
+        if op.scope == live.ANNOUNCEMENT_CREATE:
+            return self.canvas.create_announcement(
+                op.courseId,
+                title=str(target["title"]),
+                message=str(op.payload),
+                delayed_post_at=op.scheduleUtc,
+                published=bool(target.get("published")),
+            )
+        if op.scope == live.ANNOUNCEMENT_UPDATE:
+            return self.canvas.update_announcement(
+                op.courseId, str(target["announcementId"]),
+                title=str(target["title"]), message=str(op.payload),
+            )
+        if op.scope == live.ANNOUNCEMENT_SCHEDULE:
+            return self.canvas.schedule_announcement(
+                op.courseId, str(target["announcementId"]), str(op.scheduleUtc),
+            )
+        raise ReleaseBlocked(f"scope {op.scope} has no live dispatch", code="SCOPE_NOT_DISPATCHABLE")
+
+
+def order_operations(operations: list[Operation]) -> list[Operation]:
+    """Stable dependency-friendly ordering; ``requires`` is still enforced."""
+    index = {scope: position for position, scope in enumerate(SCOPE_ORDER)}
+    return sorted(operations, key=lambda op: (index.get(op.scope, len(SCOPE_ORDER)), op.descriptorId))

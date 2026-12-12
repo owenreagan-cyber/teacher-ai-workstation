@@ -234,13 +234,34 @@ _VOID_TAGS = frozenset({
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
     "meta", "param", "source", "track", "wbr",
 })
-_FILE_REF_RE = re.compile(r"/files/(\d+)(?:/|(?:\?|$))")
+_FILE_REF_RE = re.compile(r"^/(?:courses/\d+/)?files/(\d+)(?:/|$)")
+_CANVAS_FILE_HOST_SUFFIXES = (
+    "amazonaws.com",
+    "canvas-user-content.com",
+    "inscloudgate.net",
+    "instructure.com",
+    "instructuremedia.com",
+    "cloudfront.net",
+)
 
 
 def _canonical_ref(value: Any) -> str:
-    """Canonical file/content reference, ignoring Canvas URL decoration."""
+    """Canonical Canvas file reference, ignoring URL decoration.
+
+    Only an Instructure-owned host with a real Canvas file path is collapsed to
+    ``file:<id>``. A foreign host or a ``/files/<id>`` fragment inside a query
+    string stays intact, so a changed link destination cannot masquerade as the
+    approved file.
+    """
     text = str(value or "")
-    match = _FILE_REF_RE.search(text)
+    parts = urllib.parse.urlsplit(text)
+    host = (parts.hostname or "").lower()
+    if host and not any(
+        host == suffix or host.endswith("." + suffix)
+        for suffix in _CANVAS_FILE_HOST_SUFFIXES
+    ):
+        return text
+    match = _FILE_REF_RE.match(parts.path)
     if match:
         return f"file:{match.group(1)}"
     return text
@@ -268,13 +289,16 @@ class _SemanticHTMLParser(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag = tag.lower()
         values = {name.lower(): (value or "") for name, value in attrs}
-        hidden = values.get("aria-hidden", "").lower() == "true"
+        # Do not exclude aria-hidden subtrees: aria-hidden hides content from
+        # assistive technology, not from sighted readers. Divergent visible text
+        # must remain part of the integrity comparison.
+        hidden = False
         section_id = values.get("data-hn-section")
         if section_id:
             self.sections.append(section_id)
         if tag not in _VOID_TAGS:
             self._stack.append((tag, hidden))
-        if (hidden or tag in _SKIP_TAGS) and tag not in _VOID_TAGS:
+        if tag in _SKIP_TAGS and tag not in _VOID_TAGS:
             self._skip += 1
         if self._skip:
             return

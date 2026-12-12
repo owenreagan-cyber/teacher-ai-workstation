@@ -385,31 +385,36 @@ def run_stage_a(
     epoch = int(epoch)
     manifest_path, ledger_root = _epoch_paths(out, epoch)
     existing_epochs = _ledger_epochs(out)
-    if epoch > 1:
+    reuse_epoch = epoch in existing_epochs
+    if epoch > 1 and not reuse_epoch:
         latest_epoch = max(existing_epochs) if existing_epochs else 0
         if epoch != latest_epoch + 1:
             raise StageAExecutionError(
                 f"release epoch must be the next sequential epoch {latest_epoch + 1}",
                 code="RELEASE_EPOCH_NOT_SEQUENTIAL",
             )
-    for recorded in _ledger_entries(out):
-        entry = recorded["entry"]
-        status = str(entry.get("status") or "")
-        if status == release.FAILED_CLAIM_HELD or (
-            status == release.FAILED and bool(entry.get("writeAttempted"))
-        ):
-            raise StageAExecutionError(
-                f"{recorded['descriptorId']} in epoch {recorded['epoch']} may still hold a "
-                "replay claim or an ambiguous write; manual reconciliation is required",
-                code="RECOVERY_CLAIM_HELD",
-            )
+    claim_roots = [out]
+    if scan_default_state and Path(out).resolve() != Path(DEFAULT_OUT).resolve():
+        claim_roots.append(DEFAULT_OUT)
+    for root in claim_roots:
+        for recorded in _ledger_entries(root):
+            entry = recorded["entry"]
+            status = str(entry.get("status") or "")
+            if status == release.FAILED_CLAIM_HELD or (
+                status == release.FAILED and bool(entry.get("writeAttempted"))
+            ):
+                raise StageAExecutionError(
+                    f"{recorded['descriptorId']} in epoch {recorded['epoch']} may still hold a "
+                    "replay claim or an ambiguous write; manual reconciliation is required",
+                    code="RECOVERY_CLAIM_HELD",
+                )
     unknowns = _unknown_entries(
         out,
         include_default=bool(
             scan_default_state and Path(out).resolve() != Path(DEFAULT_OUT).resolve()
         ),
     )
-    if epoch > 1 and not unknowns:
+    if epoch > 1 and not unknowns and not reuse_epoch:
         raise StageAExecutionError(
             "a later release epoch requires a validated UNKNOWN recovery record",
             code="RECOVERY_EVIDENCE_REQUIRED",
@@ -439,11 +444,6 @@ def run_stage_a(
             file_target=file_target,
         )
         supersedes.append({**unknown, "recovery": approved})
-    if epoch in existing_epochs:
-        raise StageAExecutionError(
-            f"release epoch {epoch} already has a ledger; use a new epoch",
-            code="RELEASE_EPOCH_REUSED",
-        )
     verified = policy.verify_asset_bytes(assets)
     assets_list = list(verified.items())
     ops = build_stage_a(verified)

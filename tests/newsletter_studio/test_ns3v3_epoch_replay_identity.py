@@ -396,6 +396,21 @@ class TestRunnerEpochGate(EpochReplayBase):
             self._run(4)
         self.assertEqual(ctx2.exception.code, "RELEASE_EPOCH_NOT_SEQUENTIAL")
 
+    def test_same_epoch_retries_after_a_proven_no_write_failure(self):
+        with mock.patch.object(
+            self.stage_a_client, "arm",
+            side_effect=live.Week9LiveError("simulated pre-write failure", code="TEST_FAIL"),
+        ):
+            with self.assertRaises(live.Week9LiveError):
+                self._run(1)
+        ledger = json.loads((self.out / "ledger-a" / "ledger.json").read_text())
+        self.assertEqual(ledger["entries"]["folder:top"]["status"], release.FAILED)
+        self.assertFalse(ledger["entries"]["folder:top"]["writeAttempted"])
+        result = self._run(1)
+        self.assertIn(result["verdict"], (runner.PASS, runner.WARN))
+        self.assertEqual(result["packet"]["releaseEpoch"], 1)
+        self.assertEqual(result["packet"]["mutationCount"], 7)
+
     def test_claim_held_epoch_blocks_a_new_epoch(self):
         ledger = self.out / "ledger-a"
         ledger.mkdir(parents=True)

@@ -35,6 +35,7 @@ from scripts.newsletter_studio.publishing import (
 from scripts.newsletter_studio.publishing.models import (
     PublishingError,
     atomic_write,
+    atomic_write_text,
     sha_payload,
     sha_text,
 )
@@ -79,6 +80,16 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
     descriptors = document.get("descriptors")
     if not isinstance(descriptors, list) or not descriptors:
         raise ContentReleaseError("frozen content manifest has no descriptors", code="MANIFEST_INVALID")
+    if "releaseEpoch" in document:
+        try:
+            epoch = int(document.get("releaseEpoch"))
+        except (TypeError, ValueError) as exc:
+            raise ContentReleaseError("release epoch is invalid", code="RELEASE_EPOCH_INVALID") from exc
+        if epoch < 1:
+            raise ContentReleaseError("release epoch must be positive", code="RELEASE_EPOCH_INVALID")
+    supersedes = document.get("supersedes")
+    if supersedes is not None and not isinstance(supersedes, list):
+        raise ContentReleaseError("recovery evidence is malformed", code="RECOVERY_EVIDENCE_INVALID")
     return document
 
 
@@ -151,6 +162,13 @@ def build_operations(manifest_path: str | Path, manifest: dict[str, Any]) -> tup
         if course_id not in scope_module.CONTENT_COURSES:
             raise ContentReleaseError(f"course {course_id} is not approved for content", code="COURSE_NOT_ALLOWED")
         target = dict(entry.get("target") or {})
+        if scope == live.PAGE_BODY_UPDATE:
+            before = str(target.get("beforeSha256") or "")
+            if not re.fullmatch(r"[a-f0-9]{64}", before):
+                raise ContentReleaseError(
+                    f"{descriptor_id} has no frozen before-state hash",
+                    code="MANIFEST_INVALID",
+                )
         payload = _entry_payload(path, entry)
         digest = _payload_hash(scope, payload, entry)
         frozen_digest = str(entry.get("payloadSha256") or target.get("payloadSha256") or "")
@@ -448,7 +466,7 @@ def backup_pages(canvas: live.Week9LiveCanvas, operations: list[release.Operatio
                 while candidate.exists():
                     counter += 1
                     candidate = root / f"page-{name}-{stamp}-{counter}.html"
-                candidate.write_text(body, encoding="utf-8")
+                atomic_write_text(candidate, body)
                 entry = {
                     "at": datetime.now(timezone.utc).isoformat(),
                     "bodySha256": body_sha,

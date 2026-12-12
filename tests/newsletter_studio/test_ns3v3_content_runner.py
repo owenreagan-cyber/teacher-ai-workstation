@@ -260,6 +260,14 @@ class TestContentPreflight(ContentRunnerBase):
         self.assertEqual(backup_file.read_text(encoding="utf-8"), "<p>placeholder</p>")
         self.assertEqual(backups["frontPages"][str(COURSE)]["pageId"], FRONT_PAGE)
 
+    def test_page_target_requires_a_frozen_before_state(self):
+        document = self.write_manifest(include_past=False)
+        document["descriptors"][0]["target"].pop("beforeSha256")
+        self.write_document(document)
+        with self.assertRaises(content.ContentReleaseError) as ctx:
+            self.run_runner(execute=False, document=document)
+        self.assertEqual(ctx.exception.code, "MANIFEST_INVALID")
+
     def test_conflicting_front_page_blocks_the_whole_run(self):
         document = self.write_manifest(include_past=False)
         document["descriptors"][-1]["target"]["previousFrontPageId"] = "798999"

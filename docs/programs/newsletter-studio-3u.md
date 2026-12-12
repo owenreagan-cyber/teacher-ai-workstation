@@ -1,8 +1,8 @@
 # Newsletter Studio 3.0 — Phase NS3-U: Production Hardening Closeout
 
 ```text
-Status: ENGINEERING MERGED AND CERTIFIED / RELEASE BLOCKED
-Blockers: owner Keychain ceremony + approved reminder content
+Status: ENGINEERING GOLD / OWNER KEYCHAIN ACTION REQUIRED
+Blockers: owner-mediated Keychain ceremony only
 Live Canvas mutations: 0
 Login-Keychain prompts: 0
 ```
@@ -100,18 +100,46 @@ Approved inventory is 43 mutations: 2 folder creations, 5 uploads, 5 page
 updates, 8 assignments, 6 primary announcements, 3 reminders, 9 delivery
 operations, 5 Front Page selections.
 
-Two real blockers remain:
+Content inventory is complete. The approved reminder bodies exist at
+`.local/ns3r/ns3q/build/announcements/reminders/` with schedules
+`2026-12-14T21:00Z` (Math, Spelling) and `2026-12-16T21:00Z` (Science).
 
-1. **Owner-mediated Keychain ceremony.** Required before any write. Measured
-   cost above.
-2. **Approved reminder content is absent.** The preserved artifacts contain the
-   six primary announcement candidates and the assessment scheduling policy, but
-   no approved body text for the Math, RM4 Spelling, or Science reminders.
-   Authoring them here would violate the content-freeze rule, so they are not
-   built.
+The only remaining release blocker is the **owner-mediated Keychain ceremony**.
+Homeroom R9 is generated from the real Stage A URLs, so its hash is produced
+after uploads, as the staged design requires.
 
-A third dependency is structural, not a defect: Homeroom R9 needs the real
-upload URLs from Stage A, so its hash cannot exist before the uploads.
+### Full-graph rehearsal
+
+`.local/ns3u/rehearse_full.py` ran the complete graph through the production
+`Week9LiveCanvas` and `Week9LiveRelease` against the isolated fake Canvas HTTP
+server with a synthetic key and file replay authority:
+
+| Check | Result |
+| --- | --- |
+| Operations | 34 (2 folders, 5 uploads, 5 pages, 8 assignments, 9 announcements, 5 Front Pages) |
+| Ledger statuses | all `VERIFIED` |
+| Uploaded files | 5, SHA-256 verified |
+| Pages | 5 correct bodies |
+| Assignments | 8 |
+| Announcements | 9 (6 primary + 3 reminders) |
+| Front Pages | 5 correct |
+| R9 | rendered from the five upload URLs; no placeholders remain |
+
+### Live read-only preflight and exact command
+
+`.local/ns3u/run_live_release.py` performs a read-only preflight by default and
+executes only with `--execute`. The default run confirmed all five page
+identities and current Front Pages on live Canvas, and computed the current
+America/New_York schedule.
+
+```bash
+cd ~/Projects/taw-ns3s-q2w9
+python3 .local/ns3u/run_live_release.py            # read-only preflight
+python3 .local/ns3u/run_live_release.py --execute  # owner ceremony + release
+```
+
+`--execute` prompts for the owner approval nonce with no echo and uses the
+login-Keychain replay authority.
 
 ## 6. Owner ceremony (to run only after all gates)
 
@@ -152,10 +180,7 @@ Front Page change, and no login-Keychain access occurred in NS3-U.
 
 Remaining blockers, in order:
 
-1. **Owner-mediated Keychain ceremony** (section 6). Required before any write.
-2. **Approved reminder text.** The three assessment reminders have no approved
-   body in the preserved artifacts. The owner must supply the exact text or
-   approve deriving it from the six primary announcements.
-3. **Homeroom R9** is generated only after Stage A uploads return real URLs.
+The only remaining dependency is the owner-mediated Keychain ceremony. Homeroom
+R9 is generated from real Stage A uploads during execution.
 
-No further engineering blocker is known.
+No engineering blocker is known.

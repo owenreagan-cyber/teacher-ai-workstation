@@ -303,14 +303,16 @@ class Week9LiveRelease:
                 expected_folder = self.canvas.resolve_folder_id(
                     op.courseId, str(op.target.get("parentFolderPath") or op.target.get("folderPath"))
                 )
-            except Exception:  # noqa: BLE001
-                expected_folder = None
+            except Exception as exc:  # noqa: BLE001
+                raise ReleaseBlocked(
+                    "upload destination folder cannot be resolved", code="FOLDER_RESOLUTION_FAILED"
+                ) from exc
             for record in self.canvas.list_files(op.courseId):
                 if str(record.get("display_name") or record.get("filename")) != str(op.target.get("filename")):
                     continue
                 if int(record.get("size") or -1) != int(op.target.get("size") or -2):
                     continue
-                if expected_folder is not None and str(record.get("folder_id") or "") != expected_folder:
+                if str(record.get("folder_id") or "") != expected_folder:
                     # A same-name file elsewhere is not this upload's identity.
                     continue
                 # Name and size are not identity. Download and hash the existing

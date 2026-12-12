@@ -18,7 +18,7 @@ assignments, announcements, or Front Pages.
 | Worktree | `~/Projects/taw-ns3s-q2w9` |
 | HEAD / `origin/main` | `7b99fa8` |
 | PR #492 / #493 | merged |
-| Transport/authorization tests | 59 passed |
+| Transport/authorization tests | 61 passed |
 | Activation record | certified |
 
 ## 2. Stage A boundary (trusted layers, not CLI-only)

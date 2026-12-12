@@ -1029,6 +1029,34 @@ class TestExecutor(NS3TBase):
             executor.execute(self._page_op())
         self.assertEqual(executor.ledger.status("page:Math"), release.UNKNOWN)
 
+    def test_reconcile_upload_requires_the_destination_folder(self):
+        data = b"\x89PNG\r\n\x1a\n" + b"good" * 3
+        record = {"id": "78", "display_name": "x.png", "filename": "x.png",
+                  "content_type": "image/png", "size": len(data), "folder_id": "9999", "url": ""}
+        self.server.state.files[COURSE] = {"78": record}
+        self.server.state.file_bytes["78"] = data
+        executor = self._executor()
+        op = release.Operation(
+            descriptorId="upload:x", scope=live.COURSE_FILE_UPLOAD, courseId=COURSE,
+            target=self.upload_target(filename="x.png", data=data),
+            payload=data, payloadSha256=hashlib.sha256(data).hexdigest(),
+        )
+        self.assertEqual(executor.reconcile(op), release.PENDING)
+
+    def test_arming_rejects_a_wrong_marker_binding(self):
+        body = "<p>x</p>"
+        record = self.issue(scope=live.PAGE_BODY_UPDATE, target=self.page_target(),
+                            payload_sha256=sha_text(body), before=sha_text("<p>placeholder</p>"))
+        auth.consume_capability(record, replay_authority=self.replay,
+                                public_key_path=self.public, now=NOW)
+        marker_path = auth.consumed_path(record["capabilityId"])
+        marker = json.loads(marker_path.read_text())
+        marker["bindingSha256"] = "0" * 64
+        marker_path.write_text(json.dumps(marker))
+        with self.assertRaises(live.Week9LiveError) as ctx:
+            self.client.arm(record)
+        self.assertEqual(ctx.exception.code, "CAPABILITY_NOT_CONSUMED")
+
     def test_reconcile_upload_compares_content_hash(self):
         data = b"\x89PNG\r\n\x1a\n" + b"good" * 3
         record = {"id": "77", "display_name": "x.png", "filename": "x.png",

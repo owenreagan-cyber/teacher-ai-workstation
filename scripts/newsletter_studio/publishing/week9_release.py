@@ -343,6 +343,8 @@ class Week9FakeCanvas:
             previous = self.pages.get((course_id, str(previous_page_id)))
             if not previous:
                 raise Week9Error("restore target not found", code="PAGE_NOT_FOUND", status=404)
+            if previous.published is not True:
+                raise Week9Error("restore target is not published", code="PAGE_NOT_PUBLISHED", status=409)
             current = self.front_page(course_id)
             current_id = str(current.page_id) if current else ""
             if current_id != str(expected_current_id):

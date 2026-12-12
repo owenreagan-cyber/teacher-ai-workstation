@@ -211,7 +211,7 @@ def preflight(canvas: live.Week9LiveCanvas, operations: list[release.Operation])
                         page.get("published") is not bool(target.get("published")):
                     conflicts.append({"descriptorId": op.descriptorId, "reason": "PAGE_IDENTITY_MISMATCH"})
                     continue
-                if sha_text(body) == op.payloadSha256:
+                if sha_text(body) == op.payloadSha256 or live.semantic_page_match(body, op.payload):
                     state = release.ALREADY_SATISFIED
                 else:
                     frozen_before = target.get("beforeSha256")
@@ -240,7 +240,8 @@ def preflight(canvas: live.Week9LiveCanvas, operations: list[release.Operation])
                 if matches:
                     current = matches[0]
                     if (
-                        sha_text(str(current.get("message") or "")) == op.payloadSha256
+                        (sha_text(str(current.get("message") or "")) == op.payloadSha256
+                         or live.semantic_page_match(current.get("message"), op.payload))
                         and live._same_instant(current.get("delayed_post_at"), op.scheduleUtc)
                         and current.get("published") is bool(target.get("published"))
                     ):

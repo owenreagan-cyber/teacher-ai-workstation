@@ -301,6 +301,177 @@ def classify_canvas_file_state(
     }
 
 
+def classify_canvas_page_state(
+    canvas: live.Week9LiveCanvas,
+    *,
+    course_id: int,
+    page_id: str,
+    payload: str,
+    before_sha256: str,
+    expected_title: str,
+    expected_slug: str,
+    expected_published: bool = True,
+) -> dict[str, Any]:
+    """Read-only reconciliation of one possibly-applied page body update."""
+    errors: list[str] = []
+    try:
+        page = canvas.get_page(course_id, page_id)
+    except live.Week9LiveError as exc:
+        return {
+            "stateSha256": sha_payload({
+                "courseId": int(course_id), "pageId": str(page_id), "error": exc.code,
+            }),
+            "page": None,
+            "decision": DECISION_BLOCKED,
+            "errors": [exc.code],
+        }
+    body = str(page.get("body") or "")
+    body_sha = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    observed = {
+        "pageId": str(page.get("page_id") or ""),
+        "slug": page.get("url"),
+        "title": page.get("title"),
+        "published": page.get("published"),
+        "bodySha256": body_sha,
+    }
+    if observed["pageId"] != str(page_id):
+        errors.append("PAGE_ID_MISMATCH")
+    if str(observed["slug"]) != str(expected_slug):
+        errors.append("PAGE_SLUG_MISMATCH")
+    if str(observed["title"]) != str(expected_title):
+        errors.append("PAGE_TITLE_MISMATCH")
+    if observed["published"] is not bool(expected_published):
+        errors.append("PAGE_STATE_MISMATCH")
+    payload_sha = hashlib.sha256(str(payload).encode("utf-8")).hexdigest()
+    if errors:
+        decision = DECISION_BLOCKED
+    elif body_sha == payload_sha or live.semantic_page_match(body, payload):
+        decision = DECISION_ALREADY_SATISFIED
+    elif body_sha == str(before_sha256):
+        decision = DECISION_NOT_APPLIED
+    else:
+        decision = DECISION_BLOCKED
+        errors.append("PAGE_CONTENT_CONFLICT")
+    return {
+        "stateSha256": sha_payload({
+            "courseId": int(course_id),
+            "pageId": str(page_id),
+            "page": observed,
+        }),
+        "page": observed,
+        "payloadSha256": payload_sha,
+        "beforeSha256": str(before_sha256),
+        "decision": decision,
+        "errors": errors,
+    }
+
+
+def classify_canvas_assignment_state(
+    canvas: live.Week9LiveCanvas,
+    *,
+    course_id: int,
+    settings: dict[str, Any],
+    description: str,
+) -> dict[str, Any]:
+    """Read-only reconciliation of one possibly-created assignment."""
+    title = str(settings.get("title") or "")
+    matches = [
+        record for record in canvas.list_assignments(course_id)
+        if str(record.get("name")) == title
+    ]
+    stable = [{
+        "id": str(record.get("id") or ""),
+        "name": record.get("name"),
+        "assignmentGroupId": str(record.get("assignment_group_id")),
+        "pointsPossible": record.get("points_possible"),
+        "gradingType": record.get("grading_type"),
+        "submissionTypes": list(record.get("submission_types") or []),
+        "dueAt": record.get("due_at"),
+        "published": record.get("published"),
+        "omitFromFinalGrade": record.get("omit_from_final_grade"),
+        "descriptionSha256": hashlib.sha256(str(record.get("description") or "").encode("utf-8")).hexdigest(),
+    } for record in matches]
+    errors: list[str] = []
+    matched = None
+    if len(matches) > 1:
+        errors.append("ASSIGNMENT_AMBIGUOUS")
+        decision = DECISION_BLOCKED
+    elif len(matches) == 1:
+        matched = matches[0]
+        if live.Week9LiveCanvas._assignment_matches(matched, settings, description):
+            decision = DECISION_ALREADY_SATISFIED
+        else:
+            errors.append("ASSIGNMENT_CONTENT_CONFLICT")
+            decision = DECISION_BLOCKED
+    else:
+        decision = DECISION_NOT_APPLIED
+    return {
+        "stateSha256": sha_payload({
+            "courseId": int(course_id), "title": title, "assignments": stable,
+        }),
+        "assignments": stable,
+        "matchedAssignmentId": str((matched or {}).get("id") or "") or None,
+        "decision": decision,
+        "errors": errors,
+    }
+
+
+def classify_canvas_announcement_state(
+    canvas: live.Week9LiveCanvas,
+    *,
+    course_id: int,
+    title: str,
+    message: str,
+    schedule_utc: str | None,
+    published: bool,
+) -> dict[str, Any]:
+    """Read-only reconciliation of one possibly-created announcement."""
+    matches = [
+        record for record in canvas.list_announcements(course_id)
+        if str(record.get("title")) == str(title)
+    ]
+    stable = [{
+        "id": str(record.get("id") or ""),
+        "title": record.get("title"),
+        "messageSha256": hashlib.sha256(str(record.get("message") or "").encode("utf-8")).hexdigest(),
+        "delayedPostAt": record.get("delayed_post_at"),
+        "postedAt": record.get("posted_at"),
+        "published": record.get("published"),
+    } for record in matches]
+    errors: list[str] = []
+    matched = None
+    if len(matches) > 1:
+        errors.append("ANNOUNCEMENT_AMBIGUOUS")
+        decision = DECISION_BLOCKED
+    elif len(matches) == 1:
+        matched = matches[0]
+        message_matches = (
+            hashlib.sha256(str(matched.get("message") or "").encode("utf-8")).hexdigest()
+            == hashlib.sha256(str(message).encode("utf-8")).hexdigest()
+            or live.semantic_page_match(matched.get("message"), message)
+        )
+        if (
+            message_matches
+            and live._same_instant(matched.get("delayed_post_at"), schedule_utc)
+            and matched.get("published") is bool(published)
+        ):
+            decision = DECISION_ALREADY_SATISFIED
+        else:
+            errors.append("ANNOUNCEMENT_CONTENT_CONFLICT")
+            decision = DECISION_BLOCKED
+    else:
+        decision = DECISION_NOT_APPLIED
+    return {
+        "stateSha256": sha_payload({
+            "courseId": int(course_id), "title": str(title), "announcements": stable,
+        }),
+        "announcements": stable,
+        "matchedAnnouncementId": str((matched or {}).get("id") or "") or None,
+        "decision": decision,
+        "errors": errors,
+    }
+
+
 def ledger_evidence(ledger_root: str | Path) -> dict[str, Any]:
     """Read the original ledger and audit chain without modifying them."""
     root = Path(ledger_root)
@@ -620,6 +791,228 @@ def reconcile_unknown_file(
     return {**report, "reportPath": str(report_path)}
 
 
+def reconcile_unknown_page(
+    canvas: live.Week9LiveCanvas,
+    *,
+    descriptor_id: str,
+    course_id: int,
+    page_id: str,
+    payload: str,
+    before_sha256: str,
+    expected_title: str,
+    expected_slug: str,
+    ledger_root: str | Path,
+    out_dir: str | Path,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Reconcile one ``UNKNOWN`` page body update and write an audit record."""
+    evidence_before = ledger_evidence(ledger_root)
+    if descriptor_id not in evidence_before["unknownDescriptors"]:
+        raise RecoveryError(
+            f"{descriptor_id} is not UNKNOWN in the original ledger",
+            code="RECOVERY_NOT_REQUIRED",
+        )
+    observed = classify_canvas_page_state(
+        canvas, course_id=course_id, page_id=page_id, payload=payload,
+        before_sha256=before_sha256, expected_title=expected_title,
+        expected_slug=expected_slug,
+    )
+    intended_path = f"page:{page_id}"
+    report = _seal_report({
+        "schemaVersion": SCHEMA_VERSION,
+        "kind": KIND,
+        "descriptorId": str(descriptor_id),
+        "courseId": int(course_id),
+        "intendedPath": intended_path,
+        "expectedRootFolderId": None,
+        "content": {
+            "kind": "page",
+            "pageId": str(page_id),
+            "payloadSha256": observed.get("payloadSha256"),
+            "beforeSha256": str(before_sha256),
+            "title": str(expected_title),
+            "slug": str(expected_slug),
+        },
+        "createdAt": (now or datetime.now(timezone.utc)).isoformat(),
+        "decision": observed["decision"],
+        "allowedToProceed": observed["decision"] in ALLOW_PROCEED,
+        "ledger": evidence_before,
+        "canvas": observed,
+        "originalLedgerEntry": evidence_before["entries"].get(str(descriptor_id)),
+        "preservedArtifacts": [],
+        "action": {
+            "deleteOrRelocateMisplaced": False,
+            "reuseConsumedCapability": False,
+            "retryInOriginalLedger": False,
+            "requiresNewReleaseEpoch": True,
+        },
+    })
+    root = _recovery_root(out_dir)
+    report_path = _write_recovery_report(root, str(descriptor_id), report)
+    after = ledger_evidence(ledger_root)
+    if (
+        after["ledgerSha256"] != evidence_before["ledgerSha256"]
+        or after["auditSha256"] != evidence_before["auditSha256"]
+    ):
+        raise RecoveryError(
+            "the original ledger changed during reconciliation; no recovery may proceed",
+            code="RECOVERY_LEDGER_CHANGED",
+        )
+    _journal_append(root, {
+        "descriptorId": str(descriptor_id),
+        "report": report_path.name,
+        "reportSha256": report["reportSha256"],
+        "decision": report["decision"],
+        "at": report["createdAt"],
+    })
+    return {**report, "reportPath": str(report_path)}
+
+
+def reconcile_unknown_assignment(
+    canvas: live.Week9LiveCanvas,
+    *,
+    descriptor_id: str,
+    course_id: int,
+    settings: dict[str, Any],
+    description: str,
+    ledger_root: str | Path,
+    out_dir: str | Path,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Reconcile one ``UNKNOWN`` assignment create and write an audit record."""
+    evidence_before = ledger_evidence(ledger_root)
+    if descriptor_id not in evidence_before["unknownDescriptors"]:
+        raise RecoveryError(
+            f"{descriptor_id} is not UNKNOWN in the original ledger",
+            code="RECOVERY_NOT_REQUIRED",
+        )
+    observed = classify_canvas_assignment_state(
+        canvas, course_id=course_id, settings=settings, description=description,
+    )
+    title = str(settings.get("title") or "")
+    intended_path = f"assignment:{title}"
+    report = _seal_report({
+        "schemaVersion": SCHEMA_VERSION,
+        "kind": KIND,
+        "descriptorId": str(descriptor_id),
+        "courseId": int(course_id),
+        "intendedPath": intended_path,
+        "expectedRootFolderId": None,
+        "content": {
+            "kind": "assignment",
+            "title": title,
+            "settingsSha256": sha_payload(settings),
+            "descriptionSha256": hashlib.sha256(str(description).encode("utf-8")).hexdigest(),
+        },
+        "createdAt": (now or datetime.now(timezone.utc)).isoformat(),
+        "decision": observed["decision"],
+        "allowedToProceed": observed["decision"] in ALLOW_PROCEED,
+        "ledger": evidence_before,
+        "canvas": observed,
+        "originalLedgerEntry": evidence_before["entries"].get(str(descriptor_id)),
+        "preservedArtifacts": [],
+        "action": {
+            "deleteOrRelocateMisplaced": False,
+            "reuseConsumedCapability": False,
+            "retryInOriginalLedger": False,
+            "requiresNewReleaseEpoch": True,
+        },
+    })
+    root = _recovery_root(out_dir)
+    report_path = _write_recovery_report(root, str(descriptor_id), report)
+    after = ledger_evidence(ledger_root)
+    if (
+        after["ledgerSha256"] != evidence_before["ledgerSha256"]
+        or after["auditSha256"] != evidence_before["auditSha256"]
+    ):
+        raise RecoveryError(
+            "the original ledger changed during reconciliation; no recovery may proceed",
+            code="RECOVERY_LEDGER_CHANGED",
+        )
+    _journal_append(root, {
+        "descriptorId": str(descriptor_id),
+        "report": report_path.name,
+        "reportSha256": report["reportSha256"],
+        "decision": report["decision"],
+        "at": report["createdAt"],
+    })
+    return {**report, "reportPath": str(report_path)}
+
+
+def reconcile_unknown_announcement(
+    canvas: live.Week9LiveCanvas,
+    *,
+    descriptor_id: str,
+    course_id: int,
+    title: str,
+    message: str,
+    schedule_utc: str | None,
+    published: bool,
+    ledger_root: str | Path,
+    out_dir: str | Path,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Reconcile one ``UNKNOWN`` announcement create and write an audit record."""
+    evidence_before = ledger_evidence(ledger_root)
+    if descriptor_id not in evidence_before["unknownDescriptors"]:
+        raise RecoveryError(
+            f"{descriptor_id} is not UNKNOWN in the original ledger",
+            code="RECOVERY_NOT_REQUIRED",
+        )
+    observed = classify_canvas_announcement_state(
+        canvas, course_id=course_id, title=title, message=message,
+        schedule_utc=schedule_utc, published=published,
+    )
+    intended_path = f"announcement:{title}"
+    report = _seal_report({
+        "schemaVersion": SCHEMA_VERSION,
+        "kind": KIND,
+        "descriptorId": str(descriptor_id),
+        "courseId": int(course_id),
+        "intendedPath": intended_path,
+        "expectedRootFolderId": None,
+        "content": {
+            "kind": "announcement",
+            "title": str(title),
+            "messageSha256": hashlib.sha256(str(message).encode("utf-8")).hexdigest(),
+            "scheduleUtc": str(schedule_utc) if schedule_utc else None,
+            "published": bool(published),
+        },
+        "createdAt": (now or datetime.now(timezone.utc)).isoformat(),
+        "decision": observed["decision"],
+        "allowedToProceed": observed["decision"] in ALLOW_PROCEED,
+        "ledger": evidence_before,
+        "canvas": observed,
+        "originalLedgerEntry": evidence_before["entries"].get(str(descriptor_id)),
+        "preservedArtifacts": [],
+        "action": {
+            "deleteOrRelocateMisplaced": False,
+            "reuseConsumedCapability": False,
+            "retryInOriginalLedger": False,
+            "requiresNewReleaseEpoch": True,
+        },
+    })
+    root = _recovery_root(out_dir)
+    report_path = _write_recovery_report(root, str(descriptor_id), report)
+    after = ledger_evidence(ledger_root)
+    if (
+        after["ledgerSha256"] != evidence_before["ledgerSha256"]
+        or after["auditSha256"] != evidence_before["auditSha256"]
+    ):
+        raise RecoveryError(
+            "the original ledger changed during reconciliation; no recovery may proceed",
+            code="RECOVERY_LEDGER_CHANGED",
+        )
+    _journal_append(root, {
+        "descriptorId": str(descriptor_id),
+        "report": report_path.name,
+        "reportSha256": report["reportSha256"],
+        "decision": report["decision"],
+        "at": report["createdAt"],
+    })
+    return {**report, "reportPath": str(report_path)}
+
+
 def load_recovery_records(out_dir: str | Path, descriptor_id: str) -> list[dict[str, Any]]:
     root = Path(out_dir) / "recovery"
     if not root.is_dir():
@@ -650,6 +1043,7 @@ def assert_recovery_allows_proceed(
     ledger_root: str | Path,
     out_dir: str | Path,
     file_target: dict[str, Any] | None = None,
+    content_target: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Require a fresh, matching recovery decision before a corrected run."""
     evidence = ledger_evidence(ledger_root)
@@ -719,6 +1113,32 @@ def assert_recovery_allows_proceed(
             "recovery record descriptor kind does not match the authorized target",
             code="RECOVERY_RECORD_INVALID",
         )
+    if content_target is not None and file_target is not None:
+        raise RecoveryError(
+            "recovery record cannot be both a file and a content operation",
+            code="RECOVERY_RECORD_INVALID",
+        )
+    if content_target is not None:
+        recorded_content = record.get("content")
+        kind = str(content_target.get("kind") or "")
+        fields = {
+            "page": ("kind", "pageId", "payloadSha256", "beforeSha256", "title", "slug"),
+            "assignment": ("kind", "title", "settingsSha256", "descriptionSha256"),
+            "announcement": ("kind", "title", "messageSha256", "scheduleUtc", "published"),
+        }.get(kind)
+        if fields is None:
+            raise RecoveryError(
+                "recovery record content kind is not supported",
+                code="RECOVERY_RECORD_INVALID",
+            )
+        if not isinstance(recorded_content, dict) or any(
+            str(recorded_content.get(key)) != str(content_target.get(key))
+            for key in fields
+        ):
+            raise RecoveryError(
+                "recovery record was written for a different content target",
+                code="RECOVERY_RECORD_INVALID",
+            )
     if file_target is not None:
         recorded_file = record.get("file")
         if not isinstance(recorded_file, dict) or any(
@@ -745,7 +1165,36 @@ def assert_recovery_allows_proceed(
             f"recovery for {descriptor_id} is {record.get('decision')}; a human must resolve the conflict",
             code="RECOVERY_BLOCKED",
         )
-    if file_target is not None:
+    if content_target is not None:
+        kind = str(content_target.get("kind") or "")
+        if kind == "page":
+            observed = classify_canvas_page_state(
+                canvas, course_id=course_id, page_id=str(content_target.get("pageId")),
+                payload=str(content_target.get("payload") or ""),
+                before_sha256=str(content_target.get("beforeSha256")),
+                expected_title=str(content_target.get("title")),
+                expected_slug=str(content_target.get("slug")),
+            )
+        elif kind == "assignment":
+            observed = classify_canvas_assignment_state(
+                canvas, course_id=course_id,
+                settings=dict(content_target.get("settings") or {}),
+                description=str(content_target.get("description") or ""),
+            )
+        elif kind == "announcement":
+            observed = classify_canvas_announcement_state(
+                canvas, course_id=course_id,
+                title=str(content_target.get("title")),
+                message=str(content_target.get("message") or ""),
+                schedule_utc=content_target.get("scheduleUtc"),
+                published=bool(content_target.get("published")),
+            )
+        else:
+            raise RecoveryError(
+                "recovery record content kind is not supported",
+                code="RECOVERY_RECORD_INVALID",
+            )
+    elif file_target is not None:
         observed = classify_canvas_file_state(
             canvas, course_id=course_id, intended_path=intended_path,
             expected_root_id=expected_root_id,

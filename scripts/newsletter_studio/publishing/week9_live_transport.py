@@ -29,6 +29,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from typing import Any, Callable
 
 from scripts.canvas_llm_phase22 import safe_http
@@ -226,6 +227,122 @@ class ArmedCapability:
 
 def _body_hash(body: Any) -> str:
     return sha_text("" if body is None else str(body))
+
+
+_SKIP_TAGS = frozenset({"script", "style", "link", "meta", "noscript", "template"})
+_VOID_TAGS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    "meta", "param", "source", "track", "wbr",
+})
+_FILE_REF_RE = re.compile(r"/files/(\d+)(?:/|(?:\?|$))")
+
+
+def _canonical_ref(value: Any) -> str:
+    """Canonical file/content reference, ignoring Canvas URL decoration."""
+    text = str(value or "")
+    match = _FILE_REF_RE.search(text)
+    if match:
+        return f"file:{match.group(1)}"
+    return text
+
+
+def _normalize_text(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "").replace("\u00a0", " ")).strip()
+
+
+class _SemanticHTMLParser(HTMLParser):
+    """Extract the user-visible content Canvas must preserve on readback."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._stack: list[tuple[str, bool]] = []
+        self._skip = 0
+        self.text: list[str] = []
+        self.links: list[tuple[str, str]] = []
+        self.images: list[tuple[str, str]] = []
+        self.headings: list[tuple[str, str]] = []
+        self.sections: list[str] = []
+        self._heading: tuple[str, list[str]] | None = None
+        self._anchor: tuple[str, list[str]] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        values = {name.lower(): (value or "") for name, value in attrs}
+        hidden = values.get("aria-hidden", "").lower() == "true"
+        section_id = values.get("data-hn-section")
+        if section_id:
+            self.sections.append(section_id)
+        if tag not in _VOID_TAGS:
+            self._stack.append((tag, hidden))
+        if (hidden or tag in _SKIP_TAGS) and tag not in _VOID_TAGS:
+            self._skip += 1
+        if self._skip:
+            return
+        if tag == "a":
+            self._anchor = (_canonical_ref(values.get("href", "")), [])
+        elif tag == "img":
+            self.images.append((_canonical_ref(values.get("src", "")), _normalize_text(values.get("alt", ""))))
+        elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            self._heading = (tag, [])
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag == "a" and self._anchor is not None:
+            href, parts = self._anchor
+            self.links.append((href, _normalize_text("".join(parts))))
+            self._anchor = None
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6") and self._heading is not None:
+            heading, parts = self._heading
+            self.headings.append((heading, _normalize_text("".join(parts))))
+            self._heading = None
+        for index in range(len(self._stack) - 1, -1, -1):
+            open_tag, hidden = self._stack[index]
+            if open_tag != tag:
+                continue
+            del self._stack[index:]
+            if hidden or tag in _SKIP_TAGS:
+                self._skip = max(0, self._skip - 1)
+            return
+
+    def handle_data(self, data: str) -> None:
+        if self._skip:
+            return
+        self.text.append(data)
+        if self._anchor is not None:
+            self._anchor[1].append(data)
+        if self._heading is not None:
+            self._heading[1].append(data)
+
+
+def semantic_html_fingerprint(fragment: Any) -> dict[str, Any]:
+    """Stable content fingerprint tolerant of Canvas sanitization.
+
+    Canvas injects its global stylesheet, strips some CSS declarations, and
+    rewrites file URLs to the course-scoped form. Those transformations do not
+    change the instructions a family reads. The fingerprint therefore compares
+    normalized visible text, headings, anchors, image file ids/alt text and
+    section identity, while ignoring decoration, scripts, styles and URL
+    decoration.
+    """
+    parser = _SemanticHTMLParser()
+    parser.feed("" if fragment is None else str(fragment))
+    parser.close()
+    return {
+        "text": _normalize_text("".join(parser.text)),
+        "headings": parser.headings,
+        "links": sorted(parser.links, key=lambda item: (item[1], item[0])),
+        "images": sorted(parser.images, key=lambda item: (item[0], item[1])),
+        "sections": parser.sections,
+    }
+
+
+def semantic_page_match(left: Any, right: Any) -> bool:
+    """True when two page bodies carry the same visible content."""
+    return semantic_html_fingerprint(left) == semantic_html_fingerprint(right)
 
 
 def _utc_now() -> datetime:
@@ -1111,7 +1228,15 @@ class Week9LiveCanvas:
             "wiki_page[published]": "true",
         })
         after = self.get_page(course_id, page_id)
-        if _body_hash(after.get("body")) != armed.payloadSha256:
+        after_body = str(after.get("body") or "")
+        if sha_text(after_body) == armed.payloadSha256:
+            readback_mode = "exact"
+        elif semantic_page_match(after_body, body):
+            # Canvas sanitizes stored HTML (injected global stylesheet, removed
+            # unsupported CSS, course-scoped file URLs). The visible content,
+            # headings, links, image ids and sections are unchanged.
+            readback_mode = "semantic"
+        else:
             raise Week9LiveError("page readback body hash does not match the write", code="READBACK_MISMATCH", status=409)
         if str(after.get("title")) != str(target.get("title")):
             raise Week9LiveError("page readback title changed unexpectedly", code="READBACK_TITLE_CHANGED", status=409)
@@ -1125,6 +1250,7 @@ class Week9LiveCanvas:
             "title": after.get("title"),
             "published": after.get("published"),
             "bodySha256": _body_hash(after.get("body")),
+            "readbackMode": readback_mode,
         }
         self._record(receipt)
         return receipt
@@ -1523,6 +1649,7 @@ class Week9LiveCanvas:
             points_value = float(points) if points is not None else -1.0
         except (TypeError, ValueError):
             points_value = -1.0
+        recorded_description = str(record.get("description") or "")
         return (
             str(record.get("assignment_group_id")) == str(settings["assignmentGroupId"])
             and points_value == float(settings["pointsPossible"])
@@ -1531,7 +1658,10 @@ class Week9LiveCanvas:
             and _same_instant(record.get("due_at"), settings["dueAt"])
             and record.get("published") is True
             and bool(record.get("omit_from_final_grade")) is bool(settings["omitFromFinalGrade"])
-            and str(record.get("description") or "") == str(description or "")
+            and (
+                recorded_description == str(description or "")
+                or semantic_page_match(recorded_description, description)
+            )
         )
 
     # ------------------------------------------------------------------
@@ -1593,12 +1723,20 @@ class Week9LiveCanvas:
         readback = self.get_announcement(course_id, str(topic_id))
         if readback.get("is_announcement") is not True:
             raise Week9LiveError("created object is not an announcement", code="NOT_AN_ANNOUNCEMENT", status=409)
-        if str(readback.get("title")) != title or str(readback.get("message") or "") != message:
+        if str(readback.get("title")) != title or not (
+            str(readback.get("message") or "") == message
+            or semantic_page_match(readback.get("message"), message)
+        ):
             raise Week9LiveError("announcement readback does not match the write", code="READBACK_MISMATCH", status=409)
         if not _same_instant(readback.get("delayed_post_at"), delayed_post_at):
             raise Week9LiveError("announcement readback schedule does not match", code="READBACK_SCHEDULE_MISMATCH", status=409)
-        if delayed_post_at and readback.get("posted_at") is not None:
-            raise Week9LiveError("scheduled announcement was posted immediately", code="SCHEDULE_NOT_HELD", status=409)
+        if delayed_post_at:
+            when = _parse_ts(readback.get("delayed_post_at"))
+            if when is None or when <= self._clock():
+                raise Week9LiveError(
+                    "scheduled announcement did not retain a future schedule",
+                    code="SCHEDULE_NOT_HELD", status=409,
+                )
         receipt = {
             "operation": "CREATE_ANNOUNCEMENT",
             "courseId": course_id,
@@ -1635,7 +1773,10 @@ class Week9LiveCanvas:
             "message": message,
         })
         after = self.get_announcement(course_id, announcement_id)
-        if str(after.get("title")) != title or sha_text(str(after.get("message") or "")) != armed.payloadSha256:
+        if str(after.get("title")) != title or not (
+            sha_text(str(after.get("message") or "")) == armed.payloadSha256
+            or semantic_page_match(after.get("message"), message)
+        ):
             raise Week9LiveError("announcement readback does not match the update", code="READBACK_MISMATCH", status=409)
         receipt = {
             "operation": "UPDATE_ANNOUNCEMENT",
@@ -1671,8 +1812,12 @@ class Week9LiveCanvas:
         after = self.get_announcement(course_id, announcement_id)
         if not _same_instant(after.get("delayed_post_at"), delayed_post_at):
             raise Week9LiveError("announcement readback schedule does not match", code="READBACK_SCHEDULE_MISMATCH", status=409)
-        if after.get("posted_at") is not None:
-            raise Week9LiveError("scheduled announcement was posted immediately", code="SCHEDULE_NOT_HELD", status=409)
+        when = _parse_ts(after.get("delayed_post_at"))
+        if when is None or when <= self._clock():
+            raise Week9LiveError(
+                "scheduled announcement did not retain a future schedule",
+                code="SCHEDULE_NOT_HELD", status=409,
+            )
         receipt = {
             "operation": "SCHEDULE_ANNOUNCEMENT",
             "courseId": course_id,

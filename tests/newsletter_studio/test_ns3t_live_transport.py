@@ -209,6 +209,18 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
         fields = urllib.parse.parse_qs(body.decode("utf-8"), keep_blank_values=True)
         if "wiki_page[body]" in fields:
             page["body"] = fields["wiki_page[body]"][0]
+            if self.state.behaviors.get("sanitize_page_body"):
+                page["body"] = (
+                    '<link rel="stylesheet" href="https://instructure-uploads.s3.amazonaws.com/canvas_global_app.css">'
+                    + page["body"].replace("-webkit-text-size-adjust:100%;", "")
+                    .replace(";break-inside:avoid;page-break-inside:avoid", "")
+                    .replace("opacity:0.75;", "")
+                )
+                page["body"] = page["body"].replace(
+                    "/files/", f"/courses/{course}/files/"
+                )
+            if self.state.behaviors.get("corrupt_page_body"):
+                page["body"] = page["body"].replace("approved", "different")
         if fields.get("wiki_page[front_page]", ["false"])[0] == "true":
             for other in self.state.pages[course].values():
                 other["front_page"] = other["page_id"] == page_id
@@ -410,6 +422,14 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
             "published": fields.get("assignment[published]", ["false"])[0] == "true",
             "omit_from_final_grade": fields.get("assignment[omit_from_final_grade]", ["false"])[0] == "true",
         }
+        if self.state.behaviors.get("sanitize_assignment_description"):
+            record["description"] = (
+                '<link rel="stylesheet" href="https://instructure-uploads.s3.amazonaws.com/canvas_global_app.css">'
+                + record["description"]
+                + '<script src="https://instructure-uploads.s3.amazonaws.com/canvas_global_app.js"></script>'
+            )
+        if self.state.behaviors.get("corrupt_assignment_description"):
+            record["description"] = "<p>Different instructions.</p>"
         self.state._next_assignment += 1
         self.state.assignments.setdefault(course, []).append(record)
         self._send(201, record)
@@ -438,8 +458,18 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
             "is_announcement": True,
             "published": fields.get("published", ["true"])[0] == "true",
             "delayed_post_at": fields.get("delayed_post_at", [None])[0],
-            "posted_at": None if fields.get("delayed_post_at") else NOW.isoformat(),
+            "posted_at": (
+                NOW.isoformat()
+                if fields.get("delayed_post_at", [None])[0] is None
+                or self.state.behaviors.get("canvas_sets_posted_at_for_delayed")
+                else None
+            ),
         }
+        if self.state.behaviors.get("sanitize_announcement_message"):
+            topic["message"] = (
+                '<link rel="stylesheet" href="https://instructure-uploads.s3.amazonaws.com/canvas_global_app.css">'
+                + topic["message"]
+            )
         self.state.topics.setdefault(course, {})[topic_id] = topic
         if self.state.behaviors.get("mutate_then_fail"):
             return self._send(500, {"error": "ambiguous"})
@@ -634,6 +664,30 @@ class TestProductionTransport(NS3TBase):
         self.assertEqual(fields["wiki_page[published]"][0], "true")
         self.assertIn("authorization", put[0]["headers"])
 
+    def test_page_readback_accepts_canvas_sanitization_of_decoration(self):
+        body = (
+            '<div style="opacity:0.75;-webkit-text-size-adjust:100%;">'
+            '<h1>Week 9</h1><p>approved</p></div>'
+        )
+        self.server.state.behaviors["sanitize_page_body"] = True
+        record = self.issue(scope=live.PAGE_BODY_UPDATE, target=self.page_target(),
+                            payload_sha256=sha_text(body), before=sha_text("<p>placeholder</p>"))
+        self.arm(record)
+        receipt = self.client.update_page_body(COURSE, "798083", body)
+        self.assertEqual(receipt["readbackMode"], "semantic")
+        self.assertNotEqual(receipt["bodySha256"], sha_text(body))
+
+    def test_page_readback_rejects_a_semantic_content_change(self):
+        body = "<h1>Week 9</h1><p>approved</p>"
+        self.server.state.behaviors["corrupt_page_body"] = True
+        record = self.issue(scope=live.PAGE_BODY_UPDATE, target=self.page_target(),
+                            payload_sha256=sha_text(body), before=sha_text("<p>placeholder</p>"))
+        self.arm(record)
+        with self.assertRaises(live.Week9LiveError) as ctx:
+            self.client.update_page_body(COURSE, "798083", body)
+        self.assertEqual(ctx.exception.code, "READBACK_MISMATCH")
+        self.assertTrue(self.client.write_attempted())
+
     def test_page_update_without_capability_makes_no_request(self):
         with self.assertRaises(live.Week9LiveError) as ctx:
             self.client.update_page_body(COURSE, "798083", "<p>x</p>")
@@ -808,6 +862,37 @@ class TestProductionTransport(NS3TBase):
         posts = [r for r in self.server.state.requests if r["method"] == "POST" and r["path"].endswith("/assignments")]
         self.assertEqual(len(posts), 1)
 
+    def test_assignment_readback_accepts_canvas_description_injection(self):
+        settings = self.assignment_settings()
+        target = self.assignment_target(settings)
+        self.server.state.behaviors["sanitize_assignment_description"] = True
+        record = self.issue(scope=live.ASSIGNMENT_CREATE, target=target,
+                            payload_sha256=sha_payload(settings))
+        self.arm(record)
+        receipt = self.client.create_assignment(
+            COURSE, title=settings["title"], description=settings["description"],
+            assignment_group_id="60321", assignment_group="Math 5", points=100,
+            grading_type="percent", submission_types=["on_paper"], due_at=settings["dueAt"],
+            published=True, omit_from_final_grade=False,
+        )
+        self.assertEqual(receipt["title"], settings["title"])
+
+    def test_assignment_readback_rejects_a_real_description_change(self):
+        settings = self.assignment_settings()
+        target = self.assignment_target(settings)
+        self.server.state.behaviors["corrupt_assignment_description"] = True
+        record = self.issue(scope=live.ASSIGNMENT_CREATE, target=target,
+                            payload_sha256=sha_payload(settings))
+        self.arm(record)
+        with self.assertRaises(live.Week9LiveError) as ctx:
+            self.client.create_assignment(
+                COURSE, title=settings["title"], description=settings["description"],
+                assignment_group_id="60321", assignment_group="Math 5", points=100,
+                grading_type="percent", submission_types=["on_paper"], due_at=settings["dueAt"],
+                published=True, omit_from_final_grade=False,
+            )
+        self.assertEqual(ctx.exception.code, "READBACK_MISMATCH")
+
     def test_assignment_wrong_group_fails_before_write(self):
         settings = self.assignment_settings(title="X", group_id=9999, description="")
         target = self.assignment_target(settings)
@@ -866,6 +951,35 @@ class TestProductionTransport(NS3TBase):
         self.arm(r2)
         scheduled = self.client.schedule_announcement(COURSE, receipt["announcementId"], new_schedule)
         self.assertEqual(scheduled["delayedPostAt"], new_schedule)
+
+    def test_announcement_readback_accepts_canvas_stylesheet_injection(self):
+        message = "<p>Week 9</p>"
+        target = {"title": "Math - Week 9", "messageSha256": sha_text(message), "published": True}
+        self.server.state.behaviors["sanitize_announcement_message"] = True
+        record = self.issue(scope=live.ANNOUNCEMENT_CREATE, target=target,
+                            payload_sha256=sha_text(message))
+        self.arm(record)
+        receipt = self.client.create_announcement(
+            COURSE, title=target["title"], message=message, delayed_post_at=None, published=True,
+        )
+        self.assertEqual(receipt["title"], target["title"])
+        self.assertIsNotNone(receipt["postedAt"])
+
+    def test_scheduled_announcement_with_canvas_posted_at_is_accepted(self):
+        message = "<p>Future reminder</p>"
+        schedule = "2026-12-14T21:00:00+00:00"
+        target = {"title": "Future Reminder", "messageSha256": sha_text(message),
+                  "scheduleUtc": schedule, "published": True}
+        self.server.state.behaviors["canvas_sets_posted_at_for_delayed"] = True
+        record = self.issue(scope=live.ANNOUNCEMENT_CREATE, target=target,
+                            payload_sha256=sha_text(message), schedule=schedule)
+        self.arm(record)
+        receipt = self.client.create_announcement(
+            COURSE, title=target["title"], message=message,
+            delayed_post_at=schedule, published=True,
+        )
+        self.assertEqual(receipt["delayedPostAt"], schedule)
+        self.assertIsNotNone(receipt["postedAt"])
 
     def test_announcement_schedule_in_past_is_rejected(self):
         self.server.state.topics.setdefault(COURSE, {})["4001"] = {

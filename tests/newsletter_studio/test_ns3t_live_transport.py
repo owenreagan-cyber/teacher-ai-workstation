@@ -1088,6 +1088,28 @@ class TestExecutor(NS3TBase):
         auth.consume_capability(record2, replay_authority=self.replay,
                                 public_key_path=self.public, now=NOW)
 
+    def test_capability_is_archived_after_consumption(self):
+        body = "<p>x</p>"
+        record = self.issue(scope=live.PAGE_BODY_UPDATE, target=self.page_target(),
+                            payload_sha256=sha_text(body), before=sha_text("<p>placeholder</p>"))
+        auth.consume_capability(record, replay_authority=self.replay,
+                                public_key_path=self.public, now=NOW)
+        self.assertFalse(auth.capability_path(record["capabilityId"]).exists())
+
+    def test_audit_log_is_hash_chained(self):
+        executor = self._executor()
+        executor.execute(self._page_op())
+        lines = [json.loads(line) for line in executor.ledger.audit_path.read_text().splitlines()]
+        self.assertGreaterEqual(len(lines), 2)
+        previous = "0" * 64
+        for line in lines:
+            self.assertEqual(line["prev"], previous)
+            expected = hashlib.sha256(
+                (previous + json.dumps(line["entry"], sort_keys=True)).encode()
+            ).hexdigest()
+            self.assertEqual(line["hash"], expected)
+            previous = line["hash"]
+
     def test_ledger_rejects_a_different_release_binding(self):
         manifest = self.tmp / "manifest.json"
         manifest.write_text(json.dumps({"release": "test"}), encoding="utf-8")

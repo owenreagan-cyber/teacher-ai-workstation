@@ -1,0 +1,485 @@
+"""Guarded live Stage C (content) release runner for the Q2W9 frozen plan.
+
+The runner is deliberately manifest-driven. It accepts one frozen JSON manifest
+whose descriptors name the exact pages, assignments, announcements and Front
+Pages approved for the release. It never invents a target, title, date or body.
+
+Safety properties enforced here, not by operator discipline:
+
+* Only the content stage scopes and courses are accepted.
+* Page bodies are backed up before any live mutation.
+* A past or malformed announcement schedule is marked ``BLOCKED`` and removed
+  from the executable set. It is never posted immediately and no new date is
+  generated.
+* Existing assignments/announcements are reconciled read-only first. A conflict
+  is refused, never overwritten or duplicated.
+* Front Page changes require the frozen before-state.
+* Every write still goes through the signed capability, replay authority and
+  independent readback in :mod:`week9_live_release`.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from scripts.newsletter_studio.publishing import (
+    release_scope as scope_module,
+    week9_live_release as release,
+    week9_live_transport as live,
+)
+from scripts.newsletter_studio.publishing.models import (
+    PublishingError,
+    atomic_write,
+    sha_payload,
+    sha_text,
+)
+
+PASS = "PASS"
+WARN = "WARN"
+FAIL = "FAIL"
+SAFE_DESCRIPTOR_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+class ContentReleaseError(PublishingError):
+    def __init__(self, message: str, *, code: str = "CONTENT_RELEASE_ERROR") -> None:
+        super().__init__(message, code=code, status=409)
+
+
+def _utc_iso(value: datetime | None = None) -> str:
+    return (value or datetime.now(timezone.utc)).isoformat()
+
+
+def _parse_ts(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _safe_name(value: str) -> str:
+    return SAFE_DESCRIPTOR_RE.sub("_", str(value)).strip("._") or "entry"
+
+
+def load_manifest(path: str | Path) -> dict[str, Any]:
+    target = Path(path)
+    try:
+        document = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ContentReleaseError("frozen content manifest is unreadable", code="MANIFEST_UNREADABLE") from exc
+    if not isinstance(document, dict):
+        raise ContentReleaseError("frozen content manifest is malformed", code="MANIFEST_INVALID")
+    descriptors = document.get("descriptors")
+    if not isinstance(descriptors, list) or not descriptors:
+        raise ContentReleaseError("frozen content manifest has no descriptors", code="MANIFEST_INVALID")
+    return document
+
+
+def _payload_path(manifest_path: Path, entry: dict[str, Any]) -> Path:
+    raw = entry.get("payloadFile")
+    if not raw:
+        raise ContentReleaseError(
+            f"{entry.get('descriptorId')} has no payloadFile", code="MANIFEST_INVALID",
+        )
+    candidate = (manifest_path.parent / str(raw)).resolve()
+    root = manifest_path.parent.resolve()
+    if root not in candidate.parents and candidate != root:
+        raise ContentReleaseError("payload path escapes the frozen manifest directory", code="MANIFEST_INVALID")
+    if not candidate.is_file():
+        raise ContentReleaseError(f"payload file is missing: {raw}", code="PAYLOAD_MISSING")
+    return candidate
+
+
+def _entry_payload(manifest_path: Path, entry: dict[str, Any]) -> Any:
+    scope = str(entry.get("scope") or "")
+    target = dict(entry.get("target") or {})
+    if scope == live.PAGE_BODY_UPDATE:
+        return _payload_path(manifest_path, entry).read_text(encoding="utf-8")
+    if scope == live.COURSE_FILE_UPLOAD:
+        return _payload_path(manifest_path, entry).read_bytes()
+    if scope == live.ANNOUNCEMENT_CREATE:
+        return _payload_path(manifest_path, entry).read_text(encoding="utf-8")
+    if scope == live.ASSIGNMENT_CREATE:
+        settings = target.get("settings")
+        if not isinstance(settings, dict):
+            raise ContentReleaseError("assignment settings are missing", code="MANIFEST_INVALID")
+        return str(settings.get("description") or "")
+    if scope == live.FRONT_PAGE_SELECTION:
+        return None
+    raise ContentReleaseError(f"scope {scope} is not part of the content stage", code="SCOPE_NOT_ALLOWED")
+
+
+def _payload_hash(scope: str, payload: Any, entry: dict[str, Any]) -> str:
+    if scope == live.PAGE_BODY_UPDATE:
+        return sha_text(str(payload))
+    if scope == live.ASSIGNMENT_CREATE:
+        return sha_payload(dict((entry.get("target") or {}).get("settings") or {}))
+    if scope == live.ANNOUNCEMENT_CREATE:
+        return sha_text(str(payload))
+    if scope == live.FRONT_PAGE_SELECTION:
+        return sha_payload({"descriptorId": str(entry.get("descriptorId") or "")})
+    raise ContentReleaseError(f"scope {scope} has no content payload hash", code="SCOPE_NOT_ALLOWED")
+
+
+def build_operations(manifest_path: str | Path, manifest: dict[str, Any]) -> tuple[list[release.Operation], dict[str, Any]]:
+    """Validate the frozen manifest and build the exact executable operations."""
+    path = Path(manifest_path)
+    operations: list[release.Operation] = []
+    blocked: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in manifest["descriptors"]:
+        if not isinstance(entry, dict):
+            raise ContentReleaseError("descriptor is malformed", code="MANIFEST_INVALID")
+        descriptor_id = str(entry.get("descriptorId") or "")
+        scope = str(entry.get("scope") or "")
+        if not descriptor_id or descriptor_id in seen:
+            raise ContentReleaseError("descriptor id is missing or repeated", code="MANIFEST_INVALID")
+        seen.add(descriptor_id)
+        if scope not in scope_module.CONTENT_SCOPES:
+            raise ContentReleaseError(f"{scope} is not a content-stage scope", code="SCOPE_NOT_ALLOWED")
+        try:
+            course_id = int(entry.get("courseId"))
+        except (TypeError, ValueError) as exc:
+            raise ContentReleaseError("descriptor course is invalid", code="MANIFEST_INVALID") from exc
+        if course_id not in scope_module.CONTENT_COURSES:
+            raise ContentReleaseError(f"course {course_id} is not approved for content", code="COURSE_NOT_ALLOWED")
+        target = dict(entry.get("target") or {})
+        payload = _entry_payload(path, entry)
+        digest = _payload_hash(scope, payload, entry)
+        frozen_digest = str(entry.get("payloadSha256") or target.get("payloadSha256") or "")
+        if digest != frozen_digest:
+            raise ContentReleaseError(
+                f"{descriptor_id} payload does not match the frozen hash",
+                code="PAYLOAD_MISMATCH",
+            )
+        schedule_utc = entry.get("scheduleUtc") or target.get("scheduleUtc")
+        if scope == live.ANNOUNCEMENT_CREATE and schedule_utc:
+            when = _parse_ts(schedule_utc)
+            if when is None:
+                blocked.append({"descriptorId": descriptor_id, "reason": "SCHEDULE_INVALID"})
+                continue
+            if when <= datetime.now(timezone.utc):
+                blocked.append({
+                    "descriptorId": descriptor_id,
+                    "reason": "SCHEDULE_IN_PAST",
+                    "scheduleUtc": schedule_utc,
+                })
+                continue
+        operations.append(release.Operation(
+            descriptorId=descriptor_id,
+            scope=scope,
+            courseId=course_id,
+            target=target,
+            payload=payload,
+            payloadSha256=digest,
+            scheduleUtc=schedule_utc,
+            requires=tuple(entry.get("requires") or ()),
+        ))
+    return release.order_operations(operations), {
+        "blocked": blocked,
+        "frozenDescriptorCount": len(manifest["descriptors"]),
+    }
+
+
+def preflight(canvas: live.Week9LiveCanvas, operations: list[release.Operation]) -> dict[str, Any]:
+    """Read-only reconciliation of every executable operation."""
+    checks: list[dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
+    for op in operations:
+        target = op.target
+        state = "PENDING"
+        detail: dict[str, Any] = {}
+        try:
+            if op.scope == live.PAGE_BODY_UPDATE:
+                page = canvas.get_page(op.courseId, str(target["pageId"]))
+                body = str(page.get("body") or "")
+                detail = {
+                    "pageId": str(page.get("page_id") or target["pageId"]),
+                    "slug": page.get("url"),
+                    "title": page.get("title"),
+                    "published": page.get("published"),
+                    "bodySha256": sha_text(body),
+                }
+                if str(page.get("url")) != str(target.get("slug")) or \
+                        str(page.get("title")) != str(target.get("title")) or \
+                        page.get("published") is not bool(target.get("published")):
+                    conflicts.append({"descriptorId": op.descriptorId, "reason": "PAGE_IDENTITY_MISMATCH"})
+                    continue
+                if sha_text(body) == op.payloadSha256:
+                    state = release.ALREADY_SATISFIED
+                else:
+                    frozen_before = target.get("beforeSha256")
+                    if frozen_before and sha_text(body) != str(frozen_before):
+                        conflicts.append({"descriptorId": op.descriptorId, "reason": "PAGE_BEFORE_STATE_CHANGED"})
+                        continue
+            elif op.scope == live.ASSIGNMENT_CREATE:
+                matches = [a for a in canvas.list_assignments(op.courseId) if str(a.get("name")) == str(target["title"])]
+                if len(matches) > 1:
+                    conflicts.append({"descriptorId": op.descriptorId, "reason": "ASSIGNMENT_AMBIGUOUS"})
+                    continue
+                if matches:
+                    settings = target.get("settings") or {}
+                    if live.Week9LiveCanvas._assignment_matches(
+                        matches[0], settings, str(settings.get("description") or ""),
+                    ):
+                        state = release.ALREADY_SATISFIED
+                    else:
+                        conflicts.append({"descriptorId": op.descriptorId, "reason": "ASSIGNMENT_CONFLICT"})
+                    detail = {"assignmentId": str(matches[0].get("id"))}
+            elif op.scope == live.ANNOUNCEMENT_CREATE:
+                matches = [a for a in canvas.list_announcements(op.courseId) if str(a.get("title")) == str(target["title"])]
+                if len(matches) > 1:
+                    conflicts.append({"descriptorId": op.descriptorId, "reason": "ANNOUNCEMENT_AMBIGUOUS"})
+                    continue
+                if matches:
+                    current = matches[0]
+                    if (
+                        sha_text(str(current.get("message") or "")) == op.payloadSha256
+                        and live._same_instant(current.get("delayed_post_at"), op.scheduleUtc)
+                        and current.get("published") is bool(target.get("published"))
+                    ):
+                        state = release.ALREADY_SATISFIED
+                    else:
+                        conflicts.append({"descriptorId": op.descriptorId, "reason": "ANNOUNCEMENT_CONFLICT"})
+                    detail = {"announcementId": str(current.get("id"))}
+            elif op.scope == live.FRONT_PAGE_SELECTION:
+                current = canvas.get_front_page(op.courseId)
+                current_id = str(current.get("page_id") or current.get("id") or "")
+                detail = {"currentFrontPageId": current_id}
+                if current_id == str(target["pageId"]):
+                    state = release.ALREADY_SATISFIED
+                elif current_id != str(target.get("previousFrontPageId")):
+                    conflicts.append({"descriptorId": op.descriptorId, "reason": "FRONT_PAGE_BEFORE_STATE_CHANGED"})
+            else:
+                conflicts.append({"descriptorId": op.descriptorId, "reason": "SCOPE_NOT_PREFLIGHTABLE"})
+                continue
+        except live.Week9LiveError as exc:
+            conflicts.append({"descriptorId": op.descriptorId, "reason": exc.code})
+            continue
+        checks.append({"descriptorId": op.descriptorId, "scope": op.scope, "state": state, "detail": detail})
+    return {
+        "checks": checks,
+        "conflicts": conflicts,
+        "verdict": FAIL if conflicts else PASS,
+    }
+
+
+def backup_pages(canvas: live.Week9LiveCanvas, operations: list[release.Operation], out_dir: str | Path) -> dict[str, Any]:
+    root = Path(out_dir) / "backups"
+    root.mkdir(parents=True, exist_ok=True)
+    index: dict[str, Any] = {"pages": {}, "frontPages": {}}
+    for op in operations:
+        if op.scope == live.PAGE_BODY_UPDATE:
+            page = canvas.get_page(op.courseId, str(op.target["pageId"]))
+            body = str(page.get("body") or "")
+            name = _safe_name(op.descriptorId)
+            (root / f"page-{name}.html").write_text(body, encoding="utf-8")
+            index["pages"][op.descriptorId] = {
+                "courseId": op.courseId,
+                "pageId": str(page.get("page_id") or op.target["pageId"]),
+                "slug": page.get("url"),
+                "title": page.get("title"),
+                "published": page.get("published"),
+                "bodySha256": sha_text(body),
+                "backupFile": f"page-{name}.html",
+            }
+        elif op.scope == live.FRONT_PAGE_SELECTION:
+            current = canvas.get_front_page(op.courseId)
+            index["frontPages"][str(op.courseId)] = {
+                "pageId": str(current.get("page_id") or current.get("id") or ""),
+                "slug": current.get("url"),
+                "title": current.get("title"),
+            }
+    atomic_write(Path(out_dir) / "backups" / "index.json", index)
+    return index
+
+
+def run_content_release(
+    *,
+    canvas: live.Week9LiveCanvas,
+    manifest_path: str | Path,
+    artifact_identity: str,
+    out_dir: str | Path,
+    private_key_path: str | Path | None = None,
+    public_key_path: str | Path | None = None,
+    replay_authority_override: Any | None = None,
+    clock: Callable[[], datetime] | None = None,
+    execute: bool = False,
+    allow_partial: bool = False,
+) -> dict[str, Any]:
+    """Preflight (and optionally execute) the frozen content manifest."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    manifest_file = Path(manifest_path)
+    manifest = load_manifest(manifest_file)
+    operations, plan = build_operations(manifest_file, manifest)
+    if execute and plan["blocked"] and not allow_partial:
+        raise ContentReleaseError(
+            "the frozen plan contains blocked operations; an explicit partial-release "
+            "decision is required before any live content mutation",
+            code="PARTIAL_RELEASE_BLOCKED",
+        )
+    report = preflight(canvas, operations)
+    report.update({
+        "fetchedAt": _utc_iso(clock()),
+        "manifestPath": str(manifest_file),
+        "manifestSha256": hashlib.sha256(manifest_file.read_bytes()).hexdigest(),
+        "blocked": plan["blocked"],
+        "frozenDescriptorCount": plan["frozenDescriptorCount"],
+        "executableDescriptorCount": len(operations),
+    })
+    atomic_write(out / "content-preflight.json", report)
+    if report["conflicts"]:
+        report["verdict"] = FAIL
+        return {"verdict": FAIL, "report": report, "packetPath": None}
+    backups = backup_pages(canvas, operations, out)
+    report["backups"] = backups
+    if not execute:
+        report["verdict"] = WARN if plan["blocked"] else PASS
+        atomic_write(out / "content-preflight.json", report)
+        return {"verdict": report["verdict"], "report": report, "packetPath": None}
+
+    # Build the execution manifest from the canonical descriptor entries. The
+    # frozen file may carry extra payload metadata, but the executor only trusts
+    # the canonical fields and the signed release scope.
+    execution_manifest = out / "content-execution-manifest.json"
+    atomic_write(execution_manifest, {
+        "week": "Q2W9",
+        "stage": scope_module.CONTENT,
+        "artifactIdentity": artifact_identity,
+        "releaseEpoch": int(manifest.get("releaseEpoch") or 1),
+        "recoveryEvidenceSha256": manifest.get("recoveryEvidenceSha256"),
+        "supersedes": list(manifest.get("supersedes") or []),
+        "descriptors": [release.Week9LiveRelease.manifest_entry(op) for op in operations],
+    })
+    manifest_sha = hashlib.sha256(execution_manifest.read_bytes()).hexdigest()
+    grant = scope_module.authorize_release_scope(
+        stage=scope_module.CONTENT,
+        course_ids=sorted({op.courseId for op in operations}),
+        allowed_scopes=scope_module.CONTENT_SCOPES,
+        descriptor_ids=[op.descriptorId for op in operations],
+        release_manifest_sha256=manifest_sha,
+        artifact_identity=artifact_identity,
+        now=clock(),
+    )
+    ledger = release.ReleaseLedger(
+        out / "ledger-content",
+        release_id="q2w9-content",
+        manifest_sha256=manifest_sha,
+        artifact_identity=artifact_identity,
+    )
+    executor = release.Week9LiveRelease(
+        canvas=canvas,
+        ledger=ledger,
+        release_manifest_path=execution_manifest,
+        artifact_identity=artifact_identity,
+        allowed_scopes=scope_module.CONTENT_SCOPES,
+        release_scope=grant,
+        private_key_path=private_key_path,
+        public_key_path=public_key_path,
+        replay_authority=replay_authority_override,
+        clock=clock,
+    )
+    receipts: list[dict[str, Any]] = []
+    for op in operations:
+        result = executor.execute(op)
+        receipts.append({"descriptorId": op.descriptorId, **result})
+    statuses = [str(item.get("status") or "") for item in receipts]
+    if any(status not in (release.VERIFIED, release.ALREADY_SATISFIED) for status in statuses):
+        verdict = FAIL
+    elif plan["blocked"] or any(status == release.ALREADY_SATISFIED for status in statuses):
+        verdict = WARN
+    else:
+        verdict = PASS
+    packet = {
+        "schemaVersion": 1,
+        "stage": scope_module.CONTENT,
+        "verdict": verdict,
+        "completedAt": _utc_iso(clock()),
+        "artifactIdentity": artifact_identity,
+        "manifestPath": str(manifest_file),
+        "manifestSha256": report["manifestSha256"],
+        "executionManifestSha256": manifest_sha,
+        "releaseScope": grant.as_record(),
+        "authorizationMode": executor.authorization_mode,
+        "backups": backups,
+        "blocked": plan["blocked"],
+        "receipts": receipts,
+        "ledger": ledger.snapshot(),
+        "mutationCount": sum(
+            1 for item in receipts
+            if item.get("status") == release.VERIFIED and not item.get("skipped")
+        ),
+        "alreadySatisfied": sum(
+            1 for item in receipts
+            if item.get("status") == release.ALREADY_SATISFIED
+            or (item.get("status") == release.VERIFIED and item.get("skipped"))
+        ),
+    }
+    atomic_write(out / "content-packet.json", packet)
+    return {"verdict": verdict, "report": report, "packet": packet, "packetPath": str(out / "content-packet.json")}
+
+
+def _cli(argv: list[str] | None = None) -> int:
+    import argparse
+
+    from scripts.newsletter_studio.publishing import week9_artifact
+
+    parser = argparse.ArgumentParser(description="NS3-V.3 guarded Q2W9 Stage C content release")
+    parser.add_argument("--manifest", required=True, help="frozen content manifest JSON")
+    parser.add_argument("--out", required=True, help="local evidence directory")
+    parser.add_argument("--stage", choices=("preflight", "content"), default="preflight")
+    parser.add_argument("--execute", action="store_true")
+    parser.add_argument(
+        "--allow-partial", action="store_true",
+        help="explicitly allow executing the safe subset when a frozen operation is blocked",
+    )
+    args = parser.parse_args(argv)
+    manifest = load_manifest(args.manifest)
+    if args.stage == "preflight" or not args.execute:
+        canvas = live.from_env_read_only()
+        artifact = str(manifest.get("artifactIdentity") or "preflight-only")
+        result = run_content_release(
+            canvas=canvas, manifest_path=args.manifest, artifact_identity=artifact,
+            out_dir=args.out, execute=False,
+        )
+        print(json.dumps({"stage": "preflight", **result}, indent=2))
+        return 0 if result["verdict"] in (PASS, WARN) else 1
+    activation = week9_artifact.assert_activated()
+    artifact = str(activation.get("artifactIdentity") or "")
+    if str(manifest.get("artifactIdentity") or artifact) != artifact:
+        raise ContentReleaseError(
+            "frozen content manifest is not bound to the certified artifact",
+            code="ARTIFACT_IDENTITY_MISMATCH",
+        )
+    canvas = live.from_env(allowed_scopes=scope_module.CONTENT_SCOPES)
+    result = run_content_release(
+        canvas=canvas, manifest_path=args.manifest, artifact_identity=artifact,
+        out_dir=args.out, execute=True, allow_partial=args.allow_partial,
+    )
+    print(json.dumps({
+        "stage": "content",
+        "verdict": result["verdict"],
+        "packet": result.get("packetPath"),
+        "mutationCount": (result.get("packet") or {}).get("mutationCount"),
+        "alreadySatisfied": (result.get("packet") or {}).get("alreadySatisfied"),
+        "blocked": (result.get("packet") or {}).get("blocked"),
+    }, indent=2))
+    return 0 if result["verdict"] in (PASS, WARN) else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    return _cli(argv)
+
+
+if __name__ == "__main__":
+    import sys
+
+    raise SystemExit(main(sys.argv[1:]))

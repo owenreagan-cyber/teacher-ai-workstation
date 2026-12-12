@@ -176,6 +176,7 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
             (r"^/api/v1/courses/(\d+)/discussion_topics/(\d+)$", self._get_topic),
             (r"^/api/v1/courses/(\d+)/discussion_topics$", self._list_topics),
             (r"^/signed/(\d+)$", self._signed_file),
+            (r"^/files/(\d+)$", self._file_url_download),
         ]
 
     def _posts(self):
@@ -348,6 +349,13 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
         if not record:
             return self._send(404, {"error": "file not found"})
         self._send(200, record)
+
+    def _file_url_download(self, match):
+        file_id = match.group(1)
+        data = self.state.file_bytes.get(file_id)
+        if data is None:
+            return self._send(404, {"error": "file not found"})
+        self._send(200, raw=data, headers={"Content-Type": "application/octet-stream"})
 
     def _list_files(self, match):
         self._send(200, list(self.state.files.get(int(match.group(1)), {}).values()))
@@ -937,6 +945,23 @@ class TestProductionTransport(NS3TBase):
         self.assertTrue(any("page=2" in path for path in requested), requested)
 
 
+    def test_download_verification_uses_the_file_object_url(self):
+        data = b"\x89PNG\r\n\x1a\n" + b"canonical-url-bytes"
+        self.server.state.file_bytes["7777"] = data
+        self.server.state.files[COURSE] = {
+            "7777": {
+                "id": "7777", "display_name": "x.png", "filename": "x.png",
+                "content_type": "image/png", "size": len(data), "folder_id": "8003",
+                "url": f"{self.server.base_url}/files/7777",
+            },
+        }
+        digest, size = self.client.download_file_sha256(COURSE, "7777")
+        self.assertEqual(digest, hashlib.sha256(data).hexdigest())
+        self.assertEqual(size, len(data))
+        paths = [request["path"] for request in self.server.state.requests]
+        self.assertTrue(any(path == "/files/7777" for path in paths), paths)
+
+
 class TestAuthorization(NS3TBase):
     def test_wrong_scope_for_operation_is_rejected(self):
         body = "<p>x</p>"
@@ -1466,10 +1491,53 @@ class TestActivation(NS3TBase):
                          sorted(stage_a_policy.STAGE_A_DESCRIPTOR_IDS))
 
 
+class TestFileUrl(unittest.TestCase):
+    def test_instructure_file_storage_host_is_allowed(self):
+        for url in (
+            "https://inst-fs-iad-prod.inscloudgate.net/files",
+            "https://a11151-6214873.cluster319.canvas-user-content.com/files/11151~6214873/download",
+        ):
+            self.assertTrue(live.host_allowed(
+                url, api_host=live.APPROVED_CANVAS_API_HOST,
+            ), url)
+        for url in (
+            "https://inscloudgate.net.evil.example/files",
+            "https://canvas-user-content.com.evil.example/files",
+        ):
+            self.assertFalse(live.host_allowed(
+                url, api_host=live.APPROVED_CANVAS_API_HOST,
+            ), url)
+
+    def test_stable_file_url_prefers_preview_then_url_then_canonical(self):
+        self.assertEqual(
+            live.Week9LiveCanvas.stable_file_url(26429, {
+                "id": 9001, "preview_url": "https://cdn.example/preview.png",
+                "url": "https://cdn.example/download.png",
+            }),
+            "https://cdn.example/preview.png",
+        )
+        self.assertEqual(
+            live.Week9LiveCanvas.stable_file_url(26429, {
+                "id": 9001, "url": "https://cdn.example/download.png",
+            }),
+            "https://cdn.example/download.png",
+        )
+        self.assertEqual(
+            live.Week9LiveCanvas.stable_file_url(26429, {"id": 9001}),
+            "https://thalesacademy.instructure.com/courses/26429/files/9001",
+        )
+        with self.assertRaises(live.Week9LiveError) as ctx:
+            live.Week9LiveCanvas.stable_file_url(26429, {})
+        self.assertEqual(ctx.exception.code, "FILE_URL_MISSING")
+
+
 def main() -> int:
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
-    for case in (TestProductionTransport, TestAuthorization, TestExecutor, TestStageAPolicy, TestActivation):
+    for case in (
+        TestProductionTransport, TestAuthorization, TestExecutor, TestStageAPolicy,
+        TestActivation, TestFileUrl,
+    ):
         suite.addTests(loader.loadTestsFromTestCase(case))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

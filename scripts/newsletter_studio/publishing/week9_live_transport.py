@@ -23,6 +23,7 @@ import hashlib
 import json
 import re
 import secrets
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,6 +39,8 @@ from scripts.newsletter_studio.publishing.models import PublishingError, sha_pay
 APPROVED_CANVAS_API_HOST = "thalesacademy.instructure.com"
 STORAGE_HOST_SUFFIXES = (
     "amazonaws.com",
+    "canvas-user-content.com",
+    "inscloudgate.net",
     "instructure.com",
     "instructuremedia.com",
     "cloudfront.net",
@@ -687,18 +690,90 @@ class Week9LiveCanvas:
     def get_file(self, course_id: int, file_id: str) -> dict[str, Any]:
         return self._api_json(COURSE_FILE_UPLOAD, "GET", f"/api/v1/courses/{course_id}/files/{file_id}")
 
+    @staticmethod
+    def stable_file_url(course_id: int, record: dict[str, Any]) -> str:
+        """Return the most stable Canvas-hosted URL for an uploaded file.
+
+        Canvas file objects expose ``preview_url`` for embeddable images and a
+        verifier-bearing ``url`` for direct download. Falling back to the
+        canonical course file page keeps the newsletter bound to a stable
+        Canvas object even if one optional field is absent.
+        """
+        for key in ("preview_url", "url"):
+            value = str(record.get(key) or "").strip()
+            if value:
+                return value
+        file_id = str(record.get("id") or "")
+        if not file_id:
+            raise Week9LiveError("file record has no id or URL", code="FILE_URL_MISSING", status=502)
+        return f"https://{APPROVED_CANVAS_API_HOST}/courses/{int(course_id)}/files/{file_id}"
+
+    def _readback_retry(self, callback, *, attempts: int = 4, delay: float = 0.25):
+        """Retry only a bounded, read-only Canvas readback.
+
+        Canvas can briefly lag after a successful write. Retrying the read is
+        safe; the write is never repeated. Any non-transient error or the final
+        attempt is raised unchanged.
+        """
+        retryable = frozenset({"READBACK_MISSING", "UPLOAD_IDENTITY_UNKNOWN", "CANVAS_HTTP_ERROR"})
+        last: Week9LiveError | None = None
+        for index in range(max(1, int(attempts))):
+            try:
+                return callback()
+            except Week9LiveError as exc:
+                last = exc
+                if exc.code not in retryable or index + 1 >= attempts:
+                    raise
+                time.sleep(max(0.0, float(delay)))
+        if last is not None:
+            raise last
+        raise Week9LiveError("readback did not run", code="READBACK_MISSING", status=502)
+
     def list_files(self, course_id: int) -> list[dict[str, Any]]:
         return self._api_list(COURSE_FILE_UPLOAD, f"/api/v1/courses/{course_id}/files?per_page=100")
 
     def download_file_sha256(self, course_id: int, file_id: str) -> tuple[str, int]:
-        """Download a course file with the bearer token and return (sha256, size)."""
-        status, _headers, payload, _final = self._open_bytes(
+        """Download a course file with the bearer token and return (sha256, size).
+
+        Canvas returns the canonical download URL on the file object, usually as
+        ``/files/{id}/download?download_frd=1&verifier=...`` rather than a
+        course-scoped API path. Try that first, then the documented fallbacks.
+        Only read-only GETs are made and every candidate must pass the same host
+        policy.
+        """
+        candidates: list[str] = []
+        try:
+            record = self.get_file(course_id, file_id)
+        except Week9LiveError:
+            record = {}
+        for key in ("url", "preview_url"):
+            value = str(record.get(key) or "").strip()
+            if value and value not in candidates:
+                candidates.append(value)
+        for fallback in (
             f"{self.base_url}/api/v1/courses/{course_id}/files/{file_id}/download",
-            headers={"Authorization": f"Bearer {self.token}"},
-        )
-        if status != 200:
-            raise Week9LiveError(f"file download returned HTTP {status}", code="DOWNLOAD_FAILED", status=502)
-        return hashlib.sha256(payload).hexdigest(), len(payload)
+            f"{self.base_url}/api/v1/files/{file_id}/download",
+        ):
+            if fallback not in candidates:
+                candidates.append(fallback)
+        last: Week9LiveError | None = None
+        for url in candidates:
+            try:
+                status, _headers, payload, _final = self._open_bytes(
+                    url, headers={"Authorization": f"Bearer {self.token}"},
+                )
+            except Week9LiveError as exc:
+                last = exc
+                continue
+            if status != 200:
+                last = Week9LiveError(
+                    f"file download returned HTTP {status}", code="DOWNLOAD_FAILED", status=502,
+                )
+                continue
+            return hashlib.sha256(payload).hexdigest(), len(payload)
+        if last is not None:
+            raise last
+        raise Week9LiveError("file download has no usable URL", code="DOWNLOAD_FAILED", status=502)
 
     @staticmethod
     def normalize_folder_name(full_name: Any) -> str:
@@ -1193,7 +1268,7 @@ class Week9LiveCanvas:
             raise Week9LiveError("folder create returned no id", code="FOLDER_IDENTITY_UNKNOWN", status=502)
         # Independent readback: never trust the write response, and never accept
         # the last folder name alone. The full chain must reach the course root.
-        readback_folders = self.list_folders(course_id)
+        readback_folders = self._readback_retry(lambda: self.list_folders(course_id))
         readback = next((f for f in readback_folders if str(f.get("id")) == folder_id), None)
         if readback is None:
             raise Week9LiveError("created folder is absent on independent readback", code="READBACK_MISSING", status=409)
@@ -1314,7 +1389,7 @@ class Week9LiveCanvas:
             # body. Look the file up by the exact approved identity before
             # declaring the result unknown.
             match = next(
-                (f for f in self.list_files(course_id)
+                (f for f in self._readback_retry(lambda: self.list_files(course_id))
                  if str(f.get("display_name") or f.get("filename")) == filename
                  and int(f.get("size") or -1) == len(data)
                  and str(f.get("folder_id") or "") == str(parent_folder_id)),
@@ -1323,7 +1398,7 @@ class Week9LiveCanvas:
             file_id = (match or {}).get("id")
         if not file_id:
             raise Week9LiveError("upload completion returned no file id", code="UPLOAD_IDENTITY_UNKNOWN", status=502)
-        record = self.get_file(course_id, str(file_id))
+        record = self._readback_retry(lambda: self.get_file(course_id, str(file_id)))
         if str(record.get("display_name") or record.get("filename")) != filename:
             raise Week9LiveError("uploaded file name does not match", code="FILE_IDENTITY_MISMATCH", status=409)
         if str(record.get("content-type") or record.get("content_type")) != mime:
@@ -1496,7 +1571,11 @@ class Week9LiveCanvas:
             if len(existing) > 1:
                 raise Week9LiveError("multiple same-title announcements exist", code="ANNOUNCEMENT_AMBIGUOUS", status=409)
             current = existing[0]
-            if str(current.get("message") or "") != message or not _same_instant(current.get("delayed_post_at"), delayed_post_at):
+            if (
+                str(current.get("message") or "") != message
+                or not _same_instant(current.get("delayed_post_at"), delayed_post_at)
+                or current.get("published") is not bool(published)
+            ):
                 raise Week9LiveError("same-title announcement has a different body or schedule", code="ANNOUNCEMENT_CONFLICT", status=409)
             receipt = {"operation": "CREATE_ANNOUNCEMENT", "courseId": course_id,
                        "announcementId": str(current.get("id")), "title": title, "alreadySatisfied": True}

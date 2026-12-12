@@ -16,27 +16,28 @@
     "COURSE_FILE_UPLOAD",
     "COURSE_FOLDER_CREATE"
   ],
-  "artifactIdentity": "2524012d4c3b4138741eec7407b25e517e1fe77139d46091d7deea0fa1b18175",
+  "artifactIdentity": "61de14379cb42a0327d1ef9dd209489cdfd5b0d2340780ed7c3aa05606cc36af",
   "componentSha256": {
     "scripts/canvas_llm_phase22/safe_http.py": "70d21521e5c0fd526ce3b1a117b0d263872aa918e2827d293363bb817777d84c",
     "scripts/newsletter_studio/publishing/models.py": "8b4ab694dc43dff137760c6c7984f57fd2a5fb2117ddbd2143f1921d6242b288",
     "scripts/newsletter_studio/publishing/release_authority.py": "6b69684a01f58d482994d4a584117c25757709c127fba72e05e1f18814d1bc6b",
     "scripts/newsletter_studio/publishing/release_scope.py": "d65baaabd70dc0fe8a2faa26eb4bd1709b303544b71e552f25d37596734cc22e",
-    "scripts/newsletter_studio/publishing/replay_authority.py": "58f7cbd447b43e6c26486aabd0ba9e75aa5114739df64658fc20586ade606620",
+    "scripts/newsletter_studio/publishing/replay_authority.py": "c7cdf9938a500e8090d99ff06e903b3b2decd67d665319c80870fb7f09eaff6b",
     "scripts/newsletter_studio/publishing/scopes.py": "c428005f4af17fe8675a10c32ae3120256fc081161cccfc623625b262237f789",
-    "scripts/newsletter_studio/publishing/week9_live_authority.py": "fe0bfe33fad599ece1882336e147dc090a82971132493d75593a733f0aa60a84",
-    "scripts/newsletter_studio/publishing/week9_live_release.py": "d72b1b5ba84dd4f54b5640c6ae7bd1694e9835533655750de4968a42dc1d41a4",
-    "scripts/newsletter_studio/publishing/week9_live_transport.py": "48bf38318db3f7f2e508c63a4e8c852ebdc7d3f674e35ad4854e2e574273b91b",
-    "scripts/newsletter_studio/publishing/week9_recovery.py": "9833250c60561d86d4ef5a50d1c2373a1b316407f79e751289aa9424984fd5ce",
+    "scripts/newsletter_studio/publishing/week9_content_runner.py": "f1e7a88c81d91642c47d3b242b92fb3f4173b115fddc25981febcf07c5ba263b",
+    "scripts/newsletter_studio/publishing/week9_live_authority.py": "8f61bae0371c705f739615ed29a3e0edcdcf0d198f5226803ed590b2d53393d8",
+    "scripts/newsletter_studio/publishing/week9_live_release.py": "746789f17d77a3a5ccc0d941540748cd89dff4376eacec92445fd0eae2c57ac9",
+    "scripts/newsletter_studio/publishing/week9_live_transport.py": "7aabfe384e17e664e65ffea30eef52d47b23c1a74169e1a87d7e35c16db91e96",
+    "scripts/newsletter_studio/publishing/week9_recovery.py": "ca069614724426159093dc4ea8e2bd970e517d1af168af897070cc012336af74",
     "scripts/newsletter_studio/publishing/week9_stage_a.py": "c10a89b39927b5dc4c779dae5b5131da103c7888664847451cb4913ddf0a9e9c",
-    "scripts/newsletter_studio/publishing/week9_stage_a_runner.py": "2d342e0393f7aa2d792b25e4ed2736e748f81528d2941b27e9fa271cee87ab74"
+    "scripts/newsletter_studio/publishing/week9_stage_a_runner.py": "ec065d52a371ab8e224a544d9d5091905fe5960bc0a3d7d7097a1268f8defe78"
   },
-  "createdAt": "2026-12-12T20:44:26.595843+00:00",
+  "createdAt": "2026-12-12T21:18:19.492353+00:00",
   "publicKeyId": "f980381236bfaf08648779a766e25f6d8affdff735ea06d65c9590e42dc2642b",
   "releaseStage": "assets",
   "schemaVersion": 2,
-  "signature": "wXI8ymD6JZ8OSOPra7qNt5qjb408lQ2uWWMdgbU+VlsayKDt4Qh9KIKbbHnTTrnvfwcZ1wuPrLip+1V0F6TVAQ==",
+  "signature": "aZk1OXoGGoJD9Y59PO3WTj+5TYKSrCnATFfRZIg4LYmqex9EbuqK7uGyGG6SYdn6L9ybuMfpSfFYfOOrWQjuBQ==",
   "signatureAlgorithm": "ed25519",
-  "sourceRevision": "cd9a895+ns3v2-folder-recovery",
+  "sourceRevision": "dc98925+ns3-gold-q2w9",
   "status": "CERTIFIED"
 }

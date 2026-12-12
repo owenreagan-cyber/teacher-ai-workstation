@@ -170,6 +170,53 @@ def _unknown_entries(out: Path, *, include_default: bool = False) -> list[dict[s
     return found
 
 
+def _ledger_entries(out: Path) -> list[dict[str, Any]]:
+    """Return every recorded operation across all historical epochs."""
+    found: list[dict[str, Any]] = []
+    for epoch, ledger_dir in sorted(_ledger_epochs(out).items()):
+        path = ledger_dir / "ledger.json"
+        if not path.exists():
+            continue
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise StageAExecutionError(
+                f"ledger epoch {epoch} is unreadable", code="LEDGER_CORRUPT",
+            ) from exc
+        entries = document.get("entries") if isinstance(document, dict) else None
+        if not isinstance(entries, dict):
+            raise StageAExecutionError(
+                f"ledger epoch {epoch} is malformed", code="LEDGER_CORRUPT",
+            )
+        for descriptor_id, entry in sorted(entries.items()):
+            if isinstance(entry, dict):
+                found.append({
+                    "epoch": epoch,
+                    "ledgerRoot": str(ledger_dir),
+                    "descriptorId": str(descriptor_id),
+                    "entry": entry,
+                })
+    return found
+
+
+def _recovery_target(descriptor_id: str) -> tuple[str | None, dict[str, Any] | None]:
+    descriptor = str(descriptor_id)
+    if descriptor == "folder:top":
+        return PARENT_PATH, None
+    if descriptor == "folder:spirit":
+        return CHILD_PATH, None
+    if descriptor.startswith("file:"):
+        name = descriptor.split(":", 1)[1]
+        pin = policy.PINNED_ASSETS.get(name)
+        if pin is not None:
+            return CHILD_PATH, {
+                "filename": pin["filename"],
+                "size": int(pin["size"]),
+                "sha256": str(pin["sha256"]),
+            }
+    return None, None
+
+
 def preflight(
     canvas: live.Week9LiveCanvas,
     artifact: str,
@@ -337,12 +384,36 @@ def run_stage_a(
         )
     epoch = int(epoch)
     manifest_path, ledger_root = _epoch_paths(out, epoch)
+    existing_epochs = _ledger_epochs(out)
+    if epoch > 1:
+        latest_epoch = max(existing_epochs) if existing_epochs else 0
+        if epoch != latest_epoch + 1:
+            raise StageAExecutionError(
+                f"release epoch must be the next sequential epoch {latest_epoch + 1}",
+                code="RELEASE_EPOCH_NOT_SEQUENTIAL",
+            )
+    for recorded in _ledger_entries(out):
+        entry = recorded["entry"]
+        status = str(entry.get("status") or "")
+        if status == release.FAILED_CLAIM_HELD or (
+            status == release.FAILED and bool(entry.get("writeAttempted"))
+        ):
+            raise StageAExecutionError(
+                f"{recorded['descriptorId']} in epoch {recorded['epoch']} may still hold a "
+                "replay claim or an ambiguous write; manual reconciliation is required",
+                code="RECOVERY_CLAIM_HELD",
+            )
     unknowns = _unknown_entries(
         out,
         include_default=bool(
             scan_default_state and Path(out).resolve() != Path(DEFAULT_OUT).resolve()
         ),
     )
+    if epoch > 1 and not unknowns:
+        raise StageAExecutionError(
+            "a later release epoch requires a validated UNKNOWN recovery record",
+            code="RECOVERY_EVIDENCE_REQUIRED",
+        )
     supersedes: list[dict[str, Any]] = []
     for unknown in unknowns:
         if epoch <= int(unknown["epoch"]):
@@ -351,13 +422,10 @@ def run_stage_a(
                 "run the read-only recovery command and retry in a new epoch",
                 code="RECOVERY_EPOCH_REQUIRED",
             )
-        intended_path = {
-            "folder:top": PARENT_PATH,
-            "folder:spirit": CHILD_PATH,
-        }.get(str(unknown["descriptorId"]))
+        intended_path, file_target = _recovery_target(str(unknown["descriptorId"]))
         if intended_path is None:
             raise StageAExecutionError(
-                f"{unknown['descriptorId']} is UNKNOWN and has no reviewed folder recovery path",
+                f"{unknown['descriptorId']} is UNKNOWN and has no reviewed recovery path",
                 code="RECOVERY_UNSUPPORTED",
             )
         approved = recovery.assert_recovery_allows_proceed(
@@ -368,11 +436,31 @@ def run_stage_a(
             expected_root_id=policy.COURSE_FILES_ROOT_ID,
             ledger_root=str(unknown["ledgerRoot"]),
             out_dir=out,
+            file_target=file_target,
         )
         supersedes.append({**unknown, "recovery": approved})
+    if epoch in existing_epochs:
+        raise StageAExecutionError(
+            f"release epoch {epoch} already has a ledger; use a new epoch",
+            code="RELEASE_EPOCH_REUSED",
+        )
     verified = policy.verify_asset_bytes(assets)
     assets_list = list(verified.items())
     ops = build_stage_a(verified)
+
+    recovery_evidence = None
+    if epoch > 1:
+        recovery_evidence = recovery.recovery_evidence_sha256([
+            {
+                "epoch": int(item["epoch"]),
+                "descriptorId": str(item["descriptorId"]),
+                "recoveryReportSha256": item["recovery"].get("reportSha256"),
+                "recoveryDecision": item["recovery"].get("decision"),
+                "originalLedgerSha256": item["recovery"].get("originalLedgerSha256"),
+                "revalidatedStateSha256": item["recovery"].get("revalidatedStateSha256"),
+            }
+            for item in supersedes
+        ])
 
     manifest = manifest_path
     atomic_write(manifest, {
@@ -380,6 +468,7 @@ def run_stage_a(
         "artifactIdentity": artifact_identity,
         "sourceCommit": source_revision_label or source_revision(),
         "releaseEpoch": epoch,
+        "recoveryEvidenceSha256": recovery_evidence,
         "supersedes": [
             {
                 "epoch": item["epoch"],
@@ -387,6 +476,8 @@ def run_stage_a(
                 "descriptorId": item["descriptorId"],
                 "recoveryReportSha256": item["recovery"].get("reportSha256"),
                 "recoveryDecision": item["recovery"].get("decision"),
+                "originalLedgerSha256": item["recovery"].get("originalLedgerSha256"),
+                "revalidatedStateSha256": item["recovery"].get("revalidatedStateSha256"),
             }
             for item in supersedes
         ],
@@ -418,6 +509,21 @@ def run_stage_a(
 
     receipts: list[dict[str, Any]] = []
     urls: dict[str, str] = {}
+    # Re-validate each recovery decision immediately before the first mutation.
+    # The manifest is already bound to the evidence; a Canvas change between
+    # reconciliation and execution fails closed instead of authorizing a retry.
+    for item in supersedes:
+        intended_path, file_target = _recovery_target(str(item["descriptorId"]))
+        recovery.assert_recovery_allows_proceed(
+            canvas,
+            descriptor_id=str(item["descriptorId"]),
+            course_id=COURSE,
+            intended_path=str(intended_path),
+            expected_root_id=policy.COURSE_FILES_ROOT_ID,
+            ledger_root=str(item["ledgerRoot"]),
+            out_dir=out,
+            file_target=file_target,
+        )
     for op in ops:
         result = executor.execute(op)
         receipts.append({"descriptorId": op.descriptorId, **result})
@@ -432,11 +538,12 @@ def run_stage_a(
                 f"no Canvas file id for {op.descriptorId}", code="STAGE_A_FILE_ID_MISSING",
             )
         record = canvas.get_file(COURSE, file_id)
-        url = str(record.get("url") or "")
-        if not url:
+        try:
+            url = canvas.stable_file_url(COURSE, record)
+        except live.Week9LiveError as exc:
             raise StageAExecutionError(
                 f"no Canvas URL for {op.descriptorId}", code="STAGE_A_FILE_URL_MISSING",
-            )
+            ) from exc
         urls[name] = url
         digest, size = canvas.download_file_sha256(COURSE, file_id)
         result.setdefault("receipt", {})
@@ -554,22 +661,35 @@ def _cli(argv: list[str] | None = None, *, assets: dict[str, Path] | None = None
         canvas = live.from_env_read_only()
         reports = []
         unsupported = []
-        intended_paths = {"folder:top": PARENT_PATH, "folder:spirit": CHILD_PATH}
         try:
             for unknown in _unknown_entries(out):
-                intended_path = intended_paths.get(str(unknown["descriptorId"]))
+                intended_path, file_target = _recovery_target(str(unknown["descriptorId"]))
                 if intended_path is None:
                     unsupported.append(str(unknown["descriptorId"]))
                     continue
-                reports.append(recovery.reconcile_unknown_folder(
-                    canvas,
-                    descriptor_id=str(unknown["descriptorId"]),
-                    course_id=COURSE,
-                    intended_path=intended_path,
-                    expected_root_id=policy.COURSE_FILES_ROOT_ID,
-                    ledger_root=str(unknown["ledgerRoot"]),
-                    out_dir=out,
-                ))
+                if file_target is not None:
+                    reports.append(recovery.reconcile_unknown_file(
+                        canvas,
+                        descriptor_id=str(unknown["descriptorId"]),
+                        course_id=COURSE,
+                        intended_path=intended_path,
+                        expected_root_id=policy.COURSE_FILES_ROOT_ID,
+                        filename=file_target["filename"],
+                        size=file_target["size"],
+                        sha256=file_target["sha256"],
+                        ledger_root=str(unknown["ledgerRoot"]),
+                        out_dir=out,
+                    ))
+                else:
+                    reports.append(recovery.reconcile_unknown_folder(
+                        canvas,
+                        descriptor_id=str(unknown["descriptorId"]),
+                        course_id=COURSE,
+                        intended_path=intended_path,
+                        expected_root_id=policy.COURSE_FILES_ROOT_ID,
+                        ledger_root=str(unknown["ledgerRoot"]),
+                        out_dir=out,
+                    ))
         except recovery.RecoveryError as exc:
             print(json.dumps({
                 "stage": "recovery", "verdict": FAIL,
@@ -592,7 +712,7 @@ def _cli(argv: list[str] | None = None, *, assets: dict[str, Path] | None = None
                 }
                 for item in reports
             ],
-            "nextEpoch": max([item["epoch"] for item in _unknown_entries(out)] or [1]) + 1,
+            "nextEpoch": max(list(_ledger_epochs(out)) or [0]) + 1,
             "nothingToReconcile": not reports and not unsupported,
         }, indent=2))
         if unsupported or blocked:

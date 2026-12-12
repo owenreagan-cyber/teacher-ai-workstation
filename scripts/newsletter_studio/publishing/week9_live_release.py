@@ -25,6 +25,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -303,6 +304,61 @@ class Week9LiveRelease:
                 "release manifest descriptors do not match the approved release scope",
                 code="RELEASE_SCOPE_DESCRIPTOR_MISMATCH",
             )
+        epoch_value = document.get("releaseEpoch", 1)
+        if isinstance(epoch_value, bool):
+            raise ReleaseBlocked("release epoch is invalid", code="RELEASE_EPOCH_INVALID")
+        try:
+            self.release_epoch = int(epoch_value)
+        except (TypeError, ValueError) as exc:
+            raise ReleaseBlocked("release epoch is invalid", code="RELEASE_EPOCH_INVALID") from exc
+        if self.release_epoch < 1:
+            raise ReleaseBlocked("release epoch must be a positive integer", code="RELEASE_EPOCH_INVALID")
+        supersedes = document.get("supersedes") or []
+        if not isinstance(supersedes, list):
+            raise ReleaseBlocked("release recovery evidence is malformed", code="RECOVERY_EVIDENCE_INVALID")
+        self.recovery_evidence_sha256 = document.get("recoveryEvidenceSha256")
+        self.supersedes = list(supersedes)
+        if self.release_epoch > 1:
+            if not supersedes:
+                raise ReleaseBlocked(
+                    "a later release epoch requires validated recovery evidence",
+                    code="RECOVERY_EVIDENCE_REQUIRED",
+                )
+            for item in supersedes:
+                if not isinstance(item, dict):
+                    raise ReleaseBlocked("recovery evidence entry is malformed", code="RECOVERY_EVIDENCE_INVALID")
+                if str(item.get("recoveryDecision") or "") not in (
+                    "NOT_APPLIED_ARTIFACT_PRESERVED", "ALREADY_SATISFIED_VERIFIED",
+                ):
+                    raise ReleaseBlocked(
+                        "recovery evidence is not an allowed proceed decision",
+                        code="RECOVERY_EVIDENCE_INVALID",
+                    )
+                for field in ("recoveryReportSha256", "originalLedgerSha256", "revalidatedStateSha256"):
+                    if not re.fullmatch(r"[a-f0-9]{64}", str(item.get(field) or "")):
+                        raise ReleaseBlocked(
+                            f"recovery evidence is missing {field}",
+                            code="RECOVERY_EVIDENCE_INVALID",
+                        )
+            from scripts.newsletter_studio.publishing import week9_recovery
+
+            expected_evidence = week9_recovery.recovery_evidence_sha256(supersedes)
+            if str(self.recovery_evidence_sha256 or "") != expected_evidence:
+                raise ReleaseBlocked(
+                    "release manifest recovery evidence does not match its validated records",
+                    code="RECOVERY_EVIDENCE_MISMATCH",
+                )
+        else:
+            if supersedes:
+                raise ReleaseBlocked(
+                    "release epoch 1 cannot supersede an earlier recovery",
+                    code="RELEASE_EPOCH_INVALID",
+                )
+            if self.recovery_evidence_sha256 not in (None, ""):
+                raise ReleaseBlocked(
+                    "release epoch 1 cannot carry recovery evidence",
+                    code="RELEASE_EPOCH_INVALID",
+                )
         self.private_key_path = private_key_path
         self.public_key_path = public_key_path
         self.replay_authority = replay_authority
@@ -562,6 +618,8 @@ class Week9LiveRelease:
                 private_key_path=self.private_key_path,
                 public_key_path=self.public_key_path,
                 now=self.clock(),
+                release_epoch=self.release_epoch,
+                recovery_evidence_sha256=self.recovery_evidence_sha256,
             )
             if record.get("descriptorId") != op.descriptorId:
                 raise ReleaseBlocked(

@@ -105,8 +105,30 @@ def observe_folders(canvas: live.Week9LiveCanvas, course_id: int) -> list[dict[s
     return sorted(records, key=lambda item: item["id"])
 
 
+def observe_files(canvas: live.Week9LiveCanvas, course_id: int) -> list[dict[str, Any]]:
+    """Read every course file and return a sorted, non-secret snapshot."""
+    records = []
+    for record in canvas.list_files(course_id):
+        records.append({
+            "id": str(record.get("id") or ""),
+            "name": str(record.get("display_name") or record.get("filename") or ""),
+            "size": int(record.get("size") or -1),
+            "folderId": str(record.get("folder_id") or ""),
+            "contentType": record.get("content-type") or record.get("content_type"),
+        })
+    return sorted(records, key=lambda item: item["id"])
+
+
 def observed_state_sha256(course_id: int, records: list[dict[str, Any]]) -> str:
     return sha_payload({"courseId": int(course_id), "folders": records})
+
+
+def observed_file_state_sha256(
+    course_id: int,
+    folders: list[dict[str, Any]],
+    files: list[dict[str, Any]],
+) -> str:
+    return sha_payload({"courseId": int(course_id), "folders": folders, "files": files})
 
 
 def classify_canvas_state(
@@ -180,6 +202,100 @@ def classify_canvas_state(
             "rootFolderId": state.get("rootFolderId"),
             "errors": errors,
         },
+        "misplacedArtifacts": misplaced,
+        "decision": decision,
+    }
+
+
+def classify_canvas_file_state(
+    canvas: live.Week9LiveCanvas,
+    *,
+    course_id: int,
+    intended_path: str,
+    expected_root_id: str | None,
+    filename: str,
+    size: int,
+    sha256: str,
+    records: list[dict[str, Any]] | None = None,
+    files: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Read-only reconciliation of one possibly-applied course file upload."""
+    folder_records = list(records) if records is not None else observe_folders(canvas, course_id)
+    file_records = list(files) if files is not None else observe_files(canvas, course_id)
+    canvas_folders = [
+        {
+            "id": record["id"],
+            "name": record.get("name"),
+            "full_name": record.get("fullName"),
+            "parent_folder_id": record.get("parentFolderId"),
+            "course_id": record.get("courseId"),
+            "context_type": record.get("contextType"),
+            "context_id": record.get("contextId"),
+        }
+        for record in folder_records
+    ]
+    errors: list[str] = []
+    folder_state: dict[str, Any]
+    try:
+        folder_state = canvas.inspect_folder_path(
+            course_id, intended_path, expected_root_id=expected_root_id, folders=canvas_folders,
+        )
+    except live.Week9LiveError as exc:
+        folder_state = {
+            "present": False, "ok": False, "folderId": None, "folder": None,
+            "chainIds": [], "rootFolderId": None, "errors": [exc.code],
+        }
+    errors.extend(folder_state.get("errors") or [])
+    folder_id = str(folder_state.get("folderId") or "")
+    candidates = [record for record in file_records if record.get("name") == filename]
+    in_folder = [record for record in candidates if str(record.get("folderId") or "") == folder_id]
+    misplaced = [record for record in candidates if str(record.get("folderId") or "") != folder_id]
+    decision = DECISION_NOT_APPLIED
+    matched: dict[str, Any] | None = None
+    if not folder_state.get("present") or not folder_id:
+        decision = DECISION_NOT_APPLIED
+    elif len(in_folder) > 1:
+        errors.append("FILE_AMBIGUOUS")
+        decision = DECISION_BLOCKED
+    elif len(in_folder) == 1:
+        matched = in_folder[0]
+        if int(matched.get("size") or -1) != int(size):
+            errors.append("FILE_SIZE_CONFLICT")
+            decision = DECISION_BLOCKED
+        else:
+            try:
+                digest, downloaded_size = canvas.download_file_sha256(course_id, str(matched["id"]))
+            except live.Week9LiveError as exc:
+                errors.append(exc.code)
+                decision = DECISION_BLOCKED
+            else:
+                if int(downloaded_size) != int(size):
+                    errors.append("FILE_SIZE_CONFLICT")
+                    decision = DECISION_BLOCKED
+                elif digest != sha256:
+                    errors.append("FILE_BYTES_CONFLICT")
+                    decision = DECISION_BLOCKED
+                else:
+                    decision = DECISION_ALREADY_SATISFIED
+    if decision != DECISION_BLOCKED and any(code in _BLOCKING_CODES for code in errors):
+        decision = DECISION_BLOCKED
+    return {
+        "intendedPath": intended_path,
+        "normalizedPath": live.Week9LiveCanvas.normalize_folder_name(intended_path),
+        "expectedRootFolderId": expected_root_id,
+        "stateSha256": observed_file_state_sha256(course_id, folder_records, file_records),
+        "folders": folder_records,
+        "files": file_records,
+        "file": {"filename": filename, "size": int(size), "sha256": sha256},
+        "intended": {
+            "present": bool(folder_state.get("present")),
+            "ok": bool(folder_state.get("ok")),
+            "folderId": folder_id or None,
+            "chainIds": list(folder_state.get("chainIds") or []),
+            "rootFolderId": folder_state.get("rootFolderId"),
+            "errors": errors,
+        },
+        "matchedFile": matched,
         "misplacedArtifacts": misplaced,
         "decision": decision,
     }
@@ -313,6 +429,49 @@ def _seal_report(report: dict[str, Any]) -> dict[str, Any]:
     return sealed
 
 
+def _write_recovery_report(
+    root: Path, descriptor_id: str, report: dict[str, Any],
+) -> Path:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    safe_descriptor = "".join(char if char.isalnum() or char in "-_" else "_" for char in descriptor_id)
+    report_path = root / f"{stamp}-{safe_descriptor}.json"
+    payload = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=root, prefix=".report-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, report_path)
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+    return report_path
+
+
+def recovery_evidence_sha256(supersedes: list[dict[str, Any]]) -> str:
+    """Deterministic fingerprint of the validated recovery decisions.
+
+    The release manifest and every later-epoch capability bind this value. Only
+    fields that are independently re-derived from Canvas and the preserved
+    ledger are included, so a reordered or doctored manifest cannot silently
+    change which recovery evidence authorized the epoch.
+    """
+    canonical = []
+    for item in supersedes:
+        canonical.append({
+            "epoch": int(item.get("epoch") or 0),
+            "descriptorId": str(item.get("descriptorId") or ""),
+            "recoveryReportSha256": str(item.get("recoveryReportSha256") or ""),
+            "recoveryDecision": str(item.get("recoveryDecision") or ""),
+            "originalLedgerSha256": str(item.get("originalLedgerSha256") or ""),
+            "revalidatedStateSha256": str(item.get("revalidatedStateSha256") or ""),
+        })
+    canonical.sort(key=lambda entry: (entry["epoch"], entry["descriptorId"]))
+    return sha_payload({"schemaVersion": 1, "supersedes": canonical})
+
+
 def verify_report(report: dict[str, Any]) -> None:
     if not isinstance(report, dict) or report.get("kind") != KIND:
         raise RecoveryError("recovery record is not an NS3-V.2 recovery report", code="RECOVERY_RECORD_INVALID")
@@ -372,21 +531,76 @@ def reconcile_unknown_folder(
         },
     })
     root = _recovery_root(out_dir)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    safe_descriptor = "".join(char if char.isalnum() or char in "-_" else "_" for char in descriptor_id)
-    report_path = root / f"{stamp}-{safe_descriptor}.json"
-    payload = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    fd, tmp_name = tempfile.mkstemp(dir=root, prefix=".report-", suffix=".json")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.chmod(tmp_name, 0o600)
-        os.replace(tmp_name, report_path)
-    finally:
-        if os.path.exists(tmp_name):
-            os.unlink(tmp_name)
+    report_path = _write_recovery_report(root, str(descriptor_id), report)
+    after = ledger_evidence(ledger_root)
+    if (
+        after["ledgerSha256"] != evidence_before["ledgerSha256"]
+        or after["auditSha256"] != evidence_before["auditSha256"]
+    ):
+        raise RecoveryError(
+            "the original ledger changed during reconciliation; no recovery may proceed",
+            code="RECOVERY_LEDGER_CHANGED",
+        )
+    _journal_append(root, {
+        "descriptorId": str(descriptor_id),
+        "report": report_path.name,
+        "reportSha256": report["reportSha256"],
+        "decision": report["decision"],
+        "at": report["createdAt"],
+    })
+    return {**report, "reportPath": str(report_path)}
+
+
+def reconcile_unknown_file(
+    canvas: live.Week9LiveCanvas,
+    *,
+    descriptor_id: str,
+    course_id: int,
+    intended_path: str,
+    expected_root_id: str | None,
+    filename: str,
+    size: int,
+    sha256: str,
+    ledger_root: str | Path,
+    out_dir: str | Path,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Reconcile one ``UNKNOWN`` file upload and write an audit record."""
+    evidence_before = ledger_evidence(ledger_root)
+    if descriptor_id not in evidence_before["unknownDescriptors"]:
+        raise RecoveryError(
+            f"{descriptor_id} is not UNKNOWN in the original ledger",
+            code="RECOVERY_NOT_REQUIRED",
+        )
+    observed = classify_canvas_file_state(
+        canvas, course_id=course_id, intended_path=intended_path,
+        expected_root_id=expected_root_id, filename=filename,
+        size=int(size), sha256=str(sha256),
+    )
+    report = _seal_report({
+        "schemaVersion": SCHEMA_VERSION,
+        "kind": KIND,
+        "descriptorId": str(descriptor_id),
+        "courseId": int(course_id),
+        "intendedPath": intended_path,
+        "expectedRootFolderId": expected_root_id,
+        "file": {"filename": str(filename), "size": int(size), "sha256": str(sha256)},
+        "createdAt": (now or datetime.now(timezone.utc)).isoformat(),
+        "decision": observed["decision"],
+        "allowedToProceed": observed["decision"] in ALLOW_PROCEED,
+        "ledger": evidence_before,
+        "canvas": observed,
+        "originalLedgerEntry": evidence_before["entries"].get(str(descriptor_id)),
+        "preservedArtifacts": observed["misplacedArtifacts"],
+        "action": {
+            "deleteOrRelocateMisplaced": False,
+            "reuseConsumedCapability": False,
+            "retryInOriginalLedger": False,
+            "requiresNewReleaseEpoch": True,
+        },
+    })
+    root = _recovery_root(out_dir)
+    report_path = _write_recovery_report(root, str(descriptor_id), report)
     after = ledger_evidence(ledger_root)
     if (
         after["ledgerSha256"] != evidence_before["ledgerSha256"]
@@ -435,15 +649,48 @@ def assert_recovery_allows_proceed(
     expected_root_id: str | None,
     ledger_root: str | Path,
     out_dir: str | Path,
+    file_target: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Require a fresh, matching recovery decision before a corrected run."""
-    record = latest_recovery_record(out_dir, descriptor_id)
-    if record is None:
+    evidence = ledger_evidence(ledger_root)
+    records = load_recovery_records(out_dir, descriptor_id)
+    if not records:
         raise RecoveryError(
             f"{descriptor_id} is UNKNOWN and has no recovery record",
             code="RECOVERY_REQUIRED",
         )
-    verify_report(record)
+    record = None
+    examined = 0
+    corrupt = False
+    for candidate in reversed(records):
+        try:
+            verify_report(candidate)
+        except RecoveryError:
+            corrupt = True
+            continue
+        examined += 1
+        recorded_ledger = candidate.get("ledger") or {}
+        if (
+            recorded_ledger.get("ledgerSha256") == evidence.get("ledgerSha256")
+            and recorded_ledger.get("auditSha256") == evidence.get("auditSha256")
+        ):
+            record = candidate
+            break
+    if record is None:
+        if examined:
+            raise RecoveryError(
+                "the original ledger or audit evidence changed after reconciliation",
+                code="RECOVERY_LEDGER_CHANGED",
+            )
+        if corrupt:
+            raise RecoveryError(
+                "recovery record is truncated, tampered with, or incomplete",
+                code="RECOVERY_RECORD_INVALID",
+            )
+        raise RecoveryError(
+            f"{descriptor_id} has no usable recovery record",
+            code="RECOVERY_REQUIRED",
+        )
     if not _journal_records(Path(out_dir) / "recovery", str(record.get("reportSha256") or "")):
         raise RecoveryError(
             "recovery record is not present in the append-only recovery journal",
@@ -466,6 +713,22 @@ def assert_recovery_allows_proceed(
             "recovery record was written against a different Course Files root",
             code="RECOVERY_RECORD_INVALID",
         )
+    is_file = str(descriptor_id).startswith("file:")
+    if is_file != (file_target is not None):
+        raise RecoveryError(
+            "recovery record descriptor kind does not match the authorized target",
+            code="RECOVERY_RECORD_INVALID",
+        )
+    if file_target is not None:
+        recorded_file = record.get("file")
+        if not isinstance(recorded_file, dict) or any(
+            str(recorded_file.get(key)) != str(file_target.get(key))
+            for key in ("filename", "size", "sha256")
+        ):
+            raise RecoveryError(
+                "recovery record was written for a different file target",
+                code="RECOVERY_RECORD_INVALID",
+            )
     evidence = ledger_evidence(ledger_root)
     recorded = record.get("ledger") or {}
     if (
@@ -482,10 +745,19 @@ def assert_recovery_allows_proceed(
             f"recovery for {descriptor_id} is {record.get('decision')}; a human must resolve the conflict",
             code="RECOVERY_BLOCKED",
         )
-    observed = classify_canvas_state(
-        canvas, course_id=course_id, intended_path=intended_path,
-        expected_root_id=expected_root_id,
-    )
+    if file_target is not None:
+        observed = classify_canvas_file_state(
+            canvas, course_id=course_id, intended_path=intended_path,
+            expected_root_id=expected_root_id,
+            filename=str(file_target.get("filename")),
+            size=int(file_target.get("size")),
+            sha256=str(file_target.get("sha256")),
+        )
+    else:
+        observed = classify_canvas_state(
+            canvas, course_id=course_id, intended_path=intended_path,
+            expected_root_id=expected_root_id,
+        )
     recorded_canvas = record.get("canvas") or {}
     if recorded_canvas.get("stateSha256") != observed.get("stateSha256"):
         raise RecoveryError(

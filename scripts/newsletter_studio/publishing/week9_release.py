@@ -1,0 +1,619 @@
+"""NS3-Q Week 9 operation-bound release capability (fake transport + certification).
+
+This is additive to the existing PAGE_BODY_UPDATE and COURSE_FILE_UPLOAD
+controls. It implements separate scopes for page updates, folder creation,
+assignment creation, and announcement create/update/schedule, with signed
+one-use authorizations, durable replay protection, exact target/payload
+binding, readback verification, and an append-only audit.
+
+Live writes are disabled in this build. The only service here is deterministic
+and in-memory; every receipt is labeled SIMULATED VERIFIED.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import threading
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from scripts.newsletter_studio.publishing import models
+
+BUILD_SUPPORTS_LIVE_WEEK9_WRITES = False
+
+PAGE_BODY_UPDATE = "PAGE_BODY_UPDATE"
+COURSE_FILE_UPLOAD = "COURSE_FILE_UPLOAD"
+COURSE_FOLDER_CREATE = "COURSE_FOLDER_CREATE"
+ASSIGNMENT_CREATE = "ASSIGNMENT_CREATE"
+ANNOUNCEMENT_CREATE = "ANNOUNCEMENT_CREATE"
+ANNOUNCEMENT_UPDATE = "ANNOUNCEMENT_UPDATE"
+ANNOUNCEMENT_SCHEDULE = "ANNOUNCEMENT_SCHEDULE"
+
+SCOPE_OPERATIONS = {
+    PAGE_BODY_UPDATE: "UPDATE_PAGE_BODY",
+    COURSE_FILE_UPLOAD: "UPLOAD_COURSE_FILE",
+    COURSE_FOLDER_CREATE: "CREATE_COURSE_FOLDER",
+    ASSIGNMENT_CREATE: "CREATE_ASSIGNMENT",
+    ANNOUNCEMENT_CREATE: "CREATE_ANNOUNCEMENT",
+    ANNOUNCEMENT_UPDATE: "UPDATE_ANNOUNCEMENT",
+    ANNOUNCEMENT_SCHEDULE: "SCHEDULE_ANNOUNCEMENT",
+}
+ALLOWED_SCOPES = frozenset(SCOPE_OPERATIONS)
+APPROVED_COURSES = frozenset({26429, 26404, 26442, 28171, 28166})
+APPROVED_FOLDER = "Course Files / Q2W9 Newsletter / Spirit Week"
+
+
+class Week9Error(RuntimeError):
+    def __init__(self, message: str, *, code: str, status: int = 409) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+def sha_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def sha_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha_payload(payload: Any) -> str:
+    return sha_text(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+
+
+@dataclass(frozen=True)
+class Week9Authorization:
+    authorizationId: str
+    packageId: str
+    scope: str
+    operation: str
+    courseId: int
+    descriptorId: str
+    descriptorHash: str
+    payloadSha256: str
+    beforeSha256: str | None
+    scheduleUtc: str | None
+    issuer: str
+    issuedAt: str
+    expiresAt: str
+    nonce: str
+    signature: str = ""
+
+    def binding(self) -> dict[str, Any]:
+        body = asdict(self)
+        body.pop("signature", None)
+        return body
+
+    def binding_sha256(self) -> str:
+        return sha_payload(self.binding())
+
+    def is_expired(self, now: datetime | None = None) -> bool:
+        now = now or datetime.now(timezone.utc)
+        return now >= datetime.fromisoformat(self.expiresAt)
+
+    def validate_shape(self) -> None:
+        if self.scope not in ALLOWED_SCOPES:
+            raise Week9Error("scope is not allowed", code="SCOPE_NOT_ALLOWED", status=403)
+        if self.operation != SCOPE_OPERATIONS[self.scope]:
+            raise Week9Error("operation does not match scope", code="WRONG_OPERATION_SCOPE", status=403)
+        if self.courseId not in APPROVED_COURSES:
+            raise Week9Error("course is not approved", code="COURSE_NOT_APPROVED", status=403)
+        for value, name in ((self.descriptorHash, "descriptor"), (self.payloadSha256, "payload")):
+            if len(value) != 64:
+                raise Week9Error(f"{name} hash is invalid", code="BAD_AUTHORIZATION", status=403)
+        if self.beforeSha256 is not None and len(self.beforeSha256) != 64:
+            raise Week9Error("before-state hash is invalid", code="BAD_AUTHORIZATION", status=403)
+
+
+class Week9TestAuthority:
+    """Test-only HMAC signer plus durable one-use replay authority."""
+
+    def __init__(self, *, state_root: Path, key: bytes, clock=None) -> None:
+        self.state_root = Path(state_root)
+        self.key = key
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.state_root.mkdir(parents=True, exist_ok=True)
+
+    def issue(
+        self,
+        *,
+        packageId: str,
+        descriptor: dict[str, Any],
+        payloadSha256: str,
+        beforeSha256: str | None = None,
+        scheduleUtc: str | None = None,
+        ttl_seconds: int = 300,
+        nonce: str | None = None,
+    ) -> Week9Authorization:
+        now = self.clock()
+        auth = Week9Authorization(
+            authorizationId=f"ns3q-auth-{sha_payload([descriptor['descriptorId'], payloadSha256, nonce])[:16]}",
+            packageId=packageId,
+            scope=descriptor["scope"],
+            operation=descriptor["operation"],
+            courseId=int(descriptor["courseId"]),
+            descriptorId=descriptor["descriptorId"],
+            descriptorHash=sha_payload(descriptor),
+            payloadSha256=payloadSha256,
+            beforeSha256=beforeSha256,
+            scheduleUtc=scheduleUtc,
+            issuer="ns3q-test-authority",
+            issuedAt=now.isoformat(),
+            expiresAt=(now + timedelta(seconds=ttl_seconds)).isoformat(),
+            nonce=nonce or os.urandom(16).hex(),
+        )
+        auth.validate_shape()
+        return Week9Authorization(**{**asdict(auth), "signature": self._sign(auth)})
+
+    def _sign(self, auth: Week9Authorization) -> str:
+        return hmac.new(self.key, json.dumps(auth.binding(), sort_keys=True).encode(), hashlib.sha256).hexdigest()
+
+    def verify(self, auth: Week9Authorization) -> None:
+        auth.validate_shape()
+        if auth.is_expired(self.clock()):
+            raise Week9Error("authorization expired", code="AUTHORIZATION_EXPIRED", status=403)
+        if not hmac.compare_digest(auth.signature, self._sign(auth)):
+            raise Week9Error("authorization signature is invalid", code="AUTHORIZATION_SIGNATURE_INVALID", status=403)
+
+    def consume(self, auth: Week9Authorization) -> None:
+        self.verify(auth)
+        marker = self.state_root / "replay" / f"{auth.binding_sha256()}.json"
+        try:
+            models.durable_exclusive_write(
+                marker,
+                {
+                    "authorizationId": auth.authorizationId,
+                    "packageId": auth.packageId,
+                    "descriptorId": auth.descriptorId,
+                    "nonce": auth.nonce,
+                    "consumedAt": self.clock().isoformat(),
+                },
+            )
+        except FileExistsError as exc:
+            raise Week9Error("authorization was already consumed", code="REPLAY_DETECTED", status=403) from exc
+
+
+_current: ContextVar[dict[str, Any] | None] = ContextVar("ns3q_capability", default=None)
+
+
+def _mint(auth: Week9Authorization) -> None:
+    _current.set({"binding": auth.binding_sha256(), "used": False})
+
+
+def _consume_capability(auth: Week9Authorization) -> None:
+    value = _current.get()
+    if not value or value["binding"] != auth.binding_sha256():
+        raise Week9Error("operation capability is required", code="CAPABILITY_REQUIRED", status=403)
+    if value["used"]:
+        raise Week9Error("operation capability already consumed", code="CAPABILITY_CONSUMED", status=403)
+    value["used"] = True
+
+
+def _clear() -> None:
+    _current.set(None)
+
+
+@dataclass
+class PageRecord:
+    page_id: str
+    course_id: int
+    url: str
+    title: str
+    body: str
+    published: bool
+    front_page: bool
+
+
+@dataclass
+class AssignmentRecord:
+    id: int
+    course_id: int
+    name: str
+    assignment_group_id: int
+    points_possible: float
+    grading_type: str
+    submission_types: list[str]
+    due_at: str
+    published: bool
+    omit_from_final_grade: bool
+    description: str
+    group: str = ""
+
+
+@dataclass
+class AnnouncementRecord:
+    id: int
+    course_id: int
+    title: str
+    message: str
+    published: bool
+    delayed_post_at: str | None
+    posted_at: str | None
+
+
+@dataclass
+class FolderRecord:
+    id: int
+    course_id: int
+    full_name: str
+
+
+@dataclass
+class FileRecord:
+    id: int
+    course_id: int
+    filename: str
+    mime: str
+    size: int
+    sha256: str
+    folder: str
+    url: str
+
+
+class Week9FakeCanvas:
+    """Deterministic in-memory Canvas with adversarial injection hooks."""
+
+    is_fake = True
+
+    def __init__(self, *, preflight: dict[str, Any], now: datetime | None = None) -> None:
+        self.now = now or datetime(2026, 12, 12, 6, 0, tzinfo=timezone.utc)
+        self.pages: dict[tuple[int, str], PageRecord] = {}
+        self.assignments: dict[int, AssignmentRecord] = {}
+        self.announcements: dict[int, AnnouncementRecord] = {}
+        self.folders: dict[int, FolderRecord] = {}
+        self.assignment_groups: dict[int, dict[int, str]] = {}
+        self.files: dict[int, FileRecord] = {}
+        self.write_counts = {scope: 0 for scope in ALLOWED_SCOPES}
+        self._next_assignment = 1_200_000
+        self._next_announcement = 180_000
+        self._next_folder = 700_000
+        self._next_file = 9500
+        self._lock = threading.Lock()
+        for subject, course in preflight["courses"].items():
+            cid = course["courseId"]
+            for page in course["pages"]:
+                self.pages[(cid, str(page["page_id"]))] = PageRecord(
+                    page_id=str(page["page_id"]), course_id=cid, url=page["url"], title=page["title"],
+                    body=page["body"], published=bool(page["published"]), front_page=bool(page["front_page"]),
+                )
+            groups = {g["id"]: g["name"] for g in course["assignmentGroups"]}
+            self.assignment_groups[cid] = dict(groups)
+            for a in course["assignments"]:
+                self.assignments[a["id"]] = AssignmentRecord(
+                    id=a["id"], course_id=cid, name=a["name"], assignment_group_id=a["assignment_group_id"],
+                    points_possible=a["points_possible"], grading_type=a["grading_type"],
+                    submission_types=list(a["submission_types"] or []), due_at=a["due_at"],
+                    published=bool(a["published"]), omit_from_final_grade=bool(a["omit_from_final_grade"]),
+                    description=a.get("description") or "", group=groups.get(a["assignment_group_id"], ""),
+                )
+            for a in course["announcements"]:
+                self.announcements[a["id"]] = AnnouncementRecord(
+                    id=a["id"], course_id=cid, title=a["title"], message=a["message"],
+                    published=bool(a["published"]), delayed_post_at=a["delayed_post_at"], posted_at=a["posted_at"],
+                )
+            for f in course["folders"]:
+                self.folders[f["id"]] = FolderRecord(id=f["id"], course_id=cid, full_name=f["full_name"])
+
+    # ---- exact write primitives ----
+    def update_page_body(self, course_id: int, page_id: str, body: str) -> PageRecord:
+        with self._lock:
+            page = self.pages.get((course_id, str(page_id)))
+            if not page:
+                raise Week9Error("page not found", code="PAGE_NOT_FOUND", status=404)
+            page.body = body
+            self.write_counts[PAGE_BODY_UPDATE] += 1
+            return page
+
+    def create_folder(self, course_id: int, full_name: str) -> FolderRecord:
+        with self._lock:
+            for folder in self.folders.values():
+                if folder.course_id == course_id and folder.full_name.lower() == full_name.lower():
+                    return folder
+            folder = FolderRecord(id=self._next_folder, course_id=course_id, full_name=full_name)
+            self._next_folder += 1
+            self.folders[folder.id] = folder
+            self.write_counts[COURSE_FOLDER_CREATE] += 1
+            return folder
+
+    def upload_file(self, course_id: int, *, filename: str, mime: str, data: bytes, folder: str,
+                    interrupt_at: int | None = None, redirect_to: str | None = None) -> FileRecord:
+        if redirect_to and redirect_to != "fake.canvas.local":
+            raise Week9Error("upload host is not allowed", code="REDIRECT_REFUSED", status=403)
+        if interrupt_at is not None and len(data) > interrupt_at:
+            raise Week9Error("upload interrupted", code="UPLOAD_INTERRUPTED", status=503)
+        if not data:
+            raise Week9Error("empty upload", code="ASSET_CHANGED", status=409)
+        digest = sha_bytes(data)
+        with self._lock:
+            for f in self.files.values():
+                if f.course_id == course_id and f.folder == folder and f.filename == filename:
+                    if f.sha256 == digest:
+                        return f
+                    raise Week9Error("file exists with different content", code="FILE_CONFLICT", status=409)
+            record = FileRecord(
+                id=self._next_file, course_id=course_id, filename=filename, mime=mime,
+                size=len(data), sha256=digest, folder=folder,
+                url=f"https://fake.canvas.local/courses/{course_id}/files/{self._next_file}",
+            )
+            self._next_file += 1
+            self.files[record.id] = record
+            self.write_counts[COURSE_FILE_UPLOAD] += 1
+            return record
+
+    def create_assignment(self, course_id: int, settings: dict[str, Any], description: str) -> AssignmentRecord:
+        groups = self.assignment_groups.get(course_id, {})
+        if groups.get(int(settings["assignmentGroupId"])) != settings["assignmentGroup"]:
+            raise Week9Error("assignment group is not approved for this course", code="WRONG_ASSIGNMENT_GROUP", status=409)
+        with self._lock:
+            existing = [a for a in self.assignments.values() if a.course_id == course_id and a.name == settings["title"]]
+            if existing:
+                a = existing[0]
+                if self._settings_match(a, settings) and a.description == description:
+                    return a
+                raise Week9Error("assignment exists with different settings", code="ASSIGNMENT_CONFLICT", status=409)
+            record = AssignmentRecord(
+                id=self._next_assignment, course_id=course_id, name=settings["title"],
+                assignment_group_id=int(settings["assignmentGroupId"]), points_possible=float(settings["pointsPossible"]),
+                grading_type=settings["gradingType"], submission_types=list(settings["submissionTypes"]),
+                due_at=settings["dueAt"], published=bool(settings["published"]),
+                omit_from_final_grade=bool(settings["omitFromFinalGrade"]), description=description,
+                group=settings["assignmentGroup"],
+            )
+            self._next_assignment += 1
+            self.assignments[record.id] = record
+            self.write_counts[ASSIGNMENT_CREATE] += 1
+            return record
+
+    def _settings_match(self, a: AssignmentRecord, settings: dict[str, Any]) -> bool:
+        return (
+            a.assignment_group_id == int(settings["assignmentGroupId"])
+            and a.points_possible == float(settings["pointsPossible"])
+            and a.grading_type == settings["gradingType"]
+            and list(a.submission_types) == list(settings["submissionTypes"])
+            and a.due_at == settings["dueAt"]
+            and a.published is bool(settings["published"])
+            and a.omit_from_final_grade is bool(settings["omitFromFinalGrade"])
+        )
+
+    def create_announcement(self, course_id: int, *, title: str, message: str,
+                            delayed_post_at: str | None = None) -> AnnouncementRecord:
+        with self._lock:
+            same_title = [a for a in self.announcements.values() if a.course_id == course_id and a.title == title]
+            if same_title:
+                if len(same_title) > 1:
+                    raise Week9Error("multiple same-title announcements", code="ANNOUNCEMENT_AMBIGUOUS", status=409)
+                a = same_title[0]
+                if a.message == message and (a.delayed_post_at or None) == (delayed_post_at or None):
+                    return a
+                raise Week9Error("same-title announcement has a different body or schedule", code="ANNOUNCEMENT_CONFLICT", status=409)
+            record = AnnouncementRecord(
+                id=self._next_announcement, course_id=course_id, title=title, message=message,
+                published=True, delayed_post_at=delayed_post_at, posted_at=None,
+            )
+            self._next_announcement += 1
+            self.announcements[record.id] = record
+            self.write_counts[ANNOUNCEMENT_CREATE] += 1
+            return record
+
+    def update_announcement(self, course_id: int, announcement_id: int, *, title: str, message: str) -> AnnouncementRecord:
+        with self._lock:
+            a = self.announcements.get(int(announcement_id))
+            if not a or a.course_id != course_id:
+                raise Week9Error("announcement not found", code="ANNOUNCEMENT_NOT_FOUND", status=404)
+            a.title = title
+            a.message = message
+            self.write_counts[ANNOUNCEMENT_UPDATE] += 1
+            return a
+
+    def schedule_announcement(self, course_id: int, announcement_id: int, delayed_post_at: str) -> AnnouncementRecord:
+        with self._lock:
+            a = self.announcements.get(int(announcement_id))
+            if not a or a.course_id != course_id:
+                raise Week9Error("announcement not found", code="ANNOUNCEMENT_NOT_FOUND", status=404)
+            a.delayed_post_at = delayed_post_at
+            self.write_counts[ANNOUNCEMENT_SCHEDULE] += 1
+            return a
+
+
+class Week9Release:
+    """Validates, consumes, executes, and reads back exactly one operation."""
+
+    def __init__(self, *, package: dict[str, Any], authority: Week9TestAuthority,
+                 service: Week9FakeCanvas, audit_path: Path) -> None:
+        self.package = package
+        self.authority = authority
+        self.service = service
+        self.audit_path = Path(audit_path)
+        self.audit_path.parent.mkdir(parents=True, exist_ok=True)
+        self._descriptors = {d["descriptorId"]: d for d in package["descriptors"]}
+
+    def execute(self, auth: Week9Authorization, payload: Any, *, interrupt_at: int | None = None,
+                redirect_to: str | None = None, ambiguous: bool = False,
+                readback_override: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not self.service.is_fake and not BUILD_SUPPORTS_LIVE_WEEK9_WRITES:
+            raise Week9Error("live Week 9 writes are disabled", code="LIVE_WRITES_DISABLED", status=403)
+        if not self.service.is_fake and (interrupt_at is not None or redirect_to is not None or readback_override is not None or ambiguous):
+            raise Week9Error("test hooks are not available on the live entrypoint", code="TEST_HOOK_REJECTED", status=403)
+        if auth.packageId != self.package["packageId"]:
+            raise Week9Error("authorization package does not match", code="PACKAGE_MISMATCH", status=403)
+        descriptor = self._descriptors.get(auth.descriptorId)
+        if not descriptor:
+            raise Week9Error("operation descriptor not found", code="DESCRIPTOR_NOT_FOUND", status=404)
+        if sha_payload(descriptor) != auth.descriptorHash:
+            raise Week9Error("operation descriptor changed", code="DESCRIPTOR_TAMPERED", status=409)
+        if int(descriptor["courseId"]) != auth.courseId:
+            raise Week9Error("course binding mismatch", code="COURSE_MISMATCH", status=403)
+        payload_hash = self._payload_hash(descriptor["scope"], payload)
+        if payload_hash != auth.payloadSha256:
+            raise Week9Error("payload does not match authorization", code="PAYLOAD_MISMATCH", status=409)
+        self.authority.consume(auth)
+        _mint(auth)
+        try:
+            _consume_capability(auth)
+            receipt = self._dispatch(auth, descriptor, payload, interrupt_at=interrupt_at,
+                                     redirect_to=redirect_to, ambiguous=ambiguous)
+            self._readback(auth, descriptor, receipt, override=readback_override)
+            if ambiguous:
+                raise Week9Error("ambiguous Canvas response after write", code="AMBIGUOUS_RESPONSE", status=502)
+            result = {
+                "descriptorId": auth.descriptorId,
+                "authorizationId": auth.authorizationId,
+                "scope": auth.scope,
+                "operation": auth.operation,
+                "courseId": auth.courseId,
+                "receipt": receipt,
+                "status": "SIMULATED VERIFIED",
+                "transport": "fake",
+                "liveCanvasWrites": 0,
+            }
+            self._audit(result)
+            return result
+        finally:
+            _clear()
+
+    def _payload_hash(self, scope: str, payload: Any) -> str:
+        if isinstance(payload, bytes):
+            return sha_bytes(payload)
+        if scope in (COURSE_FILE_UPLOAD,):
+            return sha_bytes(str(payload).encode())
+        if isinstance(payload, str):
+            return sha_text(payload)
+        return sha_payload(payload)
+
+    def _dispatch(self, auth, descriptor, payload, *, interrupt_at, redirect_to, ambiguous):
+        scope = descriptor["scope"]
+        target = descriptor["target"]
+        if scope == PAGE_BODY_UPDATE:
+            if target.get("candidateSha256") and sha_text(payload) != target["candidateSha256"]:
+                raise Week9Error("page candidate hash mismatch", code="CANDIDATE_HASH_MISMATCH", status=409)
+            page = self.service.pages.get((auth.courseId, str(target["pageId"])))
+            if not page:
+                raise Week9Error("page not found", code="PAGE_NOT_FOUND", status=404)
+            if page.url != target["slug"] or page.title != target["title"]:
+                raise Week9Error("page identity mismatch", code="PAGE_MISMATCH", status=409)
+            if sha_text(page.body) != target["beforeSha256"]:
+                raise Week9Error("before-state changed", code="BEFORE_STATE_CHANGED", status=409)
+            if page.published is not bool(target["published"]) or page.front_page is not bool(target["frontPage"]):
+                raise Week9Error("page state mismatch", code="PAGE_STATE_MISMATCH", status=409)
+            updated = self.service.update_page_body(auth.courseId, target["pageId"], payload)
+            return {"pageId": updated.page_id, "title": updated.title, "published": updated.published,
+                    "frontPage": updated.front_page, "bodySha256": sha_text(updated.body)}
+        if scope == COURSE_FILE_UPLOAD:
+            if not target["filename"].lower().endswith(".png") or target["mime"] != "image/png":
+                raise Week9Error("asset MIME does not match the approved PNG", code="ASSET_MIME_MISMATCH", status=409)
+            if target["folder"] != "Course Files / Q2W9 Newsletter / Spirit Week":
+                raise Week9Error("upload folder is not approved", code="FOLDER_NOT_APPROVED", status=409)
+            record = self.service.upload_file(
+                auth.courseId, filename=target["filename"], mime=target["mime"], data=payload,
+                folder=target["folder"], interrupt_at=interrupt_at, redirect_to=redirect_to,
+            )
+            return {"fileId": record.id, "filename": record.filename, "mime": record.mime,
+                    "size": record.size, "sha256": record.sha256, "folder": record.folder, "url": record.url}
+        if scope == COURSE_FOLDER_CREATE:
+            if target["folderPath"] != APPROVED_FOLDER:
+                raise Week9Error("folder path is not approved", code="FOLDER_NOT_APPROVED", status=403)
+            folder = self.service.create_folder(auth.courseId, target["folderPath"])
+            return {"folderId": folder.id, "fullName": folder.full_name}
+        if scope == ASSIGNMENT_CREATE:
+            if target.get("settingsHash") and sha_payload(target["settings"]) != target["settingsHash"]:
+                raise Week9Error("assignment settings hash mismatch", code="SETTINGS_HASH_MISMATCH", status=409)
+            record = self.service.create_assignment(auth.courseId, target["settings"], payload["descriptionHtml"])
+            return {"assignmentId": record.id, "name": record.name, "groupId": record.assignment_group_id,
+                    "points": record.points_possible, "gradingType": record.grading_type,
+                    "submissionTypes": record.submission_types, "dueAt": record.due_at,
+                    "published": record.published, "omitFromFinalGrade": record.omit_from_final_grade,
+                    "descriptionSha256": sha_text(record.description)}
+        if scope == ANNOUNCEMENT_CREATE:
+            if target.get("messageSha256") and sha_text(payload) != target["messageSha256"]:
+                raise Week9Error("announcement message hash mismatch", code="MESSAGE_HASH_MISMATCH", status=409)
+            schedule = auth.scheduleUtc or target.get("scheduleUtc")
+            if target.get("scheduleUtc") and schedule != target["scheduleUtc"]:
+                raise Week9Error("announcement schedule does not match the package", code="SCHEDULE_MISMATCH", status=409)
+            record = self.service.create_announcement(
+                auth.courseId, title=target["title"], message=payload, delayed_post_at=schedule,
+            )
+            return {"announcementId": record.id, "title": record.title, "message": record.message,
+                    "delayedPostAt": record.delayed_post_at, "published": record.published}
+        if scope == ANNOUNCEMENT_UPDATE:
+            current = self.service.announcements.get(int(target["announcementId"]))
+            if not current or current.course_id != auth.courseId:
+                raise Week9Error("announcement not found", code="ANNOUNCEMENT_NOT_FOUND", status=404)
+            if sha_text(current.message) != target["beforeMessageSha"]:
+                raise Week9Error("announcement before-state changed", code="BEFORE_STATE_CHANGED", status=409)
+            record = self.service.update_announcement(
+                auth.courseId, int(target["announcementId"]), title=target["title"], message=payload,
+            )
+            return {"announcementId": record.id, "title": record.title, "message": record.message}
+        if scope == ANNOUNCEMENT_SCHEDULE:
+            current = self.service.announcements.get(int(target["announcementId"]))
+            if not current or current.course_id != auth.courseId:
+                raise Week9Error("announcement not found", code="ANNOUNCEMENT_NOT_FOUND", status=404)
+            if (current.delayed_post_at or None) != (target.get("beforeSchedule") or None):
+                raise Week9Error("announcement schedule changed", code="BEFORE_STATE_CHANGED", status=409)
+            record = self.service.schedule_announcement(
+                auth.courseId, int(target["announcementId"]), auth.scheduleUtc or target["scheduleUtc"],
+            )
+            return {"announcementId": record.id, "delayedPostAt": record.delayed_post_at}
+        raise Week9Error("operation is not allowed", code="OPERATION_NOT_ALLOWED", status=403)
+
+    def _readback(self, auth, descriptor, receipt, *, override):
+        scope = descriptor["scope"]
+        if scope == PAGE_BODY_UPDATE:
+            page = self.service.pages[(auth.courseId, str(descriptor["target"]["pageId"]))]
+            expected = override.get("bodySha256") if override else auth.payloadSha256
+            if sha_text(page.body) != expected:
+                raise Week9Error("page readback mismatch", code="READBACK_MISMATCH", status=409)
+            if page.title != descriptor["target"]["title"] or page.published is not bool(descriptor["target"]["published"]):
+                raise Week9Error("page readback changed protected fields", code="READBACK_MISMATCH", status=409)
+            if page.front_page is not bool(descriptor["target"]["frontPage"]):
+                raise Week9Error("front page changed", code="UNAUTHORIZED_FRONT_PAGE", status=409)
+        elif scope == COURSE_FILE_UPLOAD:
+            f = self.service.files[receipt["fileId"]]
+            expected = override.get("sha256") if override else auth.payloadSha256
+            if (
+                f.sha256 != expected
+                or f.size != descriptor["target"]["size"]
+                or f.filename != descriptor["target"]["filename"]
+                or f.mime != descriptor["target"]["mime"]
+                or f.folder != descriptor["target"]["folder"]
+            ):
+                raise Week9Error("file readback mismatch", code="READBACK_MISMATCH", status=409)
+        elif scope == ASSIGNMENT_CREATE:
+            a = self.service.assignments[receipt["assignmentId"]]
+            if not self.service._settings_match(a, descriptor["target"]["settings"]) or a.description != descriptor["target"]["descriptionHtml"]:
+                raise Week9Error("assignment readback mismatch", code="READBACK_MISMATCH", status=409)
+        elif scope == ANNOUNCEMENT_CREATE:
+            a = self.service.announcements[receipt["announcementId"]]
+            if (
+                a.message != descriptor["target"]["messageHtml"]
+                or a.title != descriptor["target"]["title"]
+                or a.delayed_post_at != (auth.scheduleUtc or descriptor["target"].get("scheduleUtc"))
+            ):
+                raise Week9Error("announcement readback mismatch", code="READBACK_MISMATCH", status=409)
+        elif scope == ANNOUNCEMENT_UPDATE:
+            a = self.service.announcements[receipt["announcementId"]]
+            if a.message != descriptor["target"]["messageHtml"] or a.title != descriptor["target"]["title"]:
+                raise Week9Error("announcement update readback mismatch", code="READBACK_MISMATCH", status=409)
+        elif scope == ANNOUNCEMENT_SCHEDULE:
+            a = self.service.announcements[receipt["announcementId"]]
+            if a.delayed_post_at != (auth.scheduleUtc or descriptor["target"]["scheduleUtc"]):
+                raise Week9Error("announcement schedule readback mismatch", code="READBACK_MISMATCH", status=409)
+
+    def _audit(self, result: dict[str, Any]) -> None:
+        previous = ""
+        if self.audit_path.exists():
+            lines = self.audit_path.read_text(encoding="utf-8").splitlines()
+            if lines:
+                previous = json.loads(lines[-1]).get("recordHash", "")
+        record = {**result, "prevHash": previous}
+        record["recordHash"] = sha_payload(record)
+        with self.audit_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, sort_keys=True) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())

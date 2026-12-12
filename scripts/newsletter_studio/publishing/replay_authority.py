@@ -73,6 +73,7 @@ BINDING_FIELDS = (
     "keyId",
     "approvalId",
     "approvalNonceSha256",
+    "releaseScopeSha256",
     "signatureAlgorithm",
 )
 
@@ -85,7 +86,12 @@ class ReplayAuthorityError(PublishingError):
 def binding_for(record: dict[str, Any]) -> dict[str, Any]:
     payload = {"schemaVersion": SCHEMA_VERSION}
     for field in BINDING_FIELDS:
-        payload[field] = record.get(field)
+        value = record.get(field)
+        # Legacy records predate the release-scope binding. Omitting the field
+        # only when absent preserves their existing binding hashes.
+        if field == "releaseScopeSha256" and value is None:
+            continue
+        payload[field] = value
     return payload
 
 
@@ -228,6 +234,14 @@ class KeychainReplayAuthority(_LockMixin):
             return False
         raise ReplayAuthorityError("replay authority could not release the candidate claim", code="REPLAY_AUTHORITY_UNAVAILABLE")
 
+    def _cleanup_candidate(self, account: str) -> bool:
+        """Best-effort cleanup of a candidate written by this attempt."""
+        try:
+            self._delete(account)
+            return True
+        except ReplayAuthorityError:
+            return False
+
     def consume(self, record: dict[str, Any], *, actor: str = "production-release") -> dict[str, Any]:
         candidate = candidate_account(record)
         authorization = authorization_account(record)
@@ -252,8 +266,16 @@ class KeychainReplayAuthority(_LockMixin):
             candidate_result = self._add(candidate, payload)
             if candidate_result == "exists":
                 raise ReplayAuthorityError("candidate was claimed concurrently", code="RELEASE_ALREADY_EXISTS")
-            authorization_result = self._add(authorization, payload)
+            try:
+                authorization_result = self._add(authorization, payload)
+            except BaseException:
+                # The candidate was written by this attempt but the second item
+                # was not. Remove the partial claim so a cancellation does not
+                # strand the operation until manual Keychain cleanup.
+                self._cleanup_candidate(candidate)
+                raise
             if authorization_result == "exists":
+                self._cleanup_candidate(candidate)
                 raise ReplayAuthorityError("authorization was consumed concurrently", code="AUTHORIZATION_REPLAY")
 
             if self._find(candidate) != payload or self._find(authorization) != payload:

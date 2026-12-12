@@ -75,13 +75,16 @@ capability binds:
 - before-state SHA-256 (page, Front Page, announcement),
 - schedule timestamp where relevant,
 - issuer, nonce, issue time, expiry (max 900 s),
-- an out-of-band owner approval nonce (bound as `approvalNonceSha256`),
+- an internally generated technical nonce (bound as `approvalNonceSha256`;
+  NS3-V.1 removed the manual prompt, and the nonce is not owner-approval evidence),
 - production artifact identity,
 - key id of the pinned trust anchor.
 
-The owner confirmation phrase includes the approval nonce, so it cannot be
-computed from public target data alone. The executor has no default phrase
-generator: the release driver must supply the confirmation and nonce.
+The legacy capability path retains the explicit confirmation phrase for old
+records. NS3-V.1 supersedes the manual nonce prompt for the normal release path:
+the nonce and phrase are generated inside the trusted authority with `secrets`,
+and a signed, stage-specific activation record is the owner-approval boundary.
+An automatic nonce is never treated as approval.
 
 Consumption goes through the existing NS3-N replay authority. In production
 that is the macOS Keychain item; the local marker is secondary evidence. A
@@ -124,7 +127,8 @@ production entrypoint, `Week9LiveCanvas.from_env()`, calls
 `config/curriculum/canvas/week9-production-activation.json` to:
 
 - be `CERTIFIED`,
-- list exactly the nine scopes,
+- list exactly the nine scopes (NS3-V.1 now signs a stage-specific subset of the
+  nine; see `newsletter-studio-3v.md`),
 - match the SHA-256 of the three runtime modules **and** their security-relevant
   dependencies (`models`, `replay_authority`, `release_authority`, `scopes`,
   `safe_http`),

@@ -38,6 +38,7 @@ WORK = Path(tempfile.mkdtemp(prefix="ns3t-test-", dir=str(REPO / ".local" / "tmp
 os.environ["NEWSLETTER_STUDIO_HOME"] = str(WORK / "studio")
 
 from scripts.newsletter_studio.publishing import (  # noqa: E402
+    release_scope as scope_module,
     replay_authority,
     week9_artifact,
     week9_live_authority as auth,
@@ -443,6 +444,22 @@ class FakeCanvasServer:
 class NS3TBase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="ns3t-", dir=str(WORK)))
+        self.permissive_activation = week9_artifact._verified_activation_for_tests({
+            "artifactIdentity": "artifact-test",
+            "releaseStage": scope_module.CONTENT,
+            "allowedScopes": sorted(auth.ALLOWED_SCOPES),
+            "allowedCourseIds": sorted(auth.APPROVED_COURSE_IDS),
+            "allowedDescriptorIds": [
+                "op-1", "op-2", "folder:child", "u2", "page:Math",
+                "page:not-in-manifest", "upload:x", "ann:create", "ann:update",
+                "page:ns3v1",
+            ],
+        })
+        activation_patch = mock.patch.object(
+            week9_artifact, "assert_activated", return_value=self.permissive_activation,
+        )
+        activation_patch.start()
+        self.addCleanup(activation_patch.stop)
         self.keypair = auth.ed25519.generate_keypair(self.tmp / "private.pem", self.tmp / "public.pem")
         self.private = Path(self.keypair["privateKeyPath"])
         self.public = Path(self.keypair["publicKeyPath"])
@@ -478,6 +495,18 @@ class NS3TBase(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     # ---- helpers ------------------------------------------------------
+    def fake_activation(self, *, stage, descriptor_ids, course_ids=None,
+                        artifact="artifact-test"):
+        return week9_artifact._verified_activation_for_tests({
+            "artifactIdentity": artifact,
+            "releaseStage": stage,
+            "allowedScopes": sorted(scope_module.STAGE_SCOPES[stage]),
+            "allowedCourseIds": sorted(
+                course_ids if course_ids is not None else scope_module.STAGE_COURSES[stage]
+            ),
+            "allowedDescriptorIds": sorted(str(item) for item in descriptor_ids),
+        })
+
     def issue(self, *, scope, target, payload_sha256, before=None, schedule=None,
               course=COURSE, descriptor="op-1", confirmation=None, ttl=300, nonce=NONCE):
         phrase = confirmation or auth.confirm_phrase(scope, course, target, nonce)
@@ -498,6 +527,26 @@ class NS3TBase(unittest.TestCase):
             public_key_path=self.public,
             now=NOW,
         )
+
+    def make_scope(self, *, stage, descriptor_ids, manifest_sha256="a" * 64,
+                   artifact="artifact-test", course_ids=None):
+        with mock.patch.object(
+            week9_artifact, "assert_activated",
+            return_value=self.fake_activation(
+                stage=stage, descriptor_ids=descriptor_ids,
+                course_ids=course_ids or scope_module.STAGE_COURSES[stage],
+                artifact=artifact,
+            ),
+        ):
+            return scope_module.authorize_release_scope(
+                stage=stage,
+                course_ids=course_ids or scope_module.STAGE_COURSES[stage],
+                allowed_scopes=scope_module.STAGE_SCOPES[stage],
+                descriptor_ids=descriptor_ids,
+                release_manifest_sha256=manifest_sha256,
+                artifact_identity=artifact,
+                now=NOW,
+            )
 
     def page_target(self, *, published=True):
         return {"pageId": "798083", "slug": "q2w9-december-14-18-2026",
@@ -952,18 +1001,26 @@ class TestExecutor(NS3TBase):
         )
         patcher = mock.patch.object(
             release.week9_artifact, "assert_activated",
-            return_value={"artifactIdentity": "artifact-test"},
+            return_value=self.fake_activation(
+                stage=scope_module.CONTENT,
+                descriptor_ids=[op.descriptorId for op in ops],
+            ),
         )
         patcher.start()
         self.addCleanup(patcher.stop)
+        release_scope = self.make_scope(
+            stage=scope_module.CONTENT,
+            descriptor_ids=[op.descriptorId for op in ops],
+            manifest_sha256=manifest_sha,
+            artifact="artifact-test",
+        )
         return release.Week9LiveRelease(
             canvas=self.client,
             ledger=ledger,
             release_manifest_path=manifest,
             artifact_identity="artifact-test",
-            allowed_scopes=frozenset(auth.ALLOWED_SCOPES),
-            confirmation=lambda op: auth.confirm_phrase(op.scope, op.courseId, op.target, NONCE),
-            approval_nonce=NONCE,
+            allowed_scopes=scope_module.CONTENT_SCOPES,
+            release_scope=release_scope,
             private_key_path=self.private,
             public_key_path=self.public,
             replay_authority=self.replay,
@@ -975,6 +1032,31 @@ class TestExecutor(NS3TBase):
             descriptorId=descriptor, scope=live.PAGE_BODY_UPDATE, courseId=COURSE,
             target=self.page_target(), payload=body, payloadSha256=sha_text(body),
         )
+
+    @staticmethod
+    def _stage_a_manifest_ops():
+        ops = []
+        for descriptor in sorted(stage_a_policy.STAGE_A_DESCRIPTOR_IDS):
+            if descriptor.startswith("folder:"):
+                ops.append(release.Operation(
+                    descriptorId=descriptor, scope=live.COURSE_FOLDER_CREATE,
+                    courseId=26429, target={"folderPath": f"Course Files / {descriptor}"},
+                    payload=None, payloadSha256=sha_payload({"descriptor": descriptor}),
+                ))
+            else:
+                data = b"x"
+                ops.append(release.Operation(
+                    descriptorId=descriptor, scope=live.COURSE_FILE_UPLOAD,
+                    courseId=26429,
+                    target={
+                        "filename": f"{descriptor.split(':', 1)[1]}.png", "mime": "image/png",
+                        "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                        "folderPath": "Course Files / Q2W9 Newsletter / Spirit Week",
+                        "parentFolderPath": "Course Files / Q2W9 Newsletter / Spirit Week",
+                    },
+                    payload=data, payloadSha256=hashlib.sha256(data).hexdigest(),
+                ))
+        return ops
 
     def test_executor_verifies_and_ledgers(self):
         executor = self._executor()
@@ -1167,27 +1249,44 @@ class TestExecutor(NS3TBase):
         self.assertEqual(ctx.exception.code, "MANIFEST_DESCRIPTOR_MISMATCH")
 
     def test_stage_a_executor_rejects_page_scope(self):
-        op = self._page_op()
+        approved_ops = self._stage_a_manifest_ops()
         manifest = self.tmp / "manifest-stage-a.json"
         manifest.write_text(json.dumps({"release": "test",
-                                        "descriptors": [release.Week9LiveRelease.manifest_entry(op)]}))
+                                        "descriptors": [release.Week9LiveRelease.manifest_entry(op)
+                                                        for op in approved_ops]}))
+        manifest_sha = hashlib.sha256(manifest.read_bytes()).hexdigest()
         ledger = release.ReleaseLedger(self.tmp / "ledger-stage-a", release_id="a",
-                                       manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                                       manifest_sha256=manifest_sha,
                                        artifact_identity="artifact-test")
         patcher = mock.patch.object(release.week9_artifact, "assert_activated",
-                                    return_value={"artifactIdentity": "artifact-test"})
+                                    return_value=self.fake_activation(
+                                        stage=scope_module.ASSETS,
+                                        descriptor_ids=stage_a_policy.STAGE_A_DESCRIPTOR_IDS,
+                                        course_ids={26429},
+                                    ))
         patcher.start()
         self.addCleanup(patcher.stop)
+        release_scope = self.make_scope(
+            stage=scope_module.ASSETS,
+            descriptor_ids=stage_a_policy.STAGE_A_DESCRIPTOR_IDS,
+            manifest_sha256=manifest_sha,
+            artifact="artifact-test",
+            course_ids={26429},
+        )
         executor = release.Week9LiveRelease(
             canvas=self.client, ledger=ledger, release_manifest_path=manifest,
             artifact_identity="artifact-test",
-            allowed_scopes=frozenset({live.COURSE_FOLDER_CREATE, live.COURSE_FILE_UPLOAD}),
-            confirmation=lambda op: auth.confirm_phrase(op.scope, op.courseId, op.target, NONCE),
-            approval_nonce=NONCE, private_key_path=self.private, public_key_path=self.public,
+            allowed_scopes=scope_module.ASSET_SCOPES,
+            release_scope=release_scope,
+            private_key_path=self.private, public_key_path=self.public,
             replay_authority=self.replay, clock=lambda: NOW,
         )
+        stage_c_op = release.Operation(
+            descriptorId="folder:top", scope=live.PAGE_BODY_UPDATE, courseId=26429,
+            target=self.page_target(), payload="<p>stage c</p>", payloadSha256=sha_text("<p>stage c</p>"),
+        )
         with self.assertRaises(release.ReleaseBlocked) as ctx:
-            executor.execute(op)
+            executor.execute(stage_c_op)
         self.assertEqual(ctx.exception.code, "SCOPE_NOT_ALLOWED_FOR_STAGE")
         self.assertEqual(self.server.state.requests, [])
 
@@ -1279,6 +1378,8 @@ class TestActivation(NS3TBase):
         path = self.tmp / "activation.json"
         week9_artifact.write_activation_record(
             source_revision="test", path=path,
+            stage=scope_module.ASSETS,
+            descriptor_ids=stage_a_policy.STAGE_A_DESCRIPTOR_IDS,
             private_key_path=self.private, public_key_path=self.public,
         )
         self.assertEqual(week9_artifact.verify_activation(path, public_key_path=self.public), [])
@@ -1291,6 +1392,8 @@ class TestActivation(NS3TBase):
         path = self.tmp / "activation.json"
         week9_artifact.write_activation_record(
             source_revision="test", path=path,
+            stage=scope_module.ASSETS,
+            descriptor_ids=stage_a_policy.STAGE_A_DESCRIPTOR_IDS,
             private_key_path=self.private, public_key_path=self.public,
         )
         record = json.loads(path.read_text())
@@ -1304,6 +1407,8 @@ class TestActivation(NS3TBase):
         path = self.tmp / "activation.json"
         week9_artifact.write_activation_record(
             source_revision="test", path=path,
+            stage=scope_module.ASSETS,
+            descriptor_ids=stage_a_policy.STAGE_A_DESCRIPTOR_IDS,
             private_key_path=self.private, public_key_path=self.public,
         )
         record = json.loads(path.read_text())
@@ -1312,12 +1417,18 @@ class TestActivation(NS3TBase):
         reasons = week9_artifact.verify_activation(path, public_key_path=self.public)
         self.assertTrue(any("signature" in reason for reason in reasons))
 
-    def test_activation_lists_exact_scopes(self):
+    def test_activation_lists_exact_stage_scope(self):
         record = week9_artifact.build_activation_record(
-            source_revision="test", private_key_path=self.private, public_key_path=self.public,
+            source_revision="test",
+            stage=scope_module.ASSETS,
+            descriptor_ids=stage_a_policy.STAGE_A_DESCRIPTOR_IDS,
+            private_key_path=self.private, public_key_path=self.public,
         )
-        self.assertEqual(sorted(record["allowedScopes"]), sorted(auth.ALLOWED_SCOPES))
-        self.assertEqual(len(record["allowedScopes"]), 9)
+        self.assertEqual(record["releaseStage"], scope_module.ASSETS)
+        self.assertEqual(sorted(record["allowedScopes"]), sorted(scope_module.ASSET_SCOPES))
+        self.assertEqual(record["allowedCourseIds"], [26429])
+        self.assertEqual(sorted(record["allowedDescriptorIds"]),
+                         sorted(stage_a_policy.STAGE_A_DESCRIPTOR_IDS))
 
 
 def main() -> int:

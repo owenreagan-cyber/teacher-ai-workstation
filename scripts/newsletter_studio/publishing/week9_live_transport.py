@@ -295,6 +295,8 @@ class Week9LiveCanvas:
         timeout: int = 30,
         clock: Callable[[], datetime] | None = None,
         allowed_scopes: frozenset[str] | None = None,
+        activation: Any | None = None,
+        production: bool = False,
     ) -> None:
         if not base_url or not token:
             raise Week9LiveError("live Canvas requires a base URL and token", code="CREDENTIALS_REQUIRED", status=403)
@@ -317,6 +319,8 @@ class Week9LiveCanvas:
             frozenset(allowed_scopes) if allowed_scopes is not None
             else frozenset(authority.ALLOWED_SCOPES)
         )
+        self._activation = activation
+        self._production = bool(production)
         unknown = self.allowed_scopes - frozenset(authority.ALLOWED_SCOPES)
         if unknown:
             raise Week9LiveError(f"unknown stage scopes: {sorted(unknown)}", code="STAGE_SCOPE_INVALID", status=403)
@@ -329,7 +333,7 @@ class Week9LiveCanvas:
     # ------------------------------------------------------------------
     # Capability gate
     # ------------------------------------------------------------------
-    def arm(self, record: dict[str, Any]) -> ArmedCapability:
+    def arm(self, record: dict[str, Any], *, expected_scope_sha256: str | None = None) -> ArmedCapability:
         """Verify and arm exactly one consumed capability.
 
         Verification always uses the pinned public key; there is no override.
@@ -345,6 +349,60 @@ class Week9LiveCanvas:
                 code="SCOPE_NOT_ALLOWED_FOR_STAGE",
                 status=403,
             )
+        if self._production and self._activation is None:
+            raise Week9LiveError(
+                "production transport requires a verified activation record",
+                code="ACTIVATION_REQUIRED",
+                status=403,
+            )
+        if self._activation is not None:
+            from scripts.newsletter_studio.publishing import week9_artifact
+
+            if not isinstance(self._activation, week9_artifact.VerifiedActivation):
+                raise Week9LiveError(
+                    "activation record is not verified",
+                    code="ACTIVATION_UNVERIFIED",
+                    status=403,
+                )
+            if not record.get("releaseScopeSha256"):
+                raise Week9LiveError(
+                    "production capability is not bound to an approved release scope",
+                    code="RELEASE_SCOPE_REQUIRED",
+                    status=403,
+                )
+            if expected_scope_sha256 is not None and record.get("releaseScopeSha256") != expected_scope_sha256:
+                raise Week9LiveError(
+                    "capability release-scope fingerprint does not match the executing release",
+                    code="RELEASE_SCOPE_FINGERPRINT_MISMATCH",
+                    status=403,
+                )
+            if record.get("artifactIdentity") != self._activation.get("artifactIdentity"):
+                raise Week9LiveError(
+                    "capability artifact identity does not match the activation record",
+                    code="CAPABILITY_ARTIFACT_MISMATCH",
+                    status=403,
+                )
+            try:
+                week9_artifact.assert_operation_allowed(
+                    self._activation,
+                    scope=str(record.get("scope") or ""),
+                    course_id=int(record.get("courseId") or 0),
+                    descriptor_id=str(record.get("descriptorId") or ""),
+                )
+            except week9_artifact.ActivationError as exc:
+                raise Week9LiveError(str(exc), code=exc.code, status=403) from exc
+            if self._activation.get("releaseStage") == "assets":
+                from scripts.newsletter_studio.publishing import week9_stage_a
+
+                try:
+                    week9_stage_a.assert_operation_target_allowed(
+                        descriptor_id=str(record.get("descriptorId") or ""),
+                        scope=str(record.get("scope") or ""),
+                        target=dict(record.get("target") or {}),
+                        payload_sha256=str(record.get("payloadSha256") or ""),
+                    )
+                except week9_stage_a.StageAPolicyError as exc:
+                    raise Week9LiveError(str(exc), code=exc.code, status=403) from exc
         capability_id = str(record.get("capabilityId") or "")
         marker = authority.consume_marker(capability_id)
         expected_binding = replay_authority_module.binding_sha256(record)
@@ -1185,11 +1243,13 @@ def from_env(
     from scripts.canvas_llm_phase22 import canvas_credentials
     from scripts.newsletter_studio.publishing import week9_artifact
 
-    week9_artifact.assert_activated()
+    activation = week9_artifact.assert_activated()
     credentials = canvas_credentials.load_credentials()
     return Week9LiveCanvas(
         base_url=credentials.get("CANVAS_BASE_URL") or "",
         token=credentials.get("CANVAS_TOKEN") or "",
         clock=clock,
         allowed_scopes=allowed_scopes,
+        activation=activation,
+        production=True,
     )

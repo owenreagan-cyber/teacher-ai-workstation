@@ -34,7 +34,7 @@ preserved. `week9_release.py` is additive and does not widen either control.
   binding, in-memory fake Canvas, readback, audit, and adversarial rejection.
 - `scripts/newsletter_studio/publishing/file_uploads.py` — NS3-P upload
   boundary, retained.
-- `tests/newsletter_studio/test_ns3q_week9_release.py` — 31 tests covering the
+- `tests/newsletter_studio/test_ns3q_week9_release.py` — 36 tests covering the
   full 24-operation sequence and adversarial cases.
 - `tests/newsletter_studio/test_ns3p_file_uploads.py` — 19 upload tests.
 
@@ -53,8 +53,9 @@ The fake-transport release executes all 24 operations and reports:
 
 ## Artifact
 
-`ns3q-prod-9383cb6-capability-1` is a staged capability artifact with all
-seven scopes and live writes compiled disabled. Its certification covers
+`ns3q-prod-<source-revision>-capability-1` is a staged capability artifact with
+all seven scopes and live writes compiled disabled. The build refuses a dirty
+tree and records the exact source revision and component hashes. Its certification covers
 import, scope separation, one-use execution, and the full 24-operation fake
 release. Activation requires a separate reviewed build, owner-signed
 capabilities, the pinned trust anchor/Keychain replay authority, and a fresh
@@ -72,6 +73,12 @@ read-only preflight.
   only.
 - Homeroom uses the preserved r5 → canonical r6 → simulated r7 lineage. r7 is
   certification evidence only; a real r7 requires the four actual uploads.
+
+## Independent review
+
+An independent read-only reviewer found no CRITICAL or HIGH issue after fixes.
+The capability layer is certified with live writes disabled; residual
+defense-in-depth advisories are recorded in the private release packet.
 
 ## Boundaries
 

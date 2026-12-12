@@ -17,8 +17,10 @@ sys.path.insert(0, str(REPO))
 from scripts.newsletter_studio.publishing import week9_release as w9  # noqa: E402
 
 ROOT = REPO / ".local/q2w9-week9/ns3q"
-PACKAGE = json.loads((ROOT / "week9-package.json").read_text())
-PREFLIGHT = json.loads((ROOT / "preflight.json").read_text())
+PACKAGE_PATH = ROOT / "week9-package.json"
+PREFLIGHT_PATH = ROOT / "preflight.json"
+PACKAGE = json.loads(PACKAGE_PATH.read_text()) if PACKAGE_PATH.exists() else {}
+PREFLIGHT = json.loads(PREFLIGHT_PATH.read_text()) if PREFLIGHT_PATH.exists() else {}
 ASSETS = REPO / ".local/q2w9-week9/newsletter-v2/candidate/ns3d-q2w9-r6-9cd2f365/assets"
 R7 = REPO / ".local/q2w9-week9/newsletter-v2/final/candidate/ns3d-q2w9-r7-3b969511/newsletter.html"
 FIXED_NOW = datetime(2026, 12, 12, 6, 0, tzinfo=timezone.utc)
@@ -65,7 +67,7 @@ def payload_hash(payload) -> str:
     return sha_payload(payload)
 
 
-@unittest.skipUnless((ROOT / "week9-package.json").exists(), "NS3-Q local package is not present")
+@unittest.skipUnless(PACKAGE_PATH.exists() and PREFLIGHT_PATH.exists(), "NS3-Q local package is not present")
 class Week9ReleaseTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

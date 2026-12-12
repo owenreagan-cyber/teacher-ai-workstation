@@ -295,11 +295,100 @@ class TestAssignmentRecovery(NS3TBase):
         self.assertEqual(approved["decision"], recovery.DECISION_ALREADY_SATISFIED)
 
 
+def seed_unknown_front_page_ledger(out: Path) -> Path:
+    ledger_root = out / "ledger-content"
+    ledger_root.mkdir(parents=True, exist_ok=True)
+    entry = {
+        "at": "2026-12-12T21:35:18.647810+00:00",
+        "descriptorId": "frontpage:Math",
+        "errorCode": "READBACK_MISMATCH",
+        "scope": "FRONT_PAGE_SELECTION",
+        "status": "UNKNOWN",
+        "writeAttempted": True,
+    }
+    (ledger_root / "ledger.json").write_text(json.dumps({
+        "artifactIdentity": "artifact-test",
+        "entries": {"frontpage:Math": entry},
+        "manifestSha256": "a" * 64,
+        "releaseId": "q2w9-content",
+    }, indent=2))
+    previous = "0" * 64
+    lines = []
+    for item in (
+        {"at": "2026-12-12T21:35:17.013538+00:00", "descriptorId": "frontpage:Math",
+         "scope": "FRONT_PAGE_SELECTION", "status": "STARTED"},
+        entry,
+    ):
+        chained = {
+            "prev": previous, "entry": item,
+            "hash": hashlib.sha256((previous + json.dumps(item, sort_keys=True)).encode()).hexdigest(),
+        }
+        previous = chained["hash"]
+        lines.append(json.dumps(chained, sort_keys=True))
+    (ledger_root / "audit.jsonl").write_text("\n".join(lines) + "\n")
+    return ledger_root
+
+
+class TestFrontPageRecovery(NS3TBase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.out = self.tmp / "front-page-recovery"
+        self.ledger_root = seed_unknown_front_page_ledger(self.out)
+
+    def reconcile(self):
+        return recovery.reconcile_unknown_front_page(
+            self.client,
+            descriptor_id="frontpage:Math",
+            course_id=COURSE,
+            page_id=PAGE_ID,
+            previous_front_page_id="798081",
+            ledger_root=self.ledger_root,
+            out_dir=self.out,
+            now=NOW,
+        )
+
+    def test_unchanged_front_page_is_not_applied(self):
+        report = self.reconcile()
+        self.assertEqual(report["decision"], recovery.DECISION_NOT_APPLIED)
+        self.assertTrue(report["allowedToProceed"])
+
+    def test_selected_front_page_is_already_satisfied(self):
+        self.server.state.front_pages[COURSE] = PAGE_ID
+        report = self.reconcile()
+        self.assertEqual(report["decision"], recovery.DECISION_ALREADY_SATISFIED)
+        approved = recovery.assert_recovery_allows_proceed(
+            self.client,
+            descriptor_id="frontpage:Math",
+            course_id=COURSE,
+            intended_path=f"front_page:{COURSE}",
+            expected_root_id=None,
+            ledger_root=self.ledger_root,
+            out_dir=self.out,
+            content_target={
+                "kind": "front_page",
+                "pageId": PAGE_ID,
+                "previousFrontPageId": "798081",
+            },
+        )
+        self.assertEqual(approved["decision"], recovery.DECISION_ALREADY_SATISFIED)
+
+    def test_a_different_front_page_blocks(self):
+        self.server.state.seed_page(
+            COURSE, "798099", slug="other-page", title="Other Page",
+            body="<p>other</p>", front_page=True,
+        )
+        self.server.state.front_pages[COURSE] = "798099"
+        report = self.reconcile()
+        self.assertEqual(report["decision"], recovery.DECISION_BLOCKED)
+        self.assertIn("FRONT_PAGE_CONTENT_CONFLICT", report["canvas"]["errors"])
+
+
 def main() -> int:
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(TestPageRecovery))
     suite.addTests(loader.loadTestsFromTestCase(TestAssignmentRecovery))
+    suite.addTests(loader.loadTestsFromTestCase(TestFrontPageRecovery))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1
 

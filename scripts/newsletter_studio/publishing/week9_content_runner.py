@@ -318,7 +318,7 @@ def validate_recovery_evidence(
                 f"{descriptor} has no recovery ledger root", code="RECOVERY_EVIDENCE_INVALID",
             )
         ledger_roots.add(ledger_root)
-        recovery.assert_recovery_allows_proceed(
+        approved = recovery.assert_recovery_allows_proceed(
             canvas,
             descriptor_id=descriptor,
             course_id=op.courseId,
@@ -328,6 +328,17 @@ def validate_recovery_evidence(
             out_dir=recovery_dir,
             content_target=_content_target_for_operation(op),
         )
+        for approved_key, entry_key in (
+            ("reportSha256", "recoveryReportSha256"),
+            ("decision", "recoveryDecision"),
+            ("originalLedgerSha256", "originalLedgerSha256"),
+            ("revalidatedStateSha256", "revalidatedStateSha256"),
+        ):
+            if str(approved.get(approved_key) or "") != str(entry.get(entry_key) or ""):
+                raise ContentReleaseError(
+                    f"{descriptor} recovery evidence does not match the revalidated record ({entry_key})",
+                    code="RECOVERY_EVIDENCE_MISMATCH",
+                )
         covered.add((ledger_root, descriptor))
     for ledger_root in sorted(ledger_roots):
         evidence = recovery.ledger_evidence(ledger_root)
@@ -460,7 +471,8 @@ def backup_pages(canvas: live.Week9LiveCanvas, operations: list[release.Operatio
             history = list(record.get("history") or [])
             if not record:
                 history = []
-            if not record or record.get("bodySha256") != body_sha:
+            latest = str(record.get("latestBodySha256") or record.get("bodySha256") or "")
+            if not record or latest != body_sha:
                 candidate = root / f"page-{name}-{stamp}.html"
                 counter = 1
                 while candidate.exists():

@@ -1109,6 +1109,76 @@ def reconcile_unknown_announcement(
     return {**report, "reportPath": str(report_path)}
 
 
+def reconcile_unknown_front_page(
+    canvas: live.Week9LiveCanvas,
+    *,
+    descriptor_id: str,
+    course_id: int,
+    page_id: str,
+    previous_front_page_id: str,
+    ledger_root: str | Path,
+    out_dir: str | Path,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Reconcile one ``UNKNOWN`` Front Page selection and write an audit record."""
+    evidence_before = ledger_evidence(ledger_root)
+    if descriptor_id not in evidence_before["unknownDescriptors"]:
+        raise RecoveryError(
+            f"{descriptor_id} is not UNKNOWN in the original ledger",
+            code="RECOVERY_NOT_REQUIRED",
+        )
+    observed = classify_canvas_front_page_state(
+        canvas, course_id=course_id, page_id=page_id,
+        previous_front_page_id=previous_front_page_id,
+    )
+    intended_path = f"front_page:{course_id}"
+    report = _seal_report({
+        "schemaVersion": SCHEMA_VERSION,
+        "kind": KIND,
+        "descriptorId": str(descriptor_id),
+        "courseId": int(course_id),
+        "intendedPath": intended_path,
+        "expectedRootFolderId": None,
+        "content": {
+            "kind": "front_page",
+            "pageId": str(page_id),
+            "previousFrontPageId": str(previous_front_page_id),
+        },
+        "createdAt": (now or datetime.now(timezone.utc)).isoformat(),
+        "decision": observed["decision"],
+        "allowedToProceed": observed["decision"] in ALLOW_PROCEED,
+        "ledger": evidence_before,
+        "canvas": observed,
+        "originalLedgerEntry": evidence_before["entries"].get(str(descriptor_id)),
+        "preservedArtifacts": [],
+        "action": {
+            "deleteOrRelocateMisplaced": False,
+            "reuseConsumedCapability": False,
+            "retryInOriginalLedger": False,
+            "requiresNewReleaseEpoch": True,
+        },
+    })
+    root = _recovery_root(out_dir)
+    report_path = _write_recovery_report(root, str(descriptor_id), report)
+    after = ledger_evidence(ledger_root)
+    if (
+        after["ledgerSha256"] != evidence_before["ledgerSha256"]
+        or after["auditSha256"] != evidence_before["auditSha256"]
+    ):
+        raise RecoveryError(
+            "the original ledger changed during reconciliation; no recovery may proceed",
+            code="RECOVERY_LEDGER_CHANGED",
+        )
+    _journal_append(root, {
+        "descriptorId": str(descriptor_id),
+        "report": report_path.name,
+        "reportSha256": report["reportSha256"],
+        "decision": report["decision"],
+        "at": report["createdAt"],
+    })
+    return {**report, "reportPath": str(report_path)}
+
+
 def load_recovery_records(out_dir: str | Path, descriptor_id: str) -> list[dict[str, Any]]:
     root = Path(out_dir) / "recovery"
     if not root.is_dir():

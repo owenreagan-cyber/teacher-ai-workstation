@@ -33,6 +33,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
+(REPO / ".local" / "tmp").mkdir(parents=True, exist_ok=True)
 WORK = Path(tempfile.mkdtemp(prefix="ns3t-test-", dir=str(REPO / ".local" / "tmp")))
 os.environ["NEWSLETTER_STUDIO_HOME"] = str(WORK / "studio")
 

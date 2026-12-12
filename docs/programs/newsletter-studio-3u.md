@@ -1,7 +1,8 @@
 # Newsletter Studio 3.0 — Phase NS3-U: Production Hardening Closeout
 
 ```text
-Status: ENGINEERING HARDENING COMPLETE / LIVE RELEASE BLOCKED ON OWNER ACTION + APPROVED REMINDER CONTENT
+Status: ENGINEERING MERGED AND CERTIFIED / RELEASE BLOCKED
+Blockers: owner Keychain ceremony + approved reminder content
 Live Canvas mutations: 0
 Login-Keychain prompts: 0
 ```
@@ -129,3 +130,32 @@ upload URLs from Stage A, so its hash cannot exist before the uploads.
 
 No Canvas mutation, no folder, no upload, no assignment, no announcement, no
 Front Page change, and no login-Keychain access occurred in NS3-U.
+
+
+## 8. Closeout
+
+| Item | Value |
+| --- | --- |
+| NS3-T base head | `4dd6252` |
+| NS3-U final branch head | `a755220` |
+| PR #492 | merged as **`a4443d5`** |
+| `origin/main` | `a4443d5` |
+| Merged-source artifact identity | `4148ba44f5c73fb350a55278cb085c3af92da4e9d0654b7bf35549bcaf8b6640` |
+| Public key id | `f980381236bfaf08648779a766e25f6d8affdff735ea06d65c9590e42dc2642b` |
+| Merged-source verification | certified, no reasons |
+| Transport/authorization tests | 50 passed |
+| Newsletter unittest suite | 116 passed |
+| NS3-K / NS3-O | 26 / 12 passed |
+| GitHub CI | pass on `a755220` |
+| Live Canvas mutations | 0 |
+| Login-Keychain queries/prompts | 0 |
+
+Remaining blockers, in order:
+
+1. **Owner-mediated Keychain ceremony** (section 6). Required before any write.
+2. **Approved reminder text.** The three assessment reminders have no approved
+   body in the preserved artifacts. The owner must supply the exact text or
+   approve deriving it from the six primary announcements.
+3. **Homeroom R9** is generated only after Stage A uploads return real URLs.
+
+No further engineering blocker is known.

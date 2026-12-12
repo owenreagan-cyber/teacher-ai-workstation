@@ -127,7 +127,8 @@ class NS3RFrontPageTests(unittest.TestCase):
         a = self.auth.issue(packageId=PACKAGE["packageId"], descriptor=d, payloadSha256=sha_p(p), beforeSha256=d["beforeSha256"])
         self.release.execute(a, p)
         restore = {"descriptorId": "frontpage:restore:Math", "scope": w9.FRONT_PAGE_RESTORE, "operation": "RESTORE_FRONT_PAGE",
-                   "courseId": 26404, "target": {"previousPageId": "798081", "currentFrontPageId": "798083"},
+                   "courseId": 26404, "target": {"previousPageId": "798081", "previousPageSlug": "q2w8-december-7-11-2026",
+                   "previousPageTitle": "Q2W8 - December 7–11, 2026", "currentFrontPageId": "798083"},
                    "payloadSha256": sha_p({}), "beforeSha256": sha("798083")}
         pkg, release = self.custom(restore)
         a2 = self.auth.issue(packageId=pkg["packageId"], descriptor=restore, payloadSha256=sha_p({}), beforeSha256=restore["beforeSha256"])
@@ -140,7 +141,8 @@ class NS3RFrontPageTests(unittest.TestCase):
         a = self.auth.issue(packageId=PACKAGE["packageId"], descriptor=d, payloadSha256=sha_p({}), beforeSha256=d["beforeSha256"])
         self.release.execute(a, {})
         restore = {"descriptorId": "frontpage:restore:bad", "scope": w9.FRONT_PAGE_RESTORE, "operation": "RESTORE_FRONT_PAGE",
-                   "courseId": 26404, "target": {"previousPageId": "798081", "currentFrontPageId": "798081"},
+                   "courseId": 26404, "target": {"previousPageId": "798081", "previousPageSlug": "q2w8-december-7-11-2026",
+                   "previousPageTitle": "Q2W8 - December 7–11, 2026", "currentFrontPageId": "798081"},
                    "payloadSha256": sha_p({}), "beforeSha256": sha("798081")}
         release, auth, payload = self.run_custom(restore)
         with self.assertRaises(w9.Week9Error) as ctx:
@@ -171,6 +173,19 @@ class NS3RFrontPageTests(unittest.TestCase):
         after = self.service.pages[(26404, "798083")]
         self.assertEqual((after.body, after.title), (body, title))
         self.assertEqual(len([p for p in self.service.pages.values() if p.course_id == 26404 and p.front_page]), 1)
+
+    def test_restore_wrong_identity_rejected(self):
+        d = self.descriptors["frontpage:Math"]
+        a = self.auth.issue(packageId=PACKAGE["packageId"], descriptor=d, payloadSha256=sha_p({}), beforeSha256=d["beforeSha256"])
+        self.release.execute(a, {})
+        restore = {"descriptorId": "frontpage:restore:identity", "scope": w9.FRONT_PAGE_RESTORE, "operation": "RESTORE_FRONT_PAGE",
+                   "courseId": 26404, "target": {"previousPageId": "798081", "previousPageSlug": "wrong-slug",
+                   "previousPageTitle": "Q2W8 - December 7–11, 2026", "currentFrontPageId": "798083"},
+                   "payloadSha256": sha_p({}), "beforeSha256": sha("798083")}
+        release, auth, payload = self.run_custom(restore)
+        with self.assertRaises(w9.Week9Error) as ctx:
+            release.execute(auth, payload)
+        self.assertEqual(ctx.exception.code, "PAGE_MISMATCH")
 
     def test_folder_child_requires_parent(self):
         d = self.descriptors["folder:spirit-week"]

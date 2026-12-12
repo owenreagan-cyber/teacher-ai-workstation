@@ -256,6 +256,7 @@ class FolderRecord:
     id: int
     course_id: int
     full_name: str
+    parent_id: int | None = None
 
 
 @dataclass
@@ -287,7 +288,7 @@ class Week9FakeCanvas:
         self._next_assignment = 1_200_000
         self._next_announcement = 180_000
         self._next_folder = 700_000
-        self._next_file = 9500
+        self._next_file = 9001
         self._lock = threading.Lock()
         for subject, course in preflight["courses"].items():
             cid = course["courseId"]
@@ -369,7 +370,7 @@ class Week9FakeCanvas:
             for folder in self.folders.values():
                 if folder.course_id == course_id and folder.full_name.lower() == full_name.lower():
                     return folder
-            folder = FolderRecord(id=self._next_folder, course_id=course_id, full_name=full_name)
+            folder = FolderRecord(id=self._next_folder, course_id=course_id, full_name=full_name, parent_id=parent_folder_id)
             self._next_folder += 1
             self.folders[folder.id] = folder
             self.write_counts[COURSE_FOLDER_CREATE] += 1
@@ -620,6 +621,8 @@ class Week9Release:
                 raise Week9Error("folder path is not approved", code="FOLDER_NOT_APPROVED", status=403)
             parent_id = None
             if target.get("parentFolderPath"):
+                if target["parentFolderPath"] != "Course Files / Q2W9 Newsletter":
+                    raise Week9Error("parent folder path is not approved", code="FOLDER_NOT_APPROVED", status=403)
                 parent = next((f for f in self.service.folders.values() if f.course_id == auth.courseId and f.full_name == target["parentFolderPath"]), None)
                 if not parent:
                     raise Week9Error("parent folder is missing", code="PARENT_FOLDER_MISSING", status=409)
@@ -697,6 +700,13 @@ class Week9Release:
             )
             return result
         if scope == FRONT_PAGE_RESTORE:
+            previous = self.service.pages.get((auth.courseId, str(target["previousPageId"])))
+            if not previous:
+                raise Week9Error("restore target not found", code="PAGE_NOT_FOUND", status=404)
+            if previous.url != target["previousPageSlug"] or previous.title != target["previousPageTitle"]:
+                raise Week9Error("restore target identity mismatch", code="PAGE_MISMATCH", status=409)
+            if previous.published is not True:
+                raise Week9Error("restore target is not published", code="PAGE_NOT_PUBLISHED", status=409)
             if auth.beforeSha256 != sha_text(str(target["currentFrontPageId"])):
                 raise Week9Error("front-page restore before-state binding mismatch", code="BEFORE_STATE_MISMATCH", status=409)
             result = self.service.restore_front_page(
@@ -768,7 +778,12 @@ class Week9Release:
                 raise Week9Error("front page is not unique", code="READBACK_MISMATCH", status=409)
         elif scope == FRONT_PAGE_RESTORE:
             current = self.service.front_page(auth.courseId)
-            if not current or current.page_id != str(descriptor["target"]["previousPageId"]):
+            if (
+                not current
+                or current.page_id != str(descriptor["target"]["previousPageId"])
+                or current.url != descriptor["target"]["previousPageSlug"]
+                or current.title != descriptor["target"]["previousPageTitle"]
+            ):
                 raise Week9Error("front-page restore readback mismatch", code="READBACK_MISMATCH", status=409)
             matches = [p for p in self.service.pages.values() if p.course_id == auth.courseId and p.front_page]
             if len(matches) != 1:
@@ -780,6 +795,10 @@ class Week9Release:
             ]
             if not match:
                 raise Week9Error("folder readback mismatch", code="READBACK_MISMATCH", status=409)
+            if descriptor["target"].get("parentFolderPath"):
+                parent = next((f for f in self.service.folders.values() if f.course_id == auth.courseId and f.full_name == descriptor["target"]["parentFolderPath"]), None)
+                if not parent or match[0].parent_id != parent.id:
+                    raise Week9Error("folder parent readback mismatch", code="READBACK_MISMATCH", status=409)
 
     def _audit(self, result: dict[str, Any]) -> None:
         with self._audit_lock:

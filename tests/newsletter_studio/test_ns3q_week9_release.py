@@ -144,6 +144,23 @@ class Week9ReleaseTests(unittest.TestCase):
             release.execute(auth, payload)
         self.assertEqual(ctx.exception.code, "CANDIDATE_HASH_MISMATCH")
 
+    def test_unapproved_assignment_settings_rejected(self) -> None:
+        descriptor = copy.deepcopy(self.descriptors["assignment:math-lesson-60"])
+        descriptor["target"]["settings"]["pointsPossible"] = 50
+        descriptor["target"]["settingsHash"] = sha_payload(descriptor["target"]["settings"])
+        release, auth, payload = self.run_custom(descriptor)
+        with self.assertRaises(w9.Week9Error) as ctx:
+            release.execute(auth, payload)
+        self.assertEqual(ctx.exception.code, "SETTINGS_NOT_APPROVED")
+
+    def test_schedule_in_past_rejected(self) -> None:
+        descriptor = copy.deepcopy(self.descriptors["announcement:weekly:Math:0"])
+        descriptor["target"]["scheduleUtc"] = "2026-12-12T05:00:00Z"
+        release, auth, payload = self.run_custom(descriptor, schedule="2026-12-12T05:00:00Z")
+        with self.assertRaises(w9.Week9Error) as ctx:
+            release.execute(auth, payload)
+        self.assertEqual(ctx.exception.code, "SCHEDULE_IN_PAST")
+
     def test_wrong_settings_hash_rejected(self) -> None:
         descriptor = copy.deepcopy(self.descriptors["assignment:math-lesson-60"])
         descriptor["target"]["settingsHash"] = "0" * 64

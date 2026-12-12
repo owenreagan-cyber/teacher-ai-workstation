@@ -347,6 +347,15 @@ class Week9FakeCanvas:
             return record
 
     def create_assignment(self, course_id: int, settings: dict[str, Any], description: str) -> AssignmentRecord:
+        if int(settings.get("courseId") or 0) != course_id:
+            raise Week9Error("assignment course does not match", code="COURSE_MISMATCH", status=403)
+        if (
+            float(settings.get("pointsPossible")) != 100.0
+            or settings.get("gradingType") != "percent"
+            or list(settings.get("submissionTypes") or []) != ["on_paper"]
+            or bool(settings.get("omitFromFinalGrade"))
+        ):
+            raise Week9Error("assignment settings are not approved", code="SETTINGS_NOT_APPROVED", status=409)
         groups = self.assignment_groups.get(course_id, {})
         if groups.get(int(settings["assignmentGroupId"])) != settings["assignmentGroup"]:
             raise Week9Error("assignment group is not approved for this course", code="WRONG_ASSIGNMENT_GROUP", status=409)
@@ -530,6 +539,13 @@ class Week9Release:
                     "published": record.published, "omitFromFinalGrade": record.omit_from_final_grade,
                     "descriptionSha256": sha_text(record.description)}
         if scope == ANNOUNCEMENT_CREATE:
+            proposed = auth.scheduleUtc or target.get("scheduleUtc")
+            if proposed:
+                try:
+                    if datetime.fromisoformat(proposed.replace("Z", "+00:00")) <= self.service.now:
+                        raise Week9Error("schedule is in the past", code="SCHEDULE_IN_PAST", status=409)
+                except ValueError as exc:
+                    raise Week9Error("schedule is invalid", code="SCHEDULE_INVALID", status=409) from exc
             if target.get("messageSha256") and sha_text(payload) != target["messageSha256"]:
                 raise Week9Error("announcement message hash mismatch", code="MESSAGE_HASH_MISMATCH", status=409)
             schedule = auth.scheduleUtc or target.get("scheduleUtc")

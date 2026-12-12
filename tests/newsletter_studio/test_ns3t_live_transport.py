@@ -231,16 +231,51 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
         course = int(match.group(1))
         fields = urllib.parse.parse_qs(body.decode("utf-8"), keep_blank_values=True)
         parent = fields.get("parent_folder_id", [None])[0]
+        name = fields["name"][0]
+        ignored = self.state.behaviors.get("ignore_parent_for") or []
+        if name in ignored:
+            parent = None
         parent_name = ""
         if parent:
             for folder in self.state.folders.get(course, []):
                 if str(folder["id"]) == str(parent):
                     parent_name = folder["full_name"] + "/"
-        name = fields["name"][0]
+        elif name in ignored:
+            # Emulate Canvas silently placing the folder under "unfiled".
+            unfiled = next(
+                (f for f in self.state.folders.get(course, [])
+                 if str(f.get("full_name", "")).lower().endswith("/unfiled")
+                 or str(f.get("full_name", "")).lower() == "course files/unfiled"),
+                None,
+            )
+            if unfiled:
+                parent = unfiled["id"]
+                parent_name = unfiled["full_name"] + "/"
         folder = {"id": self.state._next_folder, "course_id": course,
                   "full_name": f"{parent_name}{name}", "parent_folder_id": parent}
+        mode = self.state.behaviors.get("folder_response")
+        if mode == "context":
+            folder.pop("course_id", None)
+            folder["context_id"] = course
+            folder["context_type"] = "Course"
+        elif mode == "omit_owner":
+            folder.pop("course_id", None)
+        elif mode == "wrong_context":
+            folder["context_id"] = course + 1
+            folder["context_type"] = "Course"
+        elif mode == "wrong_context_only":
+            folder.pop("course_id", None)
+            folder["context_id"] = course + 1
+            folder["context_type"] = "Course"
+        elif mode == "conflicting_context":
+            folder["context_id"] = course + 1
+            folder["context_type"] = "Course"
+        elif mode == "group_context":
+            folder["context_type"] = "Group"
         self.state._next_folder += 1
         self.state.folders.setdefault(course, []).append(folder)
+        if self.state.behaviors.get("folder_mutate_then_fail"):
+            return self._send(500, {"error": "ambiguous folder write"})
         self._send(201, folder)
 
     # ---- files --------------------------------------------------------

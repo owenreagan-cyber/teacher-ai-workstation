@@ -375,9 +375,20 @@ class Week9LiveRelease:
             return PENDING
         if op.scope == live.COURSE_FOLDER_CREATE:
             wanted = live.Week9LiveCanvas.normalize_folder_name(op.target.get("folderPath"))
-            for folder in self.canvas.list_folders(op.courseId):
-                if live.Week9LiveCanvas.normalize_folder_name(folder.get("full_name")) == wanted:
-                    return ALREADY_SATISFIED
+            state = self.canvas.inspect_folder_path(op.courseId, str(op.target.get("folderPath")))
+            if state["present"] and state["ok"]:
+                return ALREADY_SATISFIED
+            if state["present"]:
+                self.canvas.record_decision({
+                    "operation": "CREATE_COURSE_FOLDER", "courseId": op.courseId,
+                    "folderId": state.get("folderId"), "conflict": True,
+                    "reason": "folder exists outside the approved nested path",
+                    "errors": state.get("errors"),
+                })
+                raise ReleaseBlocked(
+                    f"a folder named {wanted!r} exists outside the approved nested path",
+                    code="FOLDER_LOCATION_CONFLICT",
+                )
             return PENDING
         if op.scope == live.ASSIGNMENT_CREATE:
             matches = [a for a in self.canvas.list_assignments(op.courseId) if str(a.get("name")) == str(op.target["title"])]

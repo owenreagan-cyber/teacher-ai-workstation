@@ -1,0 +1,509 @@
+"""NS3-V.2 auditable recovery for an ``UNKNOWN`` Week 9 operation.
+
+An ``UNKNOWN`` ledger entry means a mutating request was sent but Canvas did not
+prove the result. The recovery procedure in this module is deliberately
+read-only:
+
+* It never writes to Canvas.
+* It never rewrites the original ledger or ``audit.jsonl``. The ledger files are
+  hashed and quoted as evidence, and the recovery record is written to a
+  separate append-only journal.
+* It records every same-name folder outside the approved path as an unrelated
+  partial artifact for the owner to inspect. Nothing is deleted or relocated.
+* A corrected operation may only run in a later release epoch, and only when a
+  fresh reconciliation proves the intended object is absent (or already
+  correct) and Canvas has not changed since the record was written.
+
+Fail-closed codes are part of the operator contract:
+
+``RECOVERY_REQUIRED``
+    No recovery record exists for an ``UNKNOWN`` descriptor.
+``RECOVERY_BLOCKED``
+    Canvas shows a conflicting or ambiguous object; a human must decide.
+``RECOVERY_STATE_CHANGED``
+    Canvas changed after reconciliation; reconcile again.
+``RECOVERY_LEDGER_CHANGED``
+    The original ledger/audit evidence changed; preserve and investigate.
+``RECOVERY_RECORD_INVALID``
+    A recovery record is truncated, tampered with, or incomplete.
+``RECOVERY_EPOCH_REQUIRED``
+    The corrected operation must use a new release epoch.
+"""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from scripts.newsletter_studio.publishing import week9_live_transport as live
+from scripts.newsletter_studio.publishing.models import PublishingError, sha_payload
+
+SCHEMA_VERSION = 1
+KIND = "NS3_V2_UNKNOWN_OPERATION_RECOVERY"
+
+DECISION_NOT_APPLIED = "NOT_APPLIED_ARTIFACT_PRESERVED"
+DECISION_ALREADY_SATISFIED = "ALREADY_SATISFIED_VERIFIED"
+DECISION_BLOCKED = "BLOCKED_CONFLICT"
+ALLOW_PROCEED = frozenset({DECISION_NOT_APPLIED, DECISION_ALREADY_SATISFIED})
+
+_OWNERSHIP_CODES = frozenset({
+    "FOLDER_OWNERSHIP_UNKNOWN",
+    "FOLDER_OWNERSHIP_CONFLICT",
+    "FOLDER_COURSE_MISMATCH",
+})
+_BLOCKING_CODES = _OWNERSHIP_CODES | frozenset({
+    "FOLDER_AMBIGUOUS",
+    "FOLDER_IDENTITY_AMBIGUOUS",
+    "FOLDER_IDENTITY_INVALID",
+    "FOLDER_CHAIN_CYCLE",
+    "FOLDER_CHAIN_INCOMPLETE",
+    "FOLDER_ROOT_INVALID",
+    "FOLDER_ROOT_AMBIGUOUS",
+})
+
+
+class RecoveryError(PublishingError):
+    def __init__(self, message: str, *, code: str = "RECOVERY_ERROR", status: int = 409) -> None:
+        super().__init__(message, code=code, status=status)
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _sha_file(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _public_folder(folder: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic, non-secret subset of a Canvas folder record."""
+    return {
+        "id": str(folder.get("id") or ""),
+        "name": folder.get("name"),
+        "fullName": folder.get("full_name"),
+        "parentFolderId": (
+            None if folder.get("parent_folder_id") in (None, "")
+            else str(folder.get("parent_folder_id"))
+        ),
+        "courseId": None if folder.get("course_id") in (None, "") else str(folder.get("course_id")),
+        "contextType": folder.get("context_type"),
+        "contextId": None if folder.get("context_id") in (None, "") else str(folder.get("context_id")),
+    }
+
+
+def observe_folders(canvas: live.Week9LiveCanvas, course_id: int) -> list[dict[str, Any]]:
+    """Read every course folder and return a sorted, deterministic snapshot."""
+    records = [_public_folder(folder) for folder in canvas.list_folders(course_id)]
+    return sorted(records, key=lambda item: item["id"])
+
+
+def observed_state_sha256(course_id: int, records: list[dict[str, Any]]) -> str:
+    return sha_payload({"courseId": int(course_id), "folders": records})
+
+
+def classify_canvas_state(
+    canvas: live.Week9LiveCanvas,
+    *,
+    course_id: int,
+    intended_path: str,
+    expected_root_id: str | None,
+    records: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Describe the intended path and every same-name artifact elsewhere."""
+    if records is None:
+        records = observe_folders(canvas, course_id)
+    public_records = [dict(record) for record in records]
+    canvas_records = [
+        {
+            "id": record["id"],
+            "name": record.get("name"),
+            "full_name": record.get("fullName"),
+            "parent_folder_id": record.get("parentFolderId"),
+            "course_id": record.get("courseId"),
+            "context_type": record.get("contextType"),
+            "context_id": record.get("contextId"),
+        }
+        for record in public_records
+    ]
+    try:
+        state = canvas.inspect_folder_path(
+            course_id, intended_path, expected_root_id=expected_root_id, folders=canvas_records,
+        )
+    except live.Week9LiveError as exc:
+        state = {
+            "present": False, "ok": False, "folderId": None, "folder": None,
+            "chainIds": [], "rootFolderId": None, "errors": [exc.code],
+            "duplicateNameArtifacts": [],
+        }
+    leaf = live.Week9LiveCanvas.normalize_folder_name(intended_path).split("/")[-1]
+    def _public_leaf(record: dict[str, Any]) -> str:
+        parts = [part.strip() for part in str(record.get("fullName") or "").split("/") if part.strip()]
+        return parts[-1] if parts else ""
+    misplaced = [
+        record for record in public_records
+        if leaf
+        and _public_leaf(record) == leaf
+        and live.Week9LiveCanvas.normalize_folder_name(record.get("fullName"))
+        != live.Week9LiveCanvas.normalize_folder_name(intended_path)
+    ]
+    errors = list(state.get("errors") or [])
+    if state.get("present") and not state.get("ok") and not errors:
+        errors.append("FOLDER_LOCATION_CONFLICT")
+    if any(code in _BLOCKING_CODES for code in errors):
+        decision = DECISION_BLOCKED
+    elif state.get("present") and state.get("ok"):
+        decision = DECISION_ALREADY_SATISFIED
+    elif state.get("present"):
+        decision = DECISION_BLOCKED
+    else:
+        decision = DECISION_NOT_APPLIED
+    return {
+        "intendedPath": intended_path,
+        "normalizedPath": live.Week9LiveCanvas.normalize_folder_name(intended_path),
+        "expectedRootFolderId": expected_root_id,
+        "stateSha256": observed_state_sha256(course_id, public_records),
+        "folders": public_records,
+        "intended": {
+            "present": bool(state.get("present")),
+            "ok": bool(state.get("ok")),
+            "folderId": state.get("folderId"),
+            "folder": _public_folder(state["folder"]) if state.get("folder") else None,
+            "chainIds": list(state.get("chainIds") or []),
+            "rootFolderId": state.get("rootFolderId"),
+            "errors": errors,
+        },
+        "misplacedArtifacts": misplaced,
+        "decision": decision,
+    }
+
+
+def ledger_evidence(ledger_root: str | Path) -> dict[str, Any]:
+    """Read the original ledger and audit chain without modifying them."""
+    root = Path(ledger_root)
+    ledger_path = root / "ledger.json"
+    audit_path = root / "audit.jsonl"
+    if not ledger_path.exists():
+        raise RecoveryError(
+            f"release ledger is missing: {ledger_path}", code="RECOVERY_LEDGER_MISSING",
+        )
+    try:
+        document = json.loads(ledger_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RecoveryError("release ledger is unreadable", code="RECOVERY_LEDGER_MISSING") from exc
+    if not isinstance(document, dict) or not isinstance(document.get("entries"), dict):
+        raise RecoveryError("release ledger is malformed", code="RECOVERY_LEDGER_MISSING")
+    unknown = sorted(
+        str(descriptor)
+        for descriptor, entry in document["entries"].items()
+        if isinstance(entry, dict) and entry.get("status") == "UNKNOWN"
+    )
+    audit_lines: list[str] = []
+    tail_hash = "0" * 64
+    if audit_path.exists():
+        try:
+            audit_lines = audit_path.read_text(encoding="utf-8").splitlines()
+            if audit_lines:
+                tail = json.loads(audit_lines[-1])
+                if isinstance(tail, dict) and tail.get("hash"):
+                    tail_hash = str(tail["hash"])
+        except (OSError, json.JSONDecodeError):
+            raise RecoveryError("release audit chain is unreadable", code="RECOVERY_LEDGER_MISSING")
+    return {
+        "ledgerPath": str(ledger_path),
+        "ledgerSha256": _sha_file(ledger_path),
+        "auditPath": str(audit_path) if audit_path.exists() else None,
+        "auditSha256": _sha_file(audit_path),
+        "auditLineCount": len(audit_lines),
+        "auditTailHash": tail_hash,
+        "releaseId": document.get("releaseId"),
+        "manifestSha256": document.get("manifestSha256"),
+        "artifactIdentity": document.get("artifactIdentity"),
+        "unknownDescriptors": unknown,
+        "entries": document["entries"],
+    }
+
+
+def _recovery_root(out_dir: str | Path) -> Path:
+    root = Path(out_dir) / "recovery"
+    root.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(root, 0o700)
+    except OSError:
+        pass
+    return root
+
+
+def _journal_append(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
+    journal = root / "audit.jsonl"
+    lock = root / "recovery.lock"
+    handle = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    fh = os.fdopen(handle, "a+")
+    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    try:
+        previous = "0" * 64
+        if journal.exists():
+            try:
+                lines = journal.read_text(encoding="utf-8").splitlines()
+                if lines:
+                    parsed = json.loads(lines[-1])
+                    if isinstance(parsed, dict) and parsed.get("hash"):
+                        previous = str(parsed["hash"])
+            except (OSError, json.JSONDecodeError):
+                raise RecoveryError("recovery journal is corrupt", code="RECOVERY_RECORD_INVALID")
+        chained = {
+            "prev": previous,
+            "entry": entry,
+            "hash": hashlib.sha256(
+                (previous + json.dumps(entry, sort_keys=True)).encode("utf-8")
+            ).hexdigest(),
+        }
+        fd = os.open(journal, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+        try:
+            with os.fdopen(fd, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps(chained, sort_keys=True) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+        finally:
+            pass
+        return chained
+    finally:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        fh.close()
+
+
+def _journal_records(root: Path, report_sha256: str) -> bool:
+    journal = root / "audit.jsonl"
+    if not journal.exists():
+        return False
+    expected = "0" * 64
+    recorded = False
+    try:
+        for line in journal.read_text(encoding="utf-8").splitlines():
+            parsed = json.loads(line)
+            if not isinstance(parsed, dict):
+                return False
+            entry = parsed.get("entry")
+            if parsed.get("prev") != expected or not isinstance(entry, dict):
+                return False
+            digest = hashlib.sha256(
+                (expected + json.dumps(entry, sort_keys=True)).encode("utf-8")
+            ).hexdigest()
+            if parsed.get("hash") != digest:
+                return False
+            expected = digest
+            if entry.get("reportSha256") == report_sha256:
+                recorded = True
+        return recorded
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def _seal_report(report: dict[str, Any]) -> dict[str, Any]:
+    body = {key: value for key, value in report.items() if key != "reportSha256"}
+    sealed = dict(body)
+    sealed["reportSha256"] = sha_payload(body)
+    return sealed
+
+
+def verify_report(report: dict[str, Any]) -> None:
+    if not isinstance(report, dict) or report.get("kind") != KIND:
+        raise RecoveryError("recovery record is not an NS3-V.2 recovery report", code="RECOVERY_RECORD_INVALID")
+    expected = report.get("reportSha256")
+    body = {
+        key: value for key, value in report.items()
+        if key not in ("reportSha256", "reportPath")
+    }
+    if not expected or sha_payload(body) != expected:
+        raise RecoveryError("recovery record hash does not match its contents", code="RECOVERY_RECORD_INVALID")
+    for key in ("descriptorId", "courseId", "intendedPath", "ledger", "canvas", "decision"):
+        if key not in report:
+            raise RecoveryError(f"recovery record is missing {key}", code="RECOVERY_RECORD_INVALID")
+
+
+def reconcile_unknown_folder(
+    canvas: live.Week9LiveCanvas,
+    *,
+    descriptor_id: str,
+    course_id: int,
+    intended_path: str,
+    expected_root_id: str | None,
+    ledger_root: str | Path,
+    out_dir: str | Path,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Reconcile one ``UNKNOWN`` operation and write an audit record."""
+    evidence_before = ledger_evidence(ledger_root)
+    if descriptor_id not in evidence_before["unknownDescriptors"]:
+        raise RecoveryError(
+            f"{descriptor_id} is not UNKNOWN in the original ledger",
+            code="RECOVERY_NOT_REQUIRED",
+        )
+    observed = classify_canvas_state(
+        canvas, course_id=course_id, intended_path=intended_path,
+        expected_root_id=expected_root_id,
+    )
+    report = _seal_report({
+        "schemaVersion": SCHEMA_VERSION,
+        "kind": KIND,
+        "descriptorId": str(descriptor_id),
+        "courseId": int(course_id),
+        "intendedPath": intended_path,
+        "expectedRootFolderId": expected_root_id,
+        "createdAt": (now or datetime.now(timezone.utc)).isoformat(),
+        "decision": observed["decision"],
+        "allowedToProceed": observed["decision"] in ALLOW_PROCEED,
+        "ledger": evidence_before,
+        "canvas": observed,
+        "originalLedgerEntry": evidence_before["entries"].get(str(descriptor_id)),
+        "preservedArtifacts": observed["misplacedArtifacts"],
+        "action": {
+            "deleteOrRelocateMisplaced": False,
+            "reuseConsumedCapability": False,
+            "retryInOriginalLedger": False,
+            "requiresNewReleaseEpoch": True,
+        },
+    })
+    root = _recovery_root(out_dir)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    safe_descriptor = "".join(char if char.isalnum() or char in "-_" else "_" for char in descriptor_id)
+    report_path = root / f"{stamp}-{safe_descriptor}.json"
+    payload = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=root, prefix=".report-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, report_path)
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+    after = ledger_evidence(ledger_root)
+    if (
+        after["ledgerSha256"] != evidence_before["ledgerSha256"]
+        or after["auditSha256"] != evidence_before["auditSha256"]
+    ):
+        raise RecoveryError(
+            "the original ledger changed during reconciliation; no recovery may proceed",
+            code="RECOVERY_LEDGER_CHANGED",
+        )
+    _journal_append(root, {
+        "descriptorId": str(descriptor_id),
+        "report": report_path.name,
+        "reportSha256": report["reportSha256"],
+        "decision": report["decision"],
+        "at": report["createdAt"],
+    })
+    return {**report, "reportPath": str(report_path)}
+
+
+def load_recovery_records(out_dir: str | Path, descriptor_id: str) -> list[dict[str, Any]]:
+    root = Path(out_dir) / "recovery"
+    if not root.is_dir():
+        return []
+    records: list[dict[str, Any]] = []
+    for path in sorted(root.glob("*.json")):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(report, dict) and report.get("descriptorId") == descriptor_id:
+            records.append({**report, "reportPath": str(path)})
+    return records
+
+
+def latest_recovery_record(out_dir: str | Path, descriptor_id: str) -> dict[str, Any] | None:
+    records = load_recovery_records(out_dir, descriptor_id)
+    return records[-1] if records else None
+
+
+def assert_recovery_allows_proceed(
+    canvas: live.Week9LiveCanvas,
+    *,
+    descriptor_id: str,
+    course_id: int,
+    intended_path: str,
+    expected_root_id: str | None,
+    ledger_root: str | Path,
+    out_dir: str | Path,
+) -> dict[str, Any]:
+    """Require a fresh, matching recovery decision before a corrected run."""
+    record = latest_recovery_record(out_dir, descriptor_id)
+    if record is None:
+        raise RecoveryError(
+            f"{descriptor_id} is UNKNOWN and has no recovery record",
+            code="RECOVERY_REQUIRED",
+        )
+    verify_report(record)
+    if not _journal_records(Path(out_dir) / "recovery", str(record.get("reportSha256") or "")):
+        raise RecoveryError(
+            "recovery record is not present in the append-only recovery journal",
+            code="RECOVERY_RECORD_INVALID",
+        )
+    if int(record.get("courseId") or 0) != int(course_id):
+        raise RecoveryError(
+            "recovery record was written for a different course",
+            code="RECOVERY_RECORD_INVALID",
+        )
+    if str(record.get("intendedPath")) != str(intended_path):
+        raise RecoveryError(
+            "recovery record was written for a different intended path",
+            code="RECOVERY_RECORD_INVALID",
+        )
+    recorded_root = record.get("expectedRootFolderId")
+    if (recorded_root is None) != (expected_root_id is None) or \
+            (recorded_root is not None and str(recorded_root) != str(expected_root_id)):
+        raise RecoveryError(
+            "recovery record was written against a different Course Files root",
+            code="RECOVERY_RECORD_INVALID",
+        )
+    evidence = ledger_evidence(ledger_root)
+    recorded = record.get("ledger") or {}
+    if (
+        recorded.get("ledgerSha256") != evidence.get("ledgerSha256")
+        or recorded.get("auditSha256") != evidence.get("auditSha256")
+        or descriptor_id not in (evidence.get("unknownDescriptors") or [])
+    ):
+        raise RecoveryError(
+            "the original ledger or audit evidence changed after reconciliation",
+            code="RECOVERY_LEDGER_CHANGED",
+        )
+    if record.get("decision") not in ALLOW_PROCEED:
+        raise RecoveryError(
+            f"recovery for {descriptor_id} is {record.get('decision')}; a human must resolve the conflict",
+            code="RECOVERY_BLOCKED",
+        )
+    observed = classify_canvas_state(
+        canvas, course_id=course_id, intended_path=intended_path,
+        expected_root_id=expected_root_id,
+    )
+    recorded_canvas = record.get("canvas") or {}
+    if recorded_canvas.get("stateSha256") != observed.get("stateSha256"):
+        raise RecoveryError(
+            "Canvas state changed after reconciliation; reconcile again before proceeding",
+            code="RECOVERY_STATE_CHANGED",
+        )
+    if observed.get("decision") != record.get("decision"):
+        raise RecoveryError(
+            "the reconciled decision no longer matches Canvas state",
+            code="RECOVERY_STATE_CHANGED",
+        )
+    return {
+        "descriptorId": descriptor_id,
+        "decision": record.get("decision"),
+        "reportSha256": record.get("reportSha256"),
+        "reportPath": record.get("reportPath"),
+        "originalLedgerSha256": recorded.get("ledgerSha256"),
+        "originalLedgerEntry": record.get("originalLedgerEntry"),
+        "preservedArtifacts": record.get("preservedArtifacts") or [],
+        "revalidatedStateSha256": observed.get("stateSha256"),
+    }

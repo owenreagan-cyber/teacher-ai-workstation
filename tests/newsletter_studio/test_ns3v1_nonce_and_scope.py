@@ -741,6 +741,7 @@ class TestStageARunner(NS3V1Base):
             assets={name: Path(name) for name in FAKE_DATA},
             replay_status={"available": True, "writePathProven": True},
             source_revision_label="test",
+            out_dir=self.tmp / "preflight-clean",
         )
         self.assertEqual(report["verdict"], runner.PASS)
         self.assertTrue(report["activation"]["certified"])
@@ -752,6 +753,7 @@ class TestStageARunner(NS3V1Base):
                 assets={name: Path(name) for name in FAKE_DATA},
                 replay_status={"available": True, "writePathProven": True},
                 source_revision_label="test",
+                out_dir=self.tmp / "preflight-clean",
             )
         self.assertEqual(stale["verdict"], runner.FAIL)
         self.assertIn("stale activation", stale["reasons"])

@@ -80,12 +80,13 @@ class NS3RFrontPageTests(unittest.TestCase):
                                 beforeSha256=d.get("beforeSha256") or d["target"].get("beforeSha256"),
                                 scheduleUtc=d["target"].get("scheduleUtc"))
             receipts.append(self.release.execute(a, p))
-        self.assertEqual(len(receipts), 37)
+        self.assertEqual(len(receipts), 43)
         self.assertTrue(all(r["status"] == "SIMULATED VERIFIED" for r in receipts))
         self.assertEqual(self.service.write_counts[w9.FRONT_PAGE_SELECTION], 5)
         self.assertEqual(self.service.write_counts[w9.COURSE_FILE_UPLOAD], 5)
         self.assertEqual(self.service.write_counts[w9.COURSE_FOLDER_CREATE], 2)
-        self.assertEqual(self.service.write_counts[w9.ANNOUNCEMENT_SCHEDULE], 6)
+        self.assertEqual(self.service.write_counts[w9.ANNOUNCEMENT_SCHEDULE], 9)
+        self.assertEqual(self.service.write_counts[w9.ANNOUNCEMENT_CREATE], 9)
 
     def test_wrong_previous_front_page_rejected(self):
         d = copy.deepcopy(self.descriptors["frontpage:Math"])

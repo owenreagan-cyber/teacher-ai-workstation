@@ -37,10 +37,10 @@ the Front Page flag; restore is bound to the exact previous page.
 
 ## Week 9 package
 
-37 core operations: 5 page updates, 5 Front Page selections, 5 uploads,
+43 operations (37 core + 3 assessment reminders + their 3 schedules): 5 page updates, 5 Front Page selections, 5 uploads,
 2 folder creations, 8 assignments, 6 announcement creates, 6 schedules.
 
-The fake release executes all 37 operations as `SIMULATED VERIFIED` with zero
+The fake release executes all 43 operations as `SIMULATED VERIFIED` with zero
 live writes. Front Page recovery is tested separately.
 
 ## Boundaries

@@ -50,6 +50,7 @@ COVERED_FILES = (
     "scripts/newsletter_studio/publishing/week9_recovery.py",
     "scripts/newsletter_studio/publishing/week9_stage_a.py",
     "scripts/newsletter_studio/publishing/week9_stage_a_runner.py",
+    "scripts/newsletter_studio/publishing/week9_content_runner.py",
     "scripts/newsletter_studio/publishing/release_scope.py",
     "scripts/newsletter_studio/publishing/models.py",
     "scripts/newsletter_studio/publishing/replay_authority.py",

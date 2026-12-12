@@ -23,11 +23,13 @@ import hashlib
 import json
 import re
 import secrets
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from typing import Any, Callable
 
 from scripts.canvas_llm_phase22 import safe_http
@@ -38,6 +40,8 @@ from scripts.newsletter_studio.publishing.models import PublishingError, sha_pay
 APPROVED_CANVAS_API_HOST = "thalesacademy.instructure.com"
 STORAGE_HOST_SUFFIXES = (
     "amazonaws.com",
+    "canvas-user-content.com",
+    "inscloudgate.net",
     "instructure.com",
     "instructuremedia.com",
     "cloudfront.net",
@@ -223,6 +227,122 @@ class ArmedCapability:
 
 def _body_hash(body: Any) -> str:
     return sha_text("" if body is None else str(body))
+
+
+_SKIP_TAGS = frozenset({"script", "style", "link", "meta", "noscript", "template"})
+_VOID_TAGS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    "meta", "param", "source", "track", "wbr",
+})
+_FILE_REF_RE = re.compile(r"/files/(\d+)(?:/|(?:\?|$))")
+
+
+def _canonical_ref(value: Any) -> str:
+    """Canonical file/content reference, ignoring Canvas URL decoration."""
+    text = str(value or "")
+    match = _FILE_REF_RE.search(text)
+    if match:
+        return f"file:{match.group(1)}"
+    return text
+
+
+def _normalize_text(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "").replace("\u00a0", " ")).strip()
+
+
+class _SemanticHTMLParser(HTMLParser):
+    """Extract the user-visible content Canvas must preserve on readback."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._stack: list[tuple[str, bool]] = []
+        self._skip = 0
+        self.text: list[str] = []
+        self.links: list[tuple[str, str]] = []
+        self.images: list[tuple[str, str]] = []
+        self.headings: list[tuple[str, str]] = []
+        self.sections: list[str] = []
+        self._heading: tuple[str, list[str]] | None = None
+        self._anchor: tuple[str, list[str]] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        values = {name.lower(): (value or "") for name, value in attrs}
+        hidden = values.get("aria-hidden", "").lower() == "true"
+        section_id = values.get("data-hn-section")
+        if section_id:
+            self.sections.append(section_id)
+        if tag not in _VOID_TAGS:
+            self._stack.append((tag, hidden))
+        if (hidden or tag in _SKIP_TAGS) and tag not in _VOID_TAGS:
+            self._skip += 1
+        if self._skip:
+            return
+        if tag == "a":
+            self._anchor = (_canonical_ref(values.get("href", "")), [])
+        elif tag == "img":
+            self.images.append((_canonical_ref(values.get("src", "")), _normalize_text(values.get("alt", ""))))
+        elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            self._heading = (tag, [])
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag == "a" and self._anchor is not None:
+            href, parts = self._anchor
+            self.links.append((href, _normalize_text("".join(parts))))
+            self._anchor = None
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6") and self._heading is not None:
+            heading, parts = self._heading
+            self.headings.append((heading, _normalize_text("".join(parts))))
+            self._heading = None
+        for index in range(len(self._stack) - 1, -1, -1):
+            open_tag, hidden = self._stack[index]
+            if open_tag != tag:
+                continue
+            del self._stack[index:]
+            if hidden or tag in _SKIP_TAGS:
+                self._skip = max(0, self._skip - 1)
+            return
+
+    def handle_data(self, data: str) -> None:
+        if self._skip:
+            return
+        self.text.append(data)
+        if self._anchor is not None:
+            self._anchor[1].append(data)
+        if self._heading is not None:
+            self._heading[1].append(data)
+
+
+def semantic_html_fingerprint(fragment: Any) -> dict[str, Any]:
+    """Stable content fingerprint tolerant of Canvas sanitization.
+
+    Canvas injects its global stylesheet, strips some CSS declarations, and
+    rewrites file URLs to the course-scoped form. Those transformations do not
+    change the instructions a family reads. The fingerprint therefore compares
+    normalized visible text, headings, anchors, image file ids/alt text and
+    section identity, while ignoring decoration, scripts, styles and URL
+    decoration.
+    """
+    parser = _SemanticHTMLParser()
+    parser.feed("" if fragment is None else str(fragment))
+    parser.close()
+    return {
+        "text": _normalize_text("".join(parser.text)),
+        "headings": parser.headings,
+        "links": sorted(parser.links, key=lambda item: (item[1], item[0])),
+        "images": sorted(parser.images, key=lambda item: (item[0], item[1])),
+        "sections": parser.sections,
+    }
+
+
+def semantic_page_match(left: Any, right: Any) -> bool:
+    """True when two page bodies carry the same visible content."""
+    return semantic_html_fingerprint(left) == semantic_html_fingerprint(right)
 
 
 def _utc_now() -> datetime:
@@ -687,18 +807,90 @@ class Week9LiveCanvas:
     def get_file(self, course_id: int, file_id: str) -> dict[str, Any]:
         return self._api_json(COURSE_FILE_UPLOAD, "GET", f"/api/v1/courses/{course_id}/files/{file_id}")
 
+    @staticmethod
+    def stable_file_url(course_id: int, record: dict[str, Any]) -> str:
+        """Return the most stable Canvas-hosted URL for an uploaded file.
+
+        Canvas file objects expose ``preview_url`` for embeddable images and a
+        verifier-bearing ``url`` for direct download. Falling back to the
+        canonical course file page keeps the newsletter bound to a stable
+        Canvas object even if one optional field is absent.
+        """
+        for key in ("preview_url", "url"):
+            value = str(record.get(key) or "").strip()
+            if value:
+                return value
+        file_id = str(record.get("id") or "")
+        if not file_id:
+            raise Week9LiveError("file record has no id or URL", code="FILE_URL_MISSING", status=502)
+        return f"https://{APPROVED_CANVAS_API_HOST}/courses/{int(course_id)}/files/{file_id}"
+
+    def _readback_retry(self, callback, *, attempts: int = 4, delay: float = 0.25):
+        """Retry only a bounded, read-only Canvas readback.
+
+        Canvas can briefly lag after a successful write. Retrying the read is
+        safe; the write is never repeated. Any non-transient error or the final
+        attempt is raised unchanged.
+        """
+        retryable = frozenset({"READBACK_MISSING", "UPLOAD_IDENTITY_UNKNOWN", "CANVAS_HTTP_ERROR"})
+        last: Week9LiveError | None = None
+        for index in range(max(1, int(attempts))):
+            try:
+                return callback()
+            except Week9LiveError as exc:
+                last = exc
+                if exc.code not in retryable or index + 1 >= attempts:
+                    raise
+                time.sleep(max(0.0, float(delay)))
+        if last is not None:
+            raise last
+        raise Week9LiveError("readback did not run", code="READBACK_MISSING", status=502)
+
     def list_files(self, course_id: int) -> list[dict[str, Any]]:
         return self._api_list(COURSE_FILE_UPLOAD, f"/api/v1/courses/{course_id}/files?per_page=100")
 
     def download_file_sha256(self, course_id: int, file_id: str) -> tuple[str, int]:
-        """Download a course file with the bearer token and return (sha256, size)."""
-        status, _headers, payload, _final = self._open_bytes(
+        """Download a course file with the bearer token and return (sha256, size).
+
+        Canvas returns the canonical download URL on the file object, usually as
+        ``/files/{id}/download?download_frd=1&verifier=...`` rather than a
+        course-scoped API path. Try that first, then the documented fallbacks.
+        Only read-only GETs are made and every candidate must pass the same host
+        policy.
+        """
+        candidates: list[str] = []
+        try:
+            record = self.get_file(course_id, file_id)
+        except Week9LiveError:
+            record = {}
+        for key in ("url", "preview_url"):
+            value = str(record.get(key) or "").strip()
+            if value and value not in candidates:
+                candidates.append(value)
+        for fallback in (
             f"{self.base_url}/api/v1/courses/{course_id}/files/{file_id}/download",
-            headers={"Authorization": f"Bearer {self.token}"},
-        )
-        if status != 200:
-            raise Week9LiveError(f"file download returned HTTP {status}", code="DOWNLOAD_FAILED", status=502)
-        return hashlib.sha256(payload).hexdigest(), len(payload)
+            f"{self.base_url}/api/v1/files/{file_id}/download",
+        ):
+            if fallback not in candidates:
+                candidates.append(fallback)
+        last: Week9LiveError | None = None
+        for url in candidates:
+            try:
+                status, _headers, payload, _final = self._open_bytes(
+                    url, headers={"Authorization": f"Bearer {self.token}"},
+                )
+            except Week9LiveError as exc:
+                last = exc
+                continue
+            if status != 200:
+                last = Week9LiveError(
+                    f"file download returned HTTP {status}", code="DOWNLOAD_FAILED", status=502,
+                )
+                continue
+            return hashlib.sha256(payload).hexdigest(), len(payload)
+        if last is not None:
+            raise last
+        raise Week9LiveError("file download has no usable URL", code="DOWNLOAD_FAILED", status=502)
 
     @staticmethod
     def normalize_folder_name(full_name: Any) -> str:
@@ -1036,7 +1228,15 @@ class Week9LiveCanvas:
             "wiki_page[published]": "true",
         })
         after = self.get_page(course_id, page_id)
-        if _body_hash(after.get("body")) != armed.payloadSha256:
+        after_body = str(after.get("body") or "")
+        if sha_text(after_body) == armed.payloadSha256:
+            readback_mode = "exact"
+        elif semantic_page_match(after_body, body):
+            # Canvas sanitizes stored HTML (injected global stylesheet, removed
+            # unsupported CSS, course-scoped file URLs). The visible content,
+            # headings, links, image ids and sections are unchanged.
+            readback_mode = "semantic"
+        else:
             raise Week9LiveError("page readback body hash does not match the write", code="READBACK_MISMATCH", status=409)
         if str(after.get("title")) != str(target.get("title")):
             raise Week9LiveError("page readback title changed unexpectedly", code="READBACK_TITLE_CHANGED", status=409)
@@ -1050,6 +1250,7 @@ class Week9LiveCanvas:
             "title": after.get("title"),
             "published": after.get("published"),
             "bodySha256": _body_hash(after.get("body")),
+            "readbackMode": readback_mode,
         }
         self._record(receipt)
         return receipt
@@ -1193,7 +1394,7 @@ class Week9LiveCanvas:
             raise Week9LiveError("folder create returned no id", code="FOLDER_IDENTITY_UNKNOWN", status=502)
         # Independent readback: never trust the write response, and never accept
         # the last folder name alone. The full chain must reach the course root.
-        readback_folders = self.list_folders(course_id)
+        readback_folders = self._readback_retry(lambda: self.list_folders(course_id))
         readback = next((f for f in readback_folders if str(f.get("id")) == folder_id), None)
         if readback is None:
             raise Week9LiveError("created folder is absent on independent readback", code="READBACK_MISSING", status=409)
@@ -1314,7 +1515,7 @@ class Week9LiveCanvas:
             # body. Look the file up by the exact approved identity before
             # declaring the result unknown.
             match = next(
-                (f for f in self.list_files(course_id)
+                (f for f in self._readback_retry(lambda: self.list_files(course_id))
                  if str(f.get("display_name") or f.get("filename")) == filename
                  and int(f.get("size") or -1) == len(data)
                  and str(f.get("folder_id") or "") == str(parent_folder_id)),
@@ -1323,7 +1524,7 @@ class Week9LiveCanvas:
             file_id = (match or {}).get("id")
         if not file_id:
             raise Week9LiveError("upload completion returned no file id", code="UPLOAD_IDENTITY_UNKNOWN", status=502)
-        record = self.get_file(course_id, str(file_id))
+        record = self._readback_retry(lambda: self.get_file(course_id, str(file_id)))
         if str(record.get("display_name") or record.get("filename")) != filename:
             raise Week9LiveError("uploaded file name does not match", code="FILE_IDENTITY_MISMATCH", status=409)
         if str(record.get("content-type") or record.get("content_type")) != mime:
@@ -1448,6 +1649,7 @@ class Week9LiveCanvas:
             points_value = float(points) if points is not None else -1.0
         except (TypeError, ValueError):
             points_value = -1.0
+        recorded_description = str(record.get("description") or "")
         return (
             str(record.get("assignment_group_id")) == str(settings["assignmentGroupId"])
             and points_value == float(settings["pointsPossible"])
@@ -1456,7 +1658,10 @@ class Week9LiveCanvas:
             and _same_instant(record.get("due_at"), settings["dueAt"])
             and record.get("published") is True
             and bool(record.get("omit_from_final_grade")) is bool(settings["omitFromFinalGrade"])
-            and str(record.get("description") or "") == str(description or "")
+            and (
+                recorded_description == str(description or "")
+                or semantic_page_match(recorded_description, description)
+            )
         )
 
     # ------------------------------------------------------------------
@@ -1496,7 +1701,11 @@ class Week9LiveCanvas:
             if len(existing) > 1:
                 raise Week9LiveError("multiple same-title announcements exist", code="ANNOUNCEMENT_AMBIGUOUS", status=409)
             current = existing[0]
-            if str(current.get("message") or "") != message or not _same_instant(current.get("delayed_post_at"), delayed_post_at):
+            if (
+                str(current.get("message") or "") != message
+                or not _same_instant(current.get("delayed_post_at"), delayed_post_at)
+                or current.get("published") is not bool(published)
+            ):
                 raise Week9LiveError("same-title announcement has a different body or schedule", code="ANNOUNCEMENT_CONFLICT", status=409)
             receipt = {"operation": "CREATE_ANNOUNCEMENT", "courseId": course_id,
                        "announcementId": str(current.get("id")), "title": title, "alreadySatisfied": True}
@@ -1514,12 +1723,20 @@ class Week9LiveCanvas:
         readback = self.get_announcement(course_id, str(topic_id))
         if readback.get("is_announcement") is not True:
             raise Week9LiveError("created object is not an announcement", code="NOT_AN_ANNOUNCEMENT", status=409)
-        if str(readback.get("title")) != title or str(readback.get("message") or "") != message:
+        if str(readback.get("title")) != title or not (
+            str(readback.get("message") or "") == message
+            or semantic_page_match(readback.get("message"), message)
+        ):
             raise Week9LiveError("announcement readback does not match the write", code="READBACK_MISMATCH", status=409)
         if not _same_instant(readback.get("delayed_post_at"), delayed_post_at):
             raise Week9LiveError("announcement readback schedule does not match", code="READBACK_SCHEDULE_MISMATCH", status=409)
-        if delayed_post_at and readback.get("posted_at") is not None:
-            raise Week9LiveError("scheduled announcement was posted immediately", code="SCHEDULE_NOT_HELD", status=409)
+        if delayed_post_at:
+            when = _parse_ts(readback.get("delayed_post_at"))
+            if when is None or when <= self._clock():
+                raise Week9LiveError(
+                    "scheduled announcement did not retain a future schedule",
+                    code="SCHEDULE_NOT_HELD", status=409,
+                )
         receipt = {
             "operation": "CREATE_ANNOUNCEMENT",
             "courseId": course_id,
@@ -1556,7 +1773,10 @@ class Week9LiveCanvas:
             "message": message,
         })
         after = self.get_announcement(course_id, announcement_id)
-        if str(after.get("title")) != title or sha_text(str(after.get("message") or "")) != armed.payloadSha256:
+        if str(after.get("title")) != title or not (
+            sha_text(str(after.get("message") or "")) == armed.payloadSha256
+            or semantic_page_match(after.get("message"), message)
+        ):
             raise Week9LiveError("announcement readback does not match the update", code="READBACK_MISMATCH", status=409)
         receipt = {
             "operation": "UPDATE_ANNOUNCEMENT",
@@ -1592,8 +1812,12 @@ class Week9LiveCanvas:
         after = self.get_announcement(course_id, announcement_id)
         if not _same_instant(after.get("delayed_post_at"), delayed_post_at):
             raise Week9LiveError("announcement readback schedule does not match", code="READBACK_SCHEDULE_MISMATCH", status=409)
-        if after.get("posted_at") is not None:
-            raise Week9LiveError("scheduled announcement was posted immediately", code="SCHEDULE_NOT_HELD", status=409)
+        when = _parse_ts(after.get("delayed_post_at"))
+        if when is None or when <= self._clock():
+            raise Week9LiveError(
+                "scheduled announcement did not retain a future schedule",
+                code="SCHEDULE_NOT_HELD", status=409,
+            )
         receipt = {
             "operation": "SCHEDULE_ANNOUNCEMENT",
             "courseId": course_id,

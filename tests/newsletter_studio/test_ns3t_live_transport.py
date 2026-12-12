@@ -176,6 +176,7 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
             (r"^/api/v1/courses/(\d+)/discussion_topics/(\d+)$", self._get_topic),
             (r"^/api/v1/courses/(\d+)/discussion_topics$", self._list_topics),
             (r"^/signed/(\d+)$", self._signed_file),
+            (r"^/files/(\d+)$", self._file_url_download),
         ]
 
     def _posts(self):
@@ -208,6 +209,18 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
         fields = urllib.parse.parse_qs(body.decode("utf-8"), keep_blank_values=True)
         if "wiki_page[body]" in fields:
             page["body"] = fields["wiki_page[body]"][0]
+            if self.state.behaviors.get("sanitize_page_body"):
+                page["body"] = (
+                    '<link rel="stylesheet" href="https://instructure-uploads.s3.amazonaws.com/canvas_global_app.css">'
+                    + page["body"].replace("-webkit-text-size-adjust:100%;", "")
+                    .replace(";break-inside:avoid;page-break-inside:avoid", "")
+                    .replace("opacity:0.75;", "")
+                )
+                page["body"] = page["body"].replace(
+                    "/files/", f"/courses/{course}/files/"
+                )
+            if self.state.behaviors.get("corrupt_page_body"):
+                page["body"] = page["body"].replace("approved", "different")
         if fields.get("wiki_page[front_page]", ["false"])[0] == "true":
             for other in self.state.pages[course].values():
                 other["front_page"] = other["page_id"] == page_id
@@ -349,6 +362,13 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "file not found"})
         self._send(200, record)
 
+    def _file_url_download(self, match):
+        file_id = match.group(1)
+        data = self.state.file_bytes.get(file_id)
+        if data is None:
+            return self._send(404, {"error": "file not found"})
+        self._send(200, raw=data, headers={"Content-Type": "application/octet-stream"})
+
     def _list_files(self, match):
         self._send(200, list(self.state.files.get(int(match.group(1)), {}).values()))
 
@@ -402,6 +422,14 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
             "published": fields.get("assignment[published]", ["false"])[0] == "true",
             "omit_from_final_grade": fields.get("assignment[omit_from_final_grade]", ["false"])[0] == "true",
         }
+        if self.state.behaviors.get("sanitize_assignment_description"):
+            record["description"] = (
+                '<link rel="stylesheet" href="https://instructure-uploads.s3.amazonaws.com/canvas_global_app.css">'
+                + record["description"]
+                + '<script src="https://instructure-uploads.s3.amazonaws.com/canvas_global_app.js"></script>'
+            )
+        if self.state.behaviors.get("corrupt_assignment_description"):
+            record["description"] = "<p>Different instructions.</p>"
         self.state._next_assignment += 1
         self.state.assignments.setdefault(course, []).append(record)
         self._send(201, record)
@@ -430,8 +458,18 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
             "is_announcement": True,
             "published": fields.get("published", ["true"])[0] == "true",
             "delayed_post_at": fields.get("delayed_post_at", [None])[0],
-            "posted_at": None if fields.get("delayed_post_at") else NOW.isoformat(),
+            "posted_at": (
+                NOW.isoformat()
+                if fields.get("delayed_post_at", [None])[0] is None
+                or self.state.behaviors.get("canvas_sets_posted_at_for_delayed")
+                else None
+            ),
         }
+        if self.state.behaviors.get("sanitize_announcement_message"):
+            topic["message"] = (
+                '<link rel="stylesheet" href="https://instructure-uploads.s3.amazonaws.com/canvas_global_app.css">'
+                + topic["message"]
+            )
         self.state.topics.setdefault(course, {})[topic_id] = topic
         if self.state.behaviors.get("mutate_then_fail"):
             return self._send(500, {"error": "ambiguous"})
@@ -626,6 +664,30 @@ class TestProductionTransport(NS3TBase):
         self.assertEqual(fields["wiki_page[published]"][0], "true")
         self.assertIn("authorization", put[0]["headers"])
 
+    def test_page_readback_accepts_canvas_sanitization_of_decoration(self):
+        body = (
+            '<div style="opacity:0.75;-webkit-text-size-adjust:100%;">'
+            '<h1>Week 9</h1><p>approved</p></div>'
+        )
+        self.server.state.behaviors["sanitize_page_body"] = True
+        record = self.issue(scope=live.PAGE_BODY_UPDATE, target=self.page_target(),
+                            payload_sha256=sha_text(body), before=sha_text("<p>placeholder</p>"))
+        self.arm(record)
+        receipt = self.client.update_page_body(COURSE, "798083", body)
+        self.assertEqual(receipt["readbackMode"], "semantic")
+        self.assertNotEqual(receipt["bodySha256"], sha_text(body))
+
+    def test_page_readback_rejects_a_semantic_content_change(self):
+        body = "<h1>Week 9</h1><p>approved</p>"
+        self.server.state.behaviors["corrupt_page_body"] = True
+        record = self.issue(scope=live.PAGE_BODY_UPDATE, target=self.page_target(),
+                            payload_sha256=sha_text(body), before=sha_text("<p>placeholder</p>"))
+        self.arm(record)
+        with self.assertRaises(live.Week9LiveError) as ctx:
+            self.client.update_page_body(COURSE, "798083", body)
+        self.assertEqual(ctx.exception.code, "READBACK_MISMATCH")
+        self.assertTrue(self.client.write_attempted())
+
     def test_page_update_without_capability_makes_no_request(self):
         with self.assertRaises(live.Week9LiveError) as ctx:
             self.client.update_page_body(COURSE, "798083", "<p>x</p>")
@@ -800,6 +862,37 @@ class TestProductionTransport(NS3TBase):
         posts = [r for r in self.server.state.requests if r["method"] == "POST" and r["path"].endswith("/assignments")]
         self.assertEqual(len(posts), 1)
 
+    def test_assignment_readback_accepts_canvas_description_injection(self):
+        settings = self.assignment_settings()
+        target = self.assignment_target(settings)
+        self.server.state.behaviors["sanitize_assignment_description"] = True
+        record = self.issue(scope=live.ASSIGNMENT_CREATE, target=target,
+                            payload_sha256=sha_payload(settings))
+        self.arm(record)
+        receipt = self.client.create_assignment(
+            COURSE, title=settings["title"], description=settings["description"],
+            assignment_group_id="60321", assignment_group="Math 5", points=100,
+            grading_type="percent", submission_types=["on_paper"], due_at=settings["dueAt"],
+            published=True, omit_from_final_grade=False,
+        )
+        self.assertEqual(receipt["title"], settings["title"])
+
+    def test_assignment_readback_rejects_a_real_description_change(self):
+        settings = self.assignment_settings()
+        target = self.assignment_target(settings)
+        self.server.state.behaviors["corrupt_assignment_description"] = True
+        record = self.issue(scope=live.ASSIGNMENT_CREATE, target=target,
+                            payload_sha256=sha_payload(settings))
+        self.arm(record)
+        with self.assertRaises(live.Week9LiveError) as ctx:
+            self.client.create_assignment(
+                COURSE, title=settings["title"], description=settings["description"],
+                assignment_group_id="60321", assignment_group="Math 5", points=100,
+                grading_type="percent", submission_types=["on_paper"], due_at=settings["dueAt"],
+                published=True, omit_from_final_grade=False,
+            )
+        self.assertEqual(ctx.exception.code, "READBACK_MISMATCH")
+
     def test_assignment_wrong_group_fails_before_write(self):
         settings = self.assignment_settings(title="X", group_id=9999, description="")
         target = self.assignment_target(settings)
@@ -858,6 +951,35 @@ class TestProductionTransport(NS3TBase):
         self.arm(r2)
         scheduled = self.client.schedule_announcement(COURSE, receipt["announcementId"], new_schedule)
         self.assertEqual(scheduled["delayedPostAt"], new_schedule)
+
+    def test_announcement_readback_accepts_canvas_stylesheet_injection(self):
+        message = "<p>Week 9</p>"
+        target = {"title": "Math - Week 9", "messageSha256": sha_text(message), "published": True}
+        self.server.state.behaviors["sanitize_announcement_message"] = True
+        record = self.issue(scope=live.ANNOUNCEMENT_CREATE, target=target,
+                            payload_sha256=sha_text(message))
+        self.arm(record)
+        receipt = self.client.create_announcement(
+            COURSE, title=target["title"], message=message, delayed_post_at=None, published=True,
+        )
+        self.assertEqual(receipt["title"], target["title"])
+        self.assertIsNotNone(receipt["postedAt"])
+
+    def test_scheduled_announcement_with_canvas_posted_at_is_accepted(self):
+        message = "<p>Future reminder</p>"
+        schedule = "2026-12-14T21:00:00+00:00"
+        target = {"title": "Future Reminder", "messageSha256": sha_text(message),
+                  "scheduleUtc": schedule, "published": True}
+        self.server.state.behaviors["canvas_sets_posted_at_for_delayed"] = True
+        record = self.issue(scope=live.ANNOUNCEMENT_CREATE, target=target,
+                            payload_sha256=sha_text(message), schedule=schedule)
+        self.arm(record)
+        receipt = self.client.create_announcement(
+            COURSE, title=target["title"], message=message,
+            delayed_post_at=schedule, published=True,
+        )
+        self.assertEqual(receipt["delayedPostAt"], schedule)
+        self.assertIsNotNone(receipt["postedAt"])
 
     def test_announcement_schedule_in_past_is_rejected(self):
         self.server.state.topics.setdefault(COURSE, {})["4001"] = {
@@ -935,6 +1057,23 @@ class TestProductionTransport(NS3TBase):
         self.assertTrue(any(a["name"] == "Saxon Math 5: Lesson 60" for a in listed))
         requested = [r["path"] for r in self.server.state.requests if "/assignments" in r["path"]]
         self.assertTrue(any("page=2" in path for path in requested), requested)
+
+
+    def test_download_verification_uses_the_file_object_url(self):
+        data = b"\x89PNG\r\n\x1a\n" + b"canonical-url-bytes"
+        self.server.state.file_bytes["7777"] = data
+        self.server.state.files[COURSE] = {
+            "7777": {
+                "id": "7777", "display_name": "x.png", "filename": "x.png",
+                "content_type": "image/png", "size": len(data), "folder_id": "8003",
+                "url": f"{self.server.base_url}/files/7777",
+            },
+        }
+        digest, size = self.client.download_file_sha256(COURSE, "7777")
+        self.assertEqual(digest, hashlib.sha256(data).hexdigest())
+        self.assertEqual(size, len(data))
+        paths = [request["path"] for request in self.server.state.requests]
+        self.assertTrue(any(path == "/files/7777" for path in paths), paths)
 
 
 class TestAuthorization(NS3TBase):
@@ -1466,10 +1605,53 @@ class TestActivation(NS3TBase):
                          sorted(stage_a_policy.STAGE_A_DESCRIPTOR_IDS))
 
 
+class TestFileUrl(unittest.TestCase):
+    def test_instructure_file_storage_host_is_allowed(self):
+        for url in (
+            "https://inst-fs-iad-prod.inscloudgate.net/files",
+            "https://a11151-6214873.cluster319.canvas-user-content.com/files/11151~6214873/download",
+        ):
+            self.assertTrue(live.host_allowed(
+                url, api_host=live.APPROVED_CANVAS_API_HOST,
+            ), url)
+        for url in (
+            "https://inscloudgate.net.evil.example/files",
+            "https://canvas-user-content.com.evil.example/files",
+        ):
+            self.assertFalse(live.host_allowed(
+                url, api_host=live.APPROVED_CANVAS_API_HOST,
+            ), url)
+
+    def test_stable_file_url_prefers_preview_then_url_then_canonical(self):
+        self.assertEqual(
+            live.Week9LiveCanvas.stable_file_url(26429, {
+                "id": 9001, "preview_url": "https://cdn.example/preview.png",
+                "url": "https://cdn.example/download.png",
+            }),
+            "https://cdn.example/preview.png",
+        )
+        self.assertEqual(
+            live.Week9LiveCanvas.stable_file_url(26429, {
+                "id": 9001, "url": "https://cdn.example/download.png",
+            }),
+            "https://cdn.example/download.png",
+        )
+        self.assertEqual(
+            live.Week9LiveCanvas.stable_file_url(26429, {"id": 9001}),
+            "https://thalesacademy.instructure.com/courses/26429/files/9001",
+        )
+        with self.assertRaises(live.Week9LiveError) as ctx:
+            live.Week9LiveCanvas.stable_file_url(26429, {})
+        self.assertEqual(ctx.exception.code, "FILE_URL_MISSING")
+
+
 def main() -> int:
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
-    for case in (TestProductionTransport, TestAuthorization, TestExecutor, TestStageAPolicy, TestActivation):
+    for case in (
+        TestProductionTransport, TestAuthorization, TestExecutor, TestStageAPolicy,
+        TestActivation, TestFileUrl,
+    ):
         suite.addTests(loader.loadTestsFromTestCase(case))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

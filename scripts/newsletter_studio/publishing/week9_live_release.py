@@ -25,6 +25,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -303,6 +304,61 @@ class Week9LiveRelease:
                 "release manifest descriptors do not match the approved release scope",
                 code="RELEASE_SCOPE_DESCRIPTOR_MISMATCH",
             )
+        epoch_value = document.get("releaseEpoch", 1)
+        if isinstance(epoch_value, bool):
+            raise ReleaseBlocked("release epoch is invalid", code="RELEASE_EPOCH_INVALID")
+        try:
+            self.release_epoch = int(epoch_value)
+        except (TypeError, ValueError) as exc:
+            raise ReleaseBlocked("release epoch is invalid", code="RELEASE_EPOCH_INVALID") from exc
+        if self.release_epoch < 1:
+            raise ReleaseBlocked("release epoch must be a positive integer", code="RELEASE_EPOCH_INVALID")
+        supersedes = document.get("supersedes") or []
+        if not isinstance(supersedes, list):
+            raise ReleaseBlocked("release recovery evidence is malformed", code="RECOVERY_EVIDENCE_INVALID")
+        self.recovery_evidence_sha256 = document.get("recoveryEvidenceSha256")
+        self.supersedes = list(supersedes)
+        if self.release_epoch > 1:
+            if not supersedes:
+                raise ReleaseBlocked(
+                    "a later release epoch requires validated recovery evidence",
+                    code="RECOVERY_EVIDENCE_REQUIRED",
+                )
+            for item in supersedes:
+                if not isinstance(item, dict):
+                    raise ReleaseBlocked("recovery evidence entry is malformed", code="RECOVERY_EVIDENCE_INVALID")
+                if str(item.get("recoveryDecision") or "") not in (
+                    "NOT_APPLIED_ARTIFACT_PRESERVED", "ALREADY_SATISFIED_VERIFIED",
+                ):
+                    raise ReleaseBlocked(
+                        "recovery evidence is not an allowed proceed decision",
+                        code="RECOVERY_EVIDENCE_INVALID",
+                    )
+                for field in ("recoveryReportSha256", "originalLedgerSha256", "revalidatedStateSha256"):
+                    if not re.fullmatch(r"[a-f0-9]{64}", str(item.get(field) or "")):
+                        raise ReleaseBlocked(
+                            f"recovery evidence is missing {field}",
+                            code="RECOVERY_EVIDENCE_INVALID",
+                        )
+            from scripts.newsletter_studio.publishing import week9_recovery
+
+            expected_evidence = week9_recovery.recovery_evidence_sha256(supersedes)
+            if str(self.recovery_evidence_sha256 or "") != expected_evidence:
+                raise ReleaseBlocked(
+                    "release manifest recovery evidence does not match its validated records",
+                    code="RECOVERY_EVIDENCE_MISMATCH",
+                )
+        else:
+            if supersedes:
+                raise ReleaseBlocked(
+                    "release epoch 1 cannot supersede an earlier recovery",
+                    code="RELEASE_EPOCH_INVALID",
+                )
+            if self.recovery_evidence_sha256 not in (None, ""):
+                raise ReleaseBlocked(
+                    "release epoch 1 cannot carry recovery evidence",
+                    code="RELEASE_EPOCH_INVALID",
+                )
         self.private_key_path = private_key_path
         self.public_key_path = public_key_path
         self.replay_authority = replay_authority
@@ -343,7 +399,10 @@ class Week9LiveRelease:
         """Return ALREADY_SATISFIED, PENDING, or raise on a conflict."""
         if op.scope == live.PAGE_BODY_UPDATE:
             page = self.canvas.get_page(op.courseId, str(op.target["pageId"]))
-            if sha_text(str(page.get("body") or "")) == op.payloadSha256:
+            body = str(page.get("body") or "")
+            if sha_text(body) == op.payloadSha256:
+                return ALREADY_SATISFIED
+            if live.semantic_page_match(body, op.payload):
                 return ALREADY_SATISFIED
             return PENDING
         if op.scope == live.COURSE_FILE_UPLOAD:
@@ -407,10 +466,12 @@ class Week9LiveRelease:
             if len(matches) > 1:
                 raise ReleaseBlocked("multiple same-title announcements exist", code="ANNOUNCEMENT_AMBIGUOUS")
             current = matches[0]
-            same_message = sha_text(str(current.get("message") or "")) == op.payloadSha256
-            same_schedule = live._same_instant(current.get("delayed_post_at"), op.scheduleUtc)
-            same_published = current.get("published") is bool(op.target.get("published"))
-            if same_message and same_schedule and same_published:
+            if (
+                (sha_text(str(current.get("message") or "")) == op.payloadSha256
+                 or live.semantic_page_match(current.get("message"), op.payload))
+                and live._same_instant(current.get("delayed_post_at"), op.scheduleUtc)
+                and current.get("published") is bool(op.target.get("published"))
+            ):
                 return ALREADY_SATISFIED
             raise ReleaseBlocked(
                 "a conflicting announcement already exists; refusing to overwrite",
@@ -562,6 +623,8 @@ class Week9LiveRelease:
                 private_key_path=self.private_key_path,
                 public_key_path=self.public_key_path,
                 now=self.clock(),
+                release_epoch=self.release_epoch,
+                recovery_evidence_sha256=self.recovery_evidence_sha256,
             )
             if record.get("descriptorId") != op.descriptorId:
                 raise ReleaseBlocked(

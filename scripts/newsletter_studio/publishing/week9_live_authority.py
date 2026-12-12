@@ -83,6 +83,8 @@ SCOPE_OPERATIONS = {
 ALLOWED_SCOPES = frozenset(SCOPE_OPERATIONS)
 
 CAPABILITY_ID_RE = re.compile(r"rel-auth-[a-f0-9]{32}")
+_HEX64_RE = re.compile(r"[a-f0-9]{64}")
+REPLAY_IDENTITY_VERSION = 1
 
 REQUIRED_TARGET_FIELDS = {
     PAGE_BODY_UPDATE: ("pageId", "slug", "title", "published", "frontPage"),
@@ -140,6 +142,59 @@ def canonical_payload(record: dict[str, Any]) -> bytes:
 
 def target_sha256(target: dict[str, Any]) -> str:
     return sha_payload(target)
+
+
+def replay_candidate_id(
+    *,
+    descriptor_id: str,
+    operation: str,
+    course_id: int,
+    release_manifest_sha256: str,
+    release_scope_sha256: str | None,
+    artifact_identity: str,
+    release_epoch: int,
+    recovery_evidence_sha256: str | None = None,
+) -> str:
+    """Return the signed replay identity for one authorized release epoch.
+
+    Epoch 1 keeps the historical identity (the operation descriptor id) so every
+    claim recorded before epochs existed remains effective and protected. A
+    later epoch must use a distinct identity derived from the release epoch and
+    every release binding, and must present independently validated recovery
+    evidence. A caller cannot turn a higher epoch into a generic bypass: the
+    identity is signed, re-derived during verification, and only the executor's
+    validated manifest can supply the epoch and evidence.
+    """
+    epoch = _safe_int(release_epoch)
+    if epoch is None or epoch < 1:
+        raise Week9AuthorityError("release epoch must be a positive integer", code="RELEASE_EPOCH_INVALID")
+    if not str(descriptor_id or ""):
+        raise Week9AuthorityError("descriptor id is required for replay identity", code="DESCRIPTOR_REQUIRED")
+    if epoch == 1:
+        # Historical identity. It must never incorporate mutable release data,
+        # or a fresh manifest could be used to sidestep the original claim.
+        return str(descriptor_id)
+    if not _HEX64_RE.fullmatch(str(release_scope_sha256 or "")):
+        raise Week9AuthorityError(
+            "a later release epoch requires a signed release scope fingerprint",
+            code="RELEASE_SCOPE_REQUIRED",
+        )
+    if not _HEX64_RE.fullmatch(str(recovery_evidence_sha256 or "")):
+        raise Week9AuthorityError(
+            "a later release epoch requires validated recovery evidence",
+            code="RECOVERY_EVIDENCE_REQUIRED",
+        )
+    return f"epoch{epoch}-" + sha_payload({
+        "replayIdentityVersion": REPLAY_IDENTITY_VERSION,
+        "artifactIdentity": str(artifact_identity),
+        "releaseEpoch": epoch,
+        "descriptorId": str(descriptor_id),
+        "operation": str(operation),
+        "courseId": int(course_id),
+        "releaseManifestSha256": str(release_manifest_sha256),
+        "releaseScopeSha256": str(release_scope_sha256),
+        "recoveryEvidenceSha256": str(recovery_evidence_sha256),
+    })
 
 
 def confirm_phrase(scope: str, course_id: int, target: dict[str, Any], approval_nonce: str) -> str:
@@ -227,6 +282,8 @@ def issue_capability(
     public_key_path: str | Path | None = None,
     now: datetime | None = None,
     release_scope_sha256: str | None = None,
+    release_epoch: int = 1,
+    recovery_evidence_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Issue one signed, single-use capability for exactly one operation.
 
@@ -275,6 +332,22 @@ def issue_capability(
             raise Week9AuthorityError(str(exc), code=exc.code) from exc
     if release_scope_sha256 is not None and not re.fullmatch(r"[a-f0-9]{64}", str(release_scope_sha256)):
         raise Week9AuthorityError("release scope fingerprint must be a 64-character SHA-256", code="RELEASE_SCOPE_REQUIRED")
+    epoch = _safe_int(release_epoch)
+    if epoch is None or epoch < 1:
+        raise Week9AuthorityError("release epoch must be a positive integer", code="RELEASE_EPOCH_INVALID")
+    if epoch > 1:
+        if not _HEX64_RE.fullmatch(str(release_scope_sha256 or "")):
+            raise Week9AuthorityError(
+                "a later release epoch requires a signed release scope fingerprint",
+                code="RELEASE_SCOPE_REQUIRED",
+            )
+        if not _HEX64_RE.fullmatch(str(recovery_evidence_sha256 or "")):
+            raise Week9AuthorityError(
+                "a later release epoch requires validated recovery evidence",
+                code="RECOVERY_EVIDENCE_REQUIRED",
+            )
+    elif recovery_evidence_sha256 is not None and not _HEX64_RE.fullmatch(str(recovery_evidence_sha256)):
+        raise Week9AuthorityError("recovery evidence fingerprint is malformed", code="RECOVERY_EVIDENCE_INVALID")
     if not re.fullmatch(r"[a-f0-9]{64}", str(release_manifest_sha256 or "")):
         raise Week9AuthorityError("release manifest fingerprint must be a 64-character SHA-256", code="MANIFEST_REQUIRED")
     if not re.fullmatch(r"[a-f0-9]{64}", str(payload_sha256 or "")):
@@ -325,9 +398,21 @@ def issue_capability(
         "courseId": int(course_id),
         "descriptorId": str(descriptor_id),
         # The replay authority keys its candidate claim on candidateId+operation.
-        # The descriptor id is unique per operation, so binding it here is what
-        # allows eight distinct assignment creates in one release.
-        "candidateId": str(descriptor_id),
+        # Epoch 1 keeps the historical descriptor identity; later epochs use a
+        # signed, per-epoch identity bound to the release and recovery evidence.
+        "candidateId": replay_candidate_id(
+            descriptor_id=str(descriptor_id),
+            operation=operation,
+            course_id=int(course_id),
+            release_manifest_sha256=str(release_manifest_sha256),
+            release_scope_sha256=str(release_scope_sha256) if release_scope_sha256 else None,
+            artifact_identity=str(artifact_identity),
+            release_epoch=epoch,
+            recovery_evidence_sha256=str(recovery_evidence_sha256) if recovery_evidence_sha256 else None,
+        ),
+        "releaseEpoch": epoch,
+        "recoveryEvidenceSha256": str(recovery_evidence_sha256) if recovery_evidence_sha256 else None,
+        "replayIdentityVersion": REPLAY_IDENTITY_VERSION,
         "releaseManifestSha256": str(release_manifest_sha256),
         "releaseScopeSha256": str(release_scope_sha256) if release_scope_sha256 else None,
         "payloadSha256": str(payload_sha256),
@@ -376,6 +461,8 @@ def issue_scoped_capability(
     private_key_path: str | Path | None = None,
     public_key_path: str | Path | None = None,
     now: datetime | None = None,
+    release_epoch: int = 1,
+    recovery_evidence_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Issue one capability for an operation covered by a release scope.
 
@@ -428,6 +515,8 @@ def issue_scoped_capability(
         public_key_path=public_key_path,
         now=now,
         release_scope_sha256=release_scope.scope_sha256(),
+        release_epoch=release_epoch,
+        recovery_evidence_sha256=recovery_evidence_sha256,
     )
 
 
@@ -480,6 +569,38 @@ def verify_capability(
     scope_sha = record.get("releaseScopeSha256")
     if scope_sha is not None and not re.fullmatch(r"[a-f0-9]{64}", str(scope_sha)):
         reasons.append("capability release-scope fingerprint is malformed")
+    epoch_value = record.get("releaseEpoch", 1)
+    epoch = None if isinstance(epoch_value, bool) else _safe_int(epoch_value)
+    if epoch is None or epoch < 1:
+        reasons.append("capability release epoch is missing or invalid")
+    else:
+        identity_version = record.get("replayIdentityVersion")
+        if identity_version is not None and identity_version != REPLAY_IDENTITY_VERSION:
+            reasons.append("capability replay identity version is not supported")
+        if epoch > 1:
+            if not _HEX64_RE.fullmatch(str(record.get("recoveryEvidenceSha256") or "")):
+                reasons.append("capability is missing its recovery evidence binding")
+            if not _HEX64_RE.fullmatch(str(scope_sha or "")):
+                reasons.append("capability is missing its signed release scope binding")
+        try:
+            expected_candidate = replay_candidate_id(
+                descriptor_id=str(record.get("descriptorId") or ""),
+                operation=str(record.get("operation") or ""),
+                course_id=int(course_id or 0),
+                release_manifest_sha256=str(record.get("releaseManifestSha256") or ""),
+                release_scope_sha256=str(scope_sha) if scope_sha else None,
+                artifact_identity=str(record.get("artifactIdentity") or ""),
+                release_epoch=epoch,
+                recovery_evidence_sha256=(
+                    str(record.get("recoveryEvidenceSha256"))
+                    if record.get("recoveryEvidenceSha256") else None
+                ),
+            )
+        except (Week9AuthorityError, TypeError, ValueError) as exc:
+            reasons.append(f"capability replay identity is invalid: {getattr(exc, 'code', 'ERROR')}")
+        else:
+            if str(record.get("candidateId") or "") != expected_candidate:
+                reasons.append("capability replay identity does not match the signed release epoch")
     if not str(record.get("artifactIdentity") or ""):
         reasons.append("capability has no production artifact identity")
     if not re.fullmatch(r"[a-f0-9]{64}", str(record.get("approvalNonceSha256") or "")):

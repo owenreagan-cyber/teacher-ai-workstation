@@ -74,6 +74,9 @@ BINDING_FIELDS = (
     "approvalId",
     "approvalNonceSha256",
     "releaseScopeSha256",
+    "releaseEpoch",
+    "recoveryEvidenceSha256",
+    "replayIdentityVersion",
     "signatureAlgorithm",
 )
 
@@ -85,11 +88,18 @@ class ReplayAuthorityError(PublishingError):
 
 def binding_for(record: dict[str, Any]) -> dict[str, Any]:
     payload = {"schemaVersion": SCHEMA_VERSION}
+    legacy_optional = frozenset({
+        "releaseScopeSha256",
+        "releaseEpoch",
+        "recoveryEvidenceSha256",
+        "replayIdentityVersion",
+    })
     for field in BINDING_FIELDS:
         value = record.get(field)
-        # Legacy records predate the release-scope binding. Omitting the field
-        # only when absent preserves their existing binding hashes.
-        if field == "releaseScopeSha256" and value is None:
+        # Legacy records predate the release-scope and epoch bindings. Omitting
+        # a field only when it is absent preserves their existing binding
+        # hashes, while every new record binds the values explicitly.
+        if field in legacy_optional and value is None:
             continue
         payload[field] = value
     return payload

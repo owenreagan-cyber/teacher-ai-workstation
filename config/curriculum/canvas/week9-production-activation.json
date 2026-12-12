@@ -1,0 +1,32 @@
+{
+  "activation": "signed-certified-record",
+  "allowedScopes": [
+    "ANNOUNCEMENT_CREATE",
+    "ANNOUNCEMENT_SCHEDULE",
+    "ANNOUNCEMENT_UPDATE",
+    "ASSIGNMENT_CREATE",
+    "COURSE_FILE_UPLOAD",
+    "COURSE_FOLDER_CREATE",
+    "FRONT_PAGE_RESTORE",
+    "FRONT_PAGE_SELECTION",
+    "PAGE_BODY_UPDATE"
+  ],
+  "artifactIdentity": "79ac12171508cb707dcb1742a2df22823cf44315c7dbe44d4eb45b2d51bb53bf",
+  "componentSha256": {
+    "scripts/canvas_llm_phase22/safe_http.py": "70d21521e5c0fd526ce3b1a117b0d263872aa918e2827d293363bb817777d84c",
+    "scripts/newsletter_studio/publishing/models.py": "8b4ab694dc43dff137760c6c7984f57fd2a5fb2117ddbd2143f1921d6242b288",
+    "scripts/newsletter_studio/publishing/release_authority.py": "6b69684a01f58d482994d4a584117c25757709c127fba72e05e1f18814d1bc6b",
+    "scripts/newsletter_studio/publishing/replay_authority.py": "0273c53bb30fd9871506aefc5cba56e548dfd7c00b17fe2d80aab1a358abd33b",
+    "scripts/newsletter_studio/publishing/scopes.py": "c428005f4af17fe8675a10c32ae3120256fc081161cccfc623625b262237f789",
+    "scripts/newsletter_studio/publishing/week9_live_authority.py": "36fdac44bcda2ac057bdaae36f93dc9a19f1d7338d367fc49bb5a61d265da145",
+    "scripts/newsletter_studio/publishing/week9_live_release.py": "29edc4bc815398c6e1450868e73d8d645265704383d72b62d761828baf40fe88",
+    "scripts/newsletter_studio/publishing/week9_live_transport.py": "b517f17d717cfd943b1a206287b9f41b4fa95542b90c8baab57a7e7ba83a04b6"
+  },
+  "createdAt": "2026-12-12T16:30:57.186951+00:00",
+  "publicKeyId": "f980381236bfaf08648779a766e25f6d8affdff735ea06d65c9590e42dc2642b",
+  "schemaVersion": 1,
+  "signature": "IGC0Oz4aSaqovfPlJ1IAqc8bRl5/R/6MLJXRXkMbdlUeUp47LJbGaPFu+f25DA5BteWKTzt0SKLGbPqZLg+xBA==",
+  "signatureAlgorithm": "ed25519",
+  "sourceRevision": "fadf911+ns3t",
+  "status": "CERTIFIED"
+}

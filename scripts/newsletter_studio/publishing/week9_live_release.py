@@ -263,7 +263,13 @@ class Week9LiveRelease:
         for descriptor in descriptors:
             if not isinstance(descriptor, dict) or not descriptor.get("descriptorId"):
                 raise ReleaseBlocked("release manifest descriptor is malformed", code="MANIFEST_INVALID")
-            self._manifest[str(descriptor["descriptorId"])] = descriptor
+            descriptor_id = str(descriptor["descriptorId"])
+            if descriptor_id in self._manifest:
+                raise ReleaseBlocked(
+                    f"release manifest repeats descriptor {descriptor_id}",
+                    code="MANIFEST_INVALID",
+                )
+            self._manifest[descriptor_id] = descriptor
         self.private_key_path = private_key_path
         self.public_key_path = public_key_path
         self.replay_authority = replay_authority
@@ -369,6 +375,8 @@ class Week9LiveRelease:
             "courseId": op.courseId,
             "payloadSha256": op.payloadSha256,
             "targetSha256": sha_payload({key: op.target[key] for key in sorted(op.target)}),
+            "scheduleUtc": op.scheduleUtc,
+            "requires": sorted(op.requires),
         }
 
     def _check_manifest(self, op: Operation) -> None:
@@ -379,7 +387,7 @@ class Week9LiveRelease:
                 code="MANIFEST_DESCRIPTOR_MISSING",
             )
         actual = self.manifest_entry(op)
-        for key in ("scope", "courseId", "payloadSha256", "targetSha256"):
+        for key in ("scope", "courseId", "payloadSha256", "targetSha256", "scheduleUtc", "requires"):
             if expected.get(key) != actual[key]:
                 raise ReleaseBlocked(
                     f"{op.descriptorId} does not match the release manifest ({key})",

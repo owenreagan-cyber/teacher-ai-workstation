@@ -32,7 +32,7 @@ activation record verified; no live writes or Keychain prompts.
 | BB-1 | High | Announcement reconcile marked `ALREADY_SATISFIED` on message hash alone | Reconcile now requires matching title, message, `delayed_post_at` and `published` (create), and title+message (update) |
 | BB-2 | Medium | Replay claim survived a local-marker write failure | `consume_capability` now releases the claim on marker failure; executor records `FAILED_CLAIM_HELD` when release itself fails |
 
-Regression tests added for both. New total: **53 transport tests**.
+Regression tests added for both. New total: **54 transport tests**.
 
 ## 3. Replay-authority execution model (isolated measurement)
 
@@ -168,10 +168,10 @@ Front Page change, and no login-Keychain access occurred in NS3-U.
 | NS3-U final branch head | `a755220` |
 | PR #492 | merged as **`a4443d5`** |
 | `origin/main` | `a4443d5` |
-| Merged-source artifact identity | `1c88f0c6ec226d16391960904051d12f7594cfbb55bc21f5b75cff50cc6f4ace` |
+| Merged-source artifact identity | `4c13714d9a5ef29df875b66079f4490b1eb000c467e2092ee901f54713ef465c` |
 | Public key id | `f980381236bfaf08648779a766e25f6d8affdff735ea06d65c9590e42dc2642b` |
 | Merged-source verification | certified, no reasons |
-| Transport/authorization tests | 53 passed |
+| Transport/authorization tests | 54 passed |
 | Newsletter unittest suite | 116 passed |
 | NS3-K / NS3-O | 26 / 12 passed |
 | GitHub CI | pass on `a755220` |

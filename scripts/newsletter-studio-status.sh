@@ -936,6 +936,7 @@ grep -Fq -- 'replay_authority_module' scripts/newsletter_studio/publishing/relea
   && pass 'release authority is wired to the replay authority' || fail 'release authority is not wired to the replay authority'
 grep -Fq -- 'release_replay_claim' scripts/newsletter_studio/publishing/production_release.py \
   && pass 'executor releases only proven no-write claims' || fail 'executor claim-release wiring is missing'
+if [[ "${NS3N_ALLOW_LIVE_KEYCHAIN_STATUS:-0}" == "1" ]]; then
 NS3N_RC=0
 NS3N_OUT=$(python3 - <<'PY'
 import sys
@@ -952,10 +953,14 @@ if status.get('available') is False:
 sys.exit(1)
 PY
 ) || NS3N_RC=$?
+else
+  NS3N_RC=2
+  NS3N_OUT="authority=unverified available=unknown writePathProven=false rollbackResistant=unknown detail=live-keychain-probe-skipped"
+fi
 printf '%s\n' "$NS3N_OUT"
 case "$NS3N_RC" in
   0) pass 'macOS Keychain replay authority is available and rollback-resistant';;
-  2) warn 'macOS Keychain replay authority is available but its write path is not certified by test evidence; production activation remains blocked';;
+  2) warn 'macOS Keychain replay authority is not live-certified; production activation remains blocked';;
   *) fail 'macOS Keychain replay authority is present but not certified';;
 esac
 

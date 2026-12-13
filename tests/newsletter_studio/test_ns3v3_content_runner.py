@@ -37,7 +37,10 @@ from scripts.newsletter_studio.publishing.models import sha_payload, sha_text  #
 COURSE = 26404
 PAGE_ID = "798083"
 FRONT_PAGE = "798081"
-FUTURE = "2026-12-13T13:00:00Z"
+# Far future on purpose: the content runner compares the schedule against real
+# wall-clock time, so a near-future literal silently turns into a past date and
+# breaks these tests. Keep it beyond any plausible run date.
+FUTURE = "2030-12-13T13:00:00Z"
 PAST = "2026-12-12T11:00:00Z"
 
 

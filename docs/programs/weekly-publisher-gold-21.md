@@ -61,12 +61,15 @@ No Keychain ACL, SIP, FileVault, firewall or login-Keychain policy was changed.
 | `security` process spawns per consume | 6 | **2** (the two atomic adds) |
 | Attribute reads per consume | 4 (CLI) | 5 (in-process, free) |
 | 16-operation fake release, Keychain CLI invocations | 97 | **32** |
-| 16-operation fake release, execute stage | 1.92 s | **1.23 s** |
-| 16-operation fake release, total wall time | 2.01 s | **1.27 s** |
+| 16-operation fake release, execute stage | 1.92 s | **1.15 s median** (1.07 s best of 5) |
+| 16-operation fake release, total wall time | 2.01 s | **~1.20 s median** |
 
 The remaining two spawns are the atomic create-if-absent writes, which have no
 prompt-free in-process equivalent that preserves the one-winner guarantee and the
 `-T /usr/bin/security` ACL. They are not secret reads.
+
+Timings vary with machine load (observed 1.07–1.85 s for the execute stage on an
+otherwise busy Mac); the invocation count is deterministic at 2 per operation.
 
 ## Generic asset hosting
 
@@ -133,6 +136,23 @@ To unblock:
 2. a re-certification mission adds the scope to the covered transport, authority
    and release-scope modules and removes the Q2W9 asset pin;
 3. the operator re-runs `--preflight` then `--publish`.
+
+## Release instrumentation
+
+Every publish records, in the GOLD packet:
+
+| Measure | Source |
+| --- | --- |
+| `prepare`, `assetPreflight`, `assignmentPreflight`, `preflight`, `backup`, `execute`, `postWriteVerification`, `verify` | stage wall-clock seconds |
+| `instrumentation.operationTimings[]` | per-descriptor seconds and terminal status |
+| `instrumentation.capabilityIssuanceSeconds` / `Count` | timed around the authority call the executor uses, without editing the signed module |
+| `instrumentation.keychainCliInvocations`, `keychainAttributeReadsCf`, `keychainLegacyReads`, `secretReads` | claim-authority counters |
+| `instrumentation.canvasMutations` | verified, non-skipped receipts |
+| `overallSeconds` | whole publish command |
+
+`canvasReads` is deliberately reported as "counted by the transport HTTP layer,
+not the orchestrator" rather than invented; the fake-server tests assert the
+exact request totals.
 
 ## One canonical publisher
 
@@ -206,6 +226,9 @@ quarantine is intact and the operator commands are read-only.
    performed. Run `--status` and `--prepare` first: both are attribute-only.
 2. **Live asset upload and live assignment update need owner re-signing**, as
    described above. Planning, verification and recovery are available now.
+   The bounded production popup validation is written up in
+   `docs/programs/weekly-publisher-gold-21-production-validation.md`; run it
+   against the next approved week, never Q2W9.
 3. **Q2W9 history is immutable.** The frozen modules are byte-identical and the
    signed activation still verifies.
 4. **One signed activation shape per stage.** The runner still selects a single

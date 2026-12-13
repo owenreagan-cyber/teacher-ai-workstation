@@ -20,11 +20,13 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
+from tests.newsletter_studio.test_ns3gold2_weekly import MATH, WeeklyBase  # noqa: E402
 from scripts.newsletter_studio.publishing import (  # noqa: E402
     keychain_claims,
     legacy_paths,
     replay_authority,
     week9_artifact,
+    week9_live_transport as live,
     weekly_plan,
     weekly_runner,
 )
@@ -175,6 +177,38 @@ class TestCli(unittest.TestCase):
             result = weekly_runner.reconcile_unknown(run)
         self.assertEqual(result["unknown"], [])
         self.assertIn("--verify", result["next"])
+
+
+class TestInstrumentation(WeeklyBase):
+    def test_publish_packet_reports_stage_and_capability_timing(self) -> None:
+        descriptors = [self.page_entry(MATH)]
+        self.activation_for(descriptors)
+        result = self.publish(self.prepare(self.plan(descriptors)))
+        packet = result["packet"]
+        instrumentation = packet["instrumentation"]
+        self.assertEqual(instrumentation["operationCount"], 1)
+        self.assertEqual(instrumentation["capabilityIssuanceCount"], 1)
+        self.assertGreaterEqual(instrumentation["capabilityIssuanceSeconds"], 0.0)
+        self.assertEqual(instrumentation["secretReads"], 0)
+        self.assertIn("postWriteVerification", packet["timings"])
+        self.assertIn("overallSeconds", packet)
+        self.assertEqual(instrumentation["operationTimings"][0]["descriptorId"], f"page:{MATH}")
+        for key in ("prepare", "preflight", "backup", "execute"):
+            self.assertIn(key, packet["timings"])
+
+
+class TestTimezoneNormalization(WeeklyBase):
+    def test_offsets_normalize_to_the_same_instant(self) -> None:
+        self.assertTrue(live._same_instant("2026-12-15T08:00:00-05:00", "2026-12-15T13:00:00Z"))
+        self.assertFalse(live._same_instant("2026-12-15T08:00:00-05:00", "2026-12-15T08:00:00Z"))
+
+    def test_naive_schedule_is_refused_before_any_epoch_is_frozen(self) -> None:
+        entry = self.announcement_entry(MATH, title="Naive", message="<p>x</p>",
+                                        schedule="2026-12-15T08:00:00")
+        self.activation_for([entry])
+        with self.assertRaises(weekly_plan.WeekPlanError) as ctx:
+            self.prepare(self.plan([entry]))
+        self.assertIn("timezone-aware", str(ctx.exception))
 
 
 if __name__ == "__main__":

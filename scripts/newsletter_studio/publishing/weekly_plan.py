@@ -444,6 +444,45 @@ def validate_plan(plan: dict[str, Any], *, week: str | None = None, require_appr
         for reason in authority._validate_target_shape(scope, target):
             reasons.append(f"{descriptor_id}: {reason}")
 
+    # Asset hosting and assignment updates are separate declared sections. They
+    # are validated structurally here and byte-verified in ``prepare`` where the
+    # plan directory (and therefore the source artifacts) is known.
+    from scripts.newsletter_studio.publishing import assignment_updates, weekly_assets
+
+    assets = plan.get("assets") or []
+    if not isinstance(assets, list):
+        reasons.append("assets must be a list")
+        assets = []
+    else:
+        try:
+            normalized_assets = weekly_assets.validate_assets(assets, plan_dir=None)
+        except PublishingError as exc:
+            reasons.append(f"assets: {exc}")
+            normalized_assets = []
+        for asset in normalized_assets:
+            if asset["descriptorId"] in seen:
+                reasons.append(f"asset descriptorId {asset['descriptorId']} collides with a content descriptor")
+            seen.add(asset["descriptorId"])
+
+    updates = plan.get("assignmentUpdates") or []
+    if not isinstance(updates, list):
+        reasons.append("assignmentUpdates must be a list")
+        updates = []
+    else:
+        for index, entry in enumerate(updates):
+            try:
+                update = assignment_updates.validate_update(entry)
+            except PublishingError as exc:
+                reasons.append(f"assignmentUpdates[{index}]: {exc}")
+                continue
+            if update["descriptorId"] in seen:
+                reasons.append(f"assignmentUpdates[{index}] descriptorId is repeated")
+            seen.add(update["descriptorId"])
+            if not update["beforeStateSha256"]:
+                reasons.append(
+                    f"{update['descriptorId']} needs beforeStateSha256 so a teacher edit is never overwritten"
+                )
+
     approval = plan.get("ownerApproval")
     if status == STATUS_APPROVED:
         if str((approval or {}).get("planSha256") or "") != plan_fingerprint(plan):
@@ -509,5 +548,6 @@ def skeleton(week: str) -> dict[str, Any]:
         "recoveryEvidenceSha256": None,
         "supersedes": [],
         "assets": [],
+        "assignmentUpdates": [],
         "descriptors": [],
     }

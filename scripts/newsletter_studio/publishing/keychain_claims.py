@@ -82,6 +82,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from scripts.newsletter_studio.publishing import keychain_cf
 from scripts.newsletter_studio.publishing.models import sha_text
 from scripts.newsletter_studio.publishing.replay_authority import (
     ALLOWED_RELEASE_PROOFS,
@@ -94,6 +95,12 @@ from scripts.newsletter_studio.publishing.replay_authority import (
 )
 
 SERVICE = "com.teacher-ai-workstation.newsletter.weekly-claims.v2"
+#: Legacy Q2W9 claim service. Items here were written by the frozen
+#: ``replay_authority.KeychainReplayAuthority`` and store their state in the
+#: password payload (no comment). They are still authoritative replay evidence,
+#: so the claim authority consults this service through the attribute channel
+#: (never ``-w``) and fails closed when it finds anything it cannot bind.
+LEGACY_SERVICE = "com.teacher-ai-workstation.newsletter.release-authority"
 SCHEMA_VERSION = 1
 SECURITY_PATH = Path("/usr/bin/security")
 COMMENT_PREFIX = "ns3gold2"
@@ -130,6 +137,16 @@ def _security_library() -> ctypes.CDLL | None:
     except (OSError, AttributeError):
         _SECURITY_LIB = None
     return _SECURITY_LIB
+
+
+def _attribute_channel_label() -> str:
+    """Report the read channel without probing the Keychain."""
+    state = keychain_cf.peek()
+    if state.get("status") == "ready":
+        return "corefoundation-secitembcopymatching"
+    if state.get("status") == "unavailable":
+        return "security-cli-attributes"
+    return "not-probed"
 
 
 def keychain_lock_state(keychain_path: str | Path | None = None) -> str | None:
@@ -227,8 +244,20 @@ class KeychainClaimAuthority(_LockMixin):
         self.login_keychain = self.keychain_path is None
         #: ACL-gated secret-data reads issued by this instance. Stays 0.
         self.secret_reads = 0
-        #: Keychain CLI invocations issued by this instance.
+        #: Keychain CLI process invocations issued by this instance.
         self.invocations = 0
+        #: Attribute reads served by the in-process CoreFoundation channel.
+        self.attribute_reads_cf = 0
+        #: Attribute reads that had to fall back to the ``security`` CLI.
+        self.attribute_reads_cli = 0
+        #: Attribute reads of the legacy claim service (compatibility checks).
+        self.legacy_reads = 0
+        #: Login-Keychain channel cross-check (once per process).
+        self._login_channel_verified = False
+        self._login_positive_verified = False
+        self._fast_channel_disabled = False
+        #: Number of times the fast channel disagreed with the CLI authority.
+        self.channel_mismatches = 0
 
     # -- process plumbing -------------------------------------------------
     def _args(self, args: list[str]) -> list[str]:
@@ -274,9 +303,29 @@ class KeychainClaimAuthority(_LockMixin):
         return error
 
     # -- Keychain primitives ---------------------------------------------
-    def _metadata(self, account: str) -> dict[str, str] | None:
-        """Attribute-only read. No prompt, works while locked."""
-        result = self._run(["find-generic-password", "-a", account, "-s", self.service])
+    def _locked_error(self) -> ClaimAuthorityError:
+        error = ClaimAuthorityError(
+            "the keychain is locked; unlock it and retry (no prompt was raised)",
+            code="REPLAY_AUTHORITY_UNAVAILABLE",
+        )
+        error.reason = "locked"
+        return error
+
+    def _missing(self) -> None:
+        """A missing item is only trusted when the keychain is not locked.
+
+        ``SecItemCopyMatching`` for attributes normally works while locked, but
+        a locked login keychain can surface as item-not-found. Treating that as
+        "claim absent" would skip replay checks, so refuse instead.
+        """
+        if self.login_keychain and keychain_lock_state(None) == "locked":
+            raise self._locked_error()
+        return None
+
+    def _cli_metadata(self, account: str, account_service: str) -> dict[str, str] | None:
+        """``security`` attribute read (never ``-w``/``-g``)."""
+        self.attribute_reads_cli += 1
+        result = self._run(["find-generic-password", "-a", account, "-s", account_service])
         if result.returncode == 0:
             stdout = result.stdout or ""
             comment = _ICMT_RE.search(stdout)
@@ -286,8 +335,81 @@ class KeychainClaimAuthority(_LockMixin):
                 "comment": comment.group(1) if comment else "",
             }
         if result.returncode == 44 or "could not be found" in (result.stderr or "").lower():
-            return None
+            return self._missing()
         raise self._unavailable(result)
+
+    def _fast_metadata(self, account: str, target_service: str) -> dict[str, str] | None:
+        attributes = keychain_cf.read_attributes(
+            service=target_service,
+            account=account,
+            keychain_path=str(self.keychain_path) if self.keychain_path is not None else None,
+        )
+        self.attribute_reads_cf += 1
+        if attributes is None:
+            return self._missing()
+        return {"account": attributes.get("account") or account, "comment": attributes.get("comment") or ""}
+
+    def _verify_login_channel(self, account: str, target_service: str) -> dict[str, str] | None:
+        """Prove the in-process channel agrees with the CLI on the login Keychain.
+
+        A negative-only probe cannot detect a channel that silently resolves to
+        a different store. This positive control compares one real answer from
+        both channels once per process; any disagreement permanently disables
+        the fast path and the CLI attribute read is used instead.
+        """
+        self._login_channel_verified = True
+        cli = self._cli_metadata(account, target_service)
+        try:
+            fast = self._fast_metadata(account, target_service)
+            fast_ok = True
+        except OSError:
+            fast_ok = False
+            fast = None
+        if not fast_ok or (fast is None) != (cli is None) or (fast or {}).get("comment") != (cli or {}).get("comment"):
+            self._fast_channel_disabled = True
+            if fast_ok:
+                self.channel_mismatches += 1
+            return cli
+        return fast
+
+    def _metadata(self, account: str, *, service: str | None = None) -> dict[str, str] | None:
+        """Attribute-only read. No prompt, works while locked.
+
+        Uses the in-process CoreFoundation attribute channel when it is
+        available (no process spawn, no secret data) and falls back to the
+        ``security`` CLI attribute read otherwise. ``-w``/``-g`` are never used.
+        """
+        target_service = service or self.service
+        if self.login_keychain and not self._login_channel_verified:
+            return self._verify_login_channel(account, target_service)
+        if self._fast_channel_disabled:
+            return self._cli_metadata(account, target_service)
+        try:
+            result = self._fast_metadata(account, target_service)
+        except OSError:
+            self._fast_channel_disabled = True
+            return self._cli_metadata(account, target_service)
+        # Positive control: the first time a real login-Keychain item is found,
+        # confirm the fast channel agrees with the CLI before trusting it.
+        if self.login_keychain and not self._login_positive_verified and result is not None:
+            cli = self._cli_metadata(account, target_service)
+            if (cli or {}).get("comment") != result.get("comment"):
+                self._fast_channel_disabled = True
+                self.channel_mismatches += 1
+                return cli
+            self._login_positive_verified = True
+        return result
+
+    def _legacy_metadata(self, account: str) -> dict[str, str] | None:
+        """Attribute-only look at the frozen Q2W9 claim service.
+
+        The legacy items have no binding comment, so any hit is treated as
+        unverifiable historical evidence and fails closed. This is the
+        compatibility path: historical claims keep blocking replay, and an
+        unreadable historical claim is never silently accepted as absent.
+        """
+        self.legacy_reads += 1
+        return self._metadata(account, service=LEGACY_SERVICE)
 
     def read_payload(self, account: str) -> dict[str, Any] | None:
         """ACL-gated diagnostic read. Never used by the release path.
@@ -342,12 +464,23 @@ class KeychainClaimAuthority(_LockMixin):
 
     @staticmethod
     def _describe(metadata: dict[str, str]) -> dict[str, Any]:
-        fields = parse_claim_comment(metadata.get("comment", ""))
+        comment = metadata.get("comment", "") or ""
+        fields = parse_claim_comment(comment)
+        prefixed = comment.startswith(COMMENT_PREFIX)
+        complete = (
+            prefixed
+            and bool(AUTHORIZATION_ID_RE.fullmatch(fields.get("auth", "") or ""))
+            and bool(re.fullmatch(r"[a-f0-9]{64}", fields.get("binding", "") or ""))
+            and bool(re.fullmatch(r"[a-f0-9]{64}", fields.get("claim", "") or ""))
+        )
         return {
             "authorizationId": fields.get("auth", ""),
             "bindingSha256": fields.get("binding", ""),
             "claimTokenSha256": fields.get("claim", ""),
-            "legacy": not bool(fields),
+            # No claim comment at all: written by the frozen legacy authority.
+            "legacy": not prefixed,
+            # Has our prefix but does not carry a complete, well-formed binding.
+            "malformed": prefixed and not complete,
         }
 
     # -- public protocol --------------------------------------------------
@@ -355,19 +488,25 @@ class KeychainClaimAuthority(_LockMixin):
         """Read-only classification from the attribute channel.
 
         ``ABSENT`` | ``CONSUMED_BY_THIS_AUTHORIZATION`` | ``CLAIMED_BY_OTHER`` |
-        ``LEGACY_UNVERIFIED`` | ``UNAVAILABLE``.
+        ``LEGACY_UNVERIFIED`` | ``MALFORMED_CLAIM`` | ``UNAVAILABLE``.
         """
-        for account in (candidate_account(record), authorization_account(record)):
+        accounts = (candidate_account(record), authorization_account(record))
+        for account in accounts:
             metadata = self._metadata(account)
             if metadata is None:
                 continue
             described = self._describe(metadata)
+            if described["malformed"]:
+                return "MALFORMED_CLAIM"
             if described["legacy"]:
                 return "LEGACY_UNVERIFIED"
             if (described["authorizationId"] == str(record.get("authorizationId") or "")
                     and described["bindingSha256"] == binding_sha256(record)):
                 return "CONSUMED_BY_THIS_AUTHORIZATION"
             return "CLAIMED_BY_OTHER"
+        for account in accounts:
+            if self._legacy_metadata(account) is not None:
+                return "LEGACY_UNVERIFIED"
         return "ABSENT"
 
     def consume(self, record: dict[str, Any], *, actor: str = "weekly-release") -> dict[str, Any]:
@@ -382,6 +521,11 @@ class KeychainClaimAuthority(_LockMixin):
             prior_candidate = self._metadata(candidate)
             if prior_candidate is not None:
                 prior = self._describe(prior_candidate)
+                if prior["malformed"]:
+                    raise ClaimAuthorityError(
+                        "candidate claim comment is incomplete or malformed; refusing to proceed",
+                        code="REPLAY_AUTHORITY_CORRUPT",
+                    )
                 if prior["legacy"]:
                     raise ClaimAuthorityError(
                         "candidate already has a claim recorded without binding metadata; "
@@ -397,6 +541,11 @@ class KeychainClaimAuthority(_LockMixin):
             prior_authorization = self._metadata(authorization)
             if prior_authorization is not None:
                 prior = self._describe(prior_authorization)
+                if prior["malformed"]:
+                    raise ClaimAuthorityError(
+                        "authorization claim comment is incomplete or malformed; refusing to proceed",
+                        code="REPLAY_AUTHORITY_CORRUPT",
+                    )
                 if prior["legacy"]:
                     raise ClaimAuthorityError(
                         "this authorization was already consumed by a legacy claim; replay is refused",
@@ -405,6 +554,25 @@ class KeychainClaimAuthority(_LockMixin):
                 if prior["bindingSha256"] == binding_sha:
                     raise ClaimAuthorityError("authorization has already been consumed", code="AUTHORIZATION_REPLAY")
                 raise ClaimAuthorityError("authorization replay record does not match the signed binding", code="REPLAY_AUTHORITY_CORRUPT")
+
+            # Historical Q2W9 claims live in the frozen legacy service. Only the
+            # authorization account is checked: it is the durable replay record
+            # the legacy authority always writes, and it is keyed by a random
+            # authorization id, so a future week cannot collide with it. The
+            # legacy candidate account is keyed by descriptor id (week-scoped
+            # reuse would collide) and an orphan there is only possible after a
+            # hard kill between the legacy adds; that is an owner-review case,
+            # not a silent pass, and is documented in the GOLD 2.1 doc.
+            # It is read
+            # through the attribute channel only (the legacy payload is never
+            # requested, so this cannot prompt). A hit fails closed; the new
+            # claim is never recorded over unverifiable history.
+            if self._legacy_metadata(authorization) is not None:
+                raise ClaimAuthorityError(
+                    "a legacy Keychain claim already exists for this authorization; "
+                    "owner review is required before it can be released",
+                    code="AUTHORIZATION_REPLAY",
+                )
 
             if self._add(candidate, payload) == "exists":
                 raise ClaimAuthorityError("candidate was claimed concurrently", code="RELEASE_ALREADY_EXISTS")
@@ -417,17 +585,23 @@ class KeychainClaimAuthority(_LockMixin):
                 self._cleanup(candidate)
                 raise ClaimAuthorityError("authorization was consumed concurrently", code="AUTHORIZATION_REPLAY")
 
-            for account in (candidate, authorization):
-                written = self._metadata(account)
-                if written is None:
-                    raise ClaimAuthorityError("claim verification failed", code="REPLAY_AUTHORITY_CORRUPT")
-                observed = self._describe(written)
-                if (
-                    observed["authorizationId"] != payload["authorizationId"]
-                    or observed["bindingSha256"] != binding_sha
-                    or observed["claimTokenSha256"] != claim_sha
-                ):
-                    raise ClaimAuthorityError("claim verification failed", code="REPLAY_AUTHORITY_CORRUPT")
+            # One readback proves the comment channel round-tripped the signed
+            # binding. A successful atomic ``add`` already proves creation, so a
+            # second full describe adds no security and only costs a round trip.
+            written_candidate = self._metadata(candidate)
+            if written_candidate is None or not str(written_candidate.get("comment") or "").startswith(COMMENT_PREFIX):
+                self._cleanup(candidate)
+                raise ClaimAuthorityError("claim verification failed", code="REPLAY_AUTHORITY_CORRUPT")
+            written = self._metadata(authorization)
+            if written is None:
+                raise ClaimAuthorityError("claim verification failed", code="REPLAY_AUTHORITY_CORRUPT")
+            observed = self._describe(written)
+            if (
+                observed["authorizationId"] != payload["authorizationId"]
+                or observed["bindingSha256"] != binding_sha
+                or observed["claimTokenSha256"] != claim_sha
+            ):
+                raise ClaimAuthorityError("claim verification failed", code="REPLAY_AUTHORITY_CORRUPT")
             return {
                 "authority": self.kind,
                 "authorizationId": payload["authorizationId"],
@@ -436,6 +610,9 @@ class KeychainClaimAuthority(_LockMixin):
                 "candidateAccount": candidate,
                 "consumedAt": payload["consumedAt"],
                 "secretReads": self.secret_reads,
+                "attributeReadsCf": self.attribute_reads_cf,
+                "attributeReadsCli": self.attribute_reads_cli,
+                "legacyReads": self.legacy_reads,
             }
         finally:
             self._release_lock(fd)
@@ -460,6 +637,11 @@ class KeychainClaimAuthority(_LockMixin):
             if existing is None:
                 return False
             observed = self._describe(existing)
+            if observed["malformed"]:
+                raise ClaimAuthorityError(
+                    "candidate claim comment is incomplete or malformed; refusing to release",
+                    code="REPLAY_AUTHORITY_CORRUPT",
+                )
             if observed["legacy"]:
                 raise ClaimAuthorityError(
                     "candidate claim predates binding metadata; owner review is required",
@@ -512,6 +694,8 @@ class KeychainClaimAuthority(_LockMixin):
             "available": available,
             "probed": probed,
             "service": self.service,
+            "legacyService": LEGACY_SERVICE,
+            "legacyClaimsChecked": True,
             "keychainPath": str(self.keychain_path) if self.keychain_path else "login",
             # Rollback resistance is only claimed when this instance actually
             # proved the claim path against a keychain it can see.
@@ -521,6 +705,12 @@ class KeychainClaimAuthority(_LockMixin):
             "loginProbe": login_probe,
             "accessModel": "keychain-attribute-channel",
             "secretDataReadsInNormalPath": self.secret_reads,
+            "attributeReadChannel": _attribute_channel_label(),
+            "attributeReadsCf": self.attribute_reads_cf,
+            "attributeReadsCli": self.attribute_reads_cli,
+            "legacyAttributeReads": self.legacy_reads,
+            "fastChannelDisabled": self._fast_channel_disabled,
+            "fastChannelMismatches": self.channel_mismatches,
             "detail": detail,
         }
 

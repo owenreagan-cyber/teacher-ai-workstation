@@ -500,17 +500,24 @@ class TestWeeklyRelease(WeeklyBase):
         self.assertIn("canonical", str(ctx.exception))
         self.assertEqual(self.writes(), 0)
 
-    def test_plan_with_assets_requires_owner_certification(self) -> None:
+    def test_plan_with_assets_is_preflightable_but_publish_fails_closed(self) -> None:
         descriptors = [self.page_entry(MATH)]
         self.activation_for(descriptors)
         path = self.plan(descriptors, assets=[{
+            "descriptorId": "asset:q2w8:x",
+            "courseId": 26429,
             "filename": "x.png", "mime": "image/png", "size": 10,
-            "sha256": "a" * 64, "folderPath": "Course Files / Week",
-            "parentFolderPath": "Course Files",
+            "sha256": "a" * 64, "folderPath": "Course Files / Q2W8 Newsletter / Spirit Week",
+            "parentFolderPath": "Course Files / Q2W8 Newsletter",
         }])
+        run = self.prepare(path)
+        self.assertEqual(len(run.assets), 1)
+        report = weekly_runner.preflight_run(run, self.client)
+        self.assertEqual(report["assets"]["checks"][0]["state"], "FOLDER_ABSENT")
+        self.assertFalse(report["assets"]["liveUploadCertified"])
         with self.assertRaises(weekly_runner.WeeklyReleaseError) as ctx:
-            self.prepare(path)
-        self.assertEqual(ctx.exception.code, "ASSET_STAGE_REQUIRES_OWNER_CERTIFICATION")
+            weekly_runner.publish_run(run, self.client)
+        self.assertEqual(ctx.exception.code, "ASSET_HOSTING_LIVE_PENDING_CERTIFICATION")
         self.assertEqual(self.writes(), 0)
 
 

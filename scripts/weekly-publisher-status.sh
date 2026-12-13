@@ -105,7 +105,7 @@ grep -Fq -- 'orchestratorSha256' "$PKG/weekly_plan.py" \
 grep -Fq -- 'PREFLIGHT_CONFLICT' "$PKG/weekly_runner.py" \
   && pass 'publish refuses preflight conflicts' \
   || fail 'preflight conflict gate is missing'
-grep -Fq -- 'ASSET_STAGE_REQUIRES_OWNER_CERTIFICATION' "$PKG/weekly_runner.py" \
+grep -Fq -- 'code=weekly_assets.LIVE_PENDING' "$PKG/weekly_runner.py" \
   && pass 'asset hosting fails closed until certified' \
   || fail 'asset hosting gate is missing'
 if grep -Eq 'q2w9-' "$PKG/weekly_plan.py" "$PKG/weekly_runner.py" "$PKG/keychain_claims.py"; then
@@ -126,6 +126,56 @@ else
   fail 'weekly status does not report zero normal-path secret reads'
 fi
 
+section 'GOLD 2.1 canonical publisher and migration'
+for file in \
+  "$PKG/keychain_cf.py" \
+  "$PKG/legacy_paths.py" \
+  "$PKG/weekly_assets.py" \
+  "$PKG/assignment_updates.py" \
+  "tests/newsletter_studio/test_ns3gold21_keychain.py" \
+  "tests/newsletter_studio/test_ns3gold21_assets.py" \
+  "tests/newsletter_studio/test_ns3gold21_assignments.py" \
+  "tests/newsletter_studio/test_ns3gold21_publisher.py" \
+  "docs/programs/weekly-publisher-gold-21.md"; do
+  check_file "$file"
+done
+
+if python3 -c "import sys; sys.path.insert(0, '.'); from scripts.newsletter_studio.publishing import keychain_cf; raise SystemExit(0 if 'kSecReturnData' not in keychain_cf._CF_SECURITY_SYMBOLS else 1)" 2>/dev/null; then
+  pass 'the in-process attribute reader never requests secret data'
+else
+  fail 'the in-process attribute reader can request secret data'
+fi
+grep -Fq -- 'LEGACY_SERVICE' "$PKG/keychain_claims.py" \
+  && pass 'legacy Keychain claims are checked through the attribute channel' \
+  || fail 'legacy Keychain claim compatibility is missing'
+grep -Fq -- 'malformed' "$PKG/keychain_claims.py" \
+  && pass 'incomplete claim metadata is rejected' \
+  || fail 'incomplete claim metadata is not rejected'
+grep -Fq -- 'legacy_paths.assert_canonical_authority' "$PKG/weekly_runner.py" \
+  && pass 'the weekly publisher refuses the legacy authority' \
+  || fail 'the weekly publisher does not refuse the legacy authority'
+if grep -Fq -- 'default_replay_authority(' "$PKG/weekly_runner.py" "$PKG/keychain_claims.py" "$PKG/weekly_assets.py" "$PKG/assignment_updates.py" "$PKG/legacy_paths.py"; then
+  fail 'a canonical module calls the legacy replay authority'
+else
+  pass 'canonical modules contain no legacy replay call site'
+fi
+grep -Fq -- 'ASSET_HOSTING_LIVE_PENDING_CERTIFICATION' "$PKG/weekly_assets.py" \
+  && pass 'live asset upload fails closed until certified' \
+  || fail 'live asset upload gate is missing'
+grep -Fq -- 'ASSIGNMENT_UPDATE_LIVE_PENDING_CERTIFICATION' "$PKG/assignment_updates.py" \
+  && pass 'live assignment update fails closed until certified' \
+  || fail 'live assignment update gate is missing'
+legacy_out="$(python3 -m "$MOD.weekly_runner" --week Q2W9 --legacy-status 2>&1)"
+if grep -Fq 'Verdict: PASS' <<<"$legacy_out"; then
+  pass 'legacy quarantine registry reports PASS'
+else
+  fail 'legacy quarantine registry does not report PASS'
+fi
+for flag in '--prepare' '--gold' '--legacy-status'; do
+  grep -Fq -- "\"$flag\"" "$PKG/weekly_runner.py" \
+    && pass "operator command present: $flag" || fail "operator command missing: $flag"
+done
+
 section 'Documentation'
 grep -Fq -- '## Keychain root cause' docs/programs/weekly-publisher-gold-2.md \
   && pass 'root-cause section documented' || fail 'root-cause section missing'
@@ -133,6 +183,10 @@ grep -Fq -- '## Operator commands' docs/programs/weekly-publisher-gold-2.md \
   && pass 'operator commands documented' || fail 'operator commands missing'
 grep -Fq -- '## Remaining limitations' docs/programs/weekly-publisher-gold-2.md \
   && pass 'limitations documented' || fail 'limitations missing'
+for heading in '## Keychain migration' '## Generic asset hosting' '## Assignment updates' '## Operator commands'; do
+  grep -Fq -- "$heading" docs/programs/weekly-publisher-gold-21.md \
+    && pass "documented: $heading" || fail "missing doc section: $heading"
+done
 
 section 'Summary'
 printf 'PASS: %s\n' "${PASS_COUNT}"

@@ -36,9 +36,16 @@ attribute read (no ``-w``), keychain locked  0       no
 attribute read (no ``-w``), unlocked         0       no
 ``-w`` read, keychain locked                 128     yes (interactive)
 ``-w`` read, unlocked + ACL mismatch         dialog  yes
-add (atomic create-if-absent)                0/45    no (unlocked)
+add (atomic create-if-absent), unlocked      0/45    no
+add on a locked keychain                     block   yes — pre-checked and
+                                                     refused before the call
 delete                                      0/44    no
 ===========================================  ======  ==================
+
+The lock state is read with ``SecKeychainGetStatus`` (ctypes) before creating an
+item, because ``add-generic-password`` on a locked keychain blocks on a dialog.
+A locked keychain therefore fails immediately with ``reason="locked"`` instead
+of prompting or hanging.
 
 The claim token is never stored in clear text and never appears in process
 arguments: only ``sha256(token)`` is written. The stored password bytes are
@@ -63,6 +70,8 @@ Security properties preserved (same or stronger than the Q2W9 authority):
 """
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import json
 import platform
 import re
@@ -96,6 +105,60 @@ _ACCT_RE = re.compile(r'^\s*"acct"<blob>="(.*)"\s*$', re.MULTILINE)
 #: Set to True by a caller that has been explicitly authorized by the owner to
 #: perform an ACL-gated secret read for diagnosis. Normal code never sets it.
 ALLOW_INTERACTIVE_DIAGNOSTIC = False
+
+#: ``kSecUnlockStateStatus`` from Security.framework.
+_KCS_UNLOCKED = 0x1
+_SECURITY_LIB: ctypes.CDLL | None = None
+_SECURITY_LIB_LOADED = False
+
+
+def _security_library() -> ctypes.CDLL | None:
+    global _SECURITY_LIB, _SECURITY_LIB_LOADED
+    if _SECURITY_LIB_LOADED:
+        return _SECURITY_LIB
+    _SECURITY_LIB_LOADED = True
+    try:
+        library = ctypes.CDLL(ctypes.util.find_library("Security") or "Security")
+        library.SecKeychainOpen.argtypes = [ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)]
+        library.SecKeychainOpen.restype = ctypes.c_int32
+        library.SecKeychainCopyDefault.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+        library.SecKeychainCopyDefault.restype = ctypes.c_int32
+        library.SecKeychainGetStatus.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        library.SecKeychainGetStatus.restype = ctypes.c_int32
+        library.CFRelease.argtypes = [ctypes.c_void_p]
+        _SECURITY_LIB = library
+    except (OSError, AttributeError):
+        _SECURITY_LIB = None
+    return _SECURITY_LIB
+
+
+def keychain_lock_state(keychain_path: str | Path | None = None) -> str | None:
+    """Return ``unlocked`` / ``locked`` / ``None`` without prompting.
+
+    Uses ``SecKeychainGetStatus`` directly. The ``security`` CLI cannot report
+    this without asking for the keychain password, so a locked keychain would
+    otherwise make ``add-generic-password`` block on a SecurityAgent dialog.
+    ``None`` means the state could not be determined; callers then fall back to
+    the CLI (which may prompt only in that degraded case).
+    """
+    target = "login" if keychain_path is None else str(Path(keychain_path).expanduser())
+    library = _security_library()
+    if library is None:
+        return None
+    reference = ctypes.c_void_p()
+    if keychain_path is None:
+        status = library.SecKeychainCopyDefault(ctypes.byref(reference))
+    else:
+        status = library.SecKeychainOpen(target.encode("utf-8"), ctypes.byref(reference))
+    if status != 0 or not reference:
+        return None
+    try:
+        flags = ctypes.c_uint32(0)
+        if library.SecKeychainGetStatus(reference, ctypes.byref(flags)) != 0:
+            return None
+        return "unlocked" if flags.value & _KCS_UNLOCKED else "locked"
+    finally:
+        library.CFRelease(reference)
 
 
 class ClaimAuthorityError(ReplayAuthorityError):
@@ -191,7 +254,12 @@ class KeychainClaimAuthority(_LockMixin):
                 stdin=subprocess.DEVNULL,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise ClaimAuthorityError("claim authority command failed", code="REPLAY_AUTHORITY_UNAVAILABLE") from exc
+            error = ClaimAuthorityError(
+                "claim authority command failed (locked or awaiting authorization)",
+                code="REPLAY_AUTHORITY_UNAVAILABLE",
+            )
+            error.reason = "locked_or_blocked"
+            raise error from exc
 
     @staticmethod
     def _unavailable(result: subprocess.CompletedProcess) -> ClaimAuthorityError:
@@ -242,6 +310,15 @@ class KeychainClaimAuthority(_LockMixin):
         raise self._unavailable(result)
 
     def _add(self, account: str, payload: dict[str, Any]) -> str:
+        # Creating an item in a locked keychain is itself interactive: the
+        # CLI tries to unlock it and blocks on a dialog. Refuse first.
+        if keychain_lock_state(self.keychain_path) == "locked":
+            error = ClaimAuthorityError(
+                "the keychain is locked; unlock it and retry (no prompt was raised)",
+                code="REPLAY_AUTHORITY_UNAVAILABLE",
+            )
+            error.reason = "locked"
+            raise error
         value = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         result = self._run([
             "add-generic-password", "-a", account, "-s", self.service,
@@ -408,7 +485,11 @@ class KeychainClaimAuthority(_LockMixin):
             self._metadata("__ns3gold2_probe__")
         except ClaimAuthorityError as exc:
             return {"available": False, "detail": f"claim authority probe failed: {exc.code}"}
-        return {"available": True, "detail": "attribute channel available; no secret data read"}
+        return {
+            "available": True,
+            "detail": "attribute channel available; no secret data read",
+            "lockState": keychain_lock_state(self.keychain_path) or "unknown",
+        }
 
     def status(self) -> dict[str, Any]:
         available = bool(self.cli) and platform.system() == "Darwin"

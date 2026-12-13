@@ -43,6 +43,7 @@ from tests.newsletter_studio.test_ns3t_live_transport import FakeCanvasServer  #
 
 from scripts.newsletter_studio.publishing import (  # noqa: E402
     keychain_claims,
+    weekly_build,
     release_scope as scope_module,
     replay_authority,
     week9_artifact,
@@ -366,6 +367,23 @@ class TestWeeklyRelease(WeeklyBase):
         run = self.prepare(path)
         result = self.publish(run)
         self.assertEqual(result["verdict"], "PASS", result["packet"].get("receipts"))
+        self.assertEqual(self.writes(), 1)
+
+    def test_orchestrator_change_invalidates_the_owner_approval(self) -> None:
+        descriptors = [self.page_entry(MATH)]
+        self.activation_for(descriptors)
+        path = self.plan(descriptors)
+        plan, _ = weekly_plan.load_plan(WEEK, path=path, require_approved=True)
+        self.assertEqual(plan["ownerApproval"]["orchestratorSha256"], weekly_build.orchestrator_sha256())
+        with mock.patch.object(weekly_build, "orchestrator_sha256", return_value="0" * 64):
+            with self.assertRaises(weekly_plan.WeekPlanError) as ctx:
+                weekly_plan.load_plan(WEEK, path=path, require_approved=True)
+            self.assertIn("orchestrator changed", str(ctx.exception))
+            with self.assertRaises(weekly_plan.WeekPlanError):
+                self.prepare(path)
+        # With the real sources, the approval is valid again.
+        run = self.prepare(path)
+        self.assertEqual(self.publish(run)["verdict"], "PASS")
         self.assertEqual(self.writes(), 1)
 
     def test_cli_approve_signs_the_exact_plan_content(self) -> None:

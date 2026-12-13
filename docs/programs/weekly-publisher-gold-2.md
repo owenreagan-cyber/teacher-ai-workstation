@@ -54,7 +54,8 @@ Keychain):
 | `find-generic-password` **without** `-w`/`-g`, keychain unlocked | rc 0, attributes printed | no |
 | `find-generic-password` **without** `-w`/`-g`, keychain **locked** | rc 0, attributes printed | no |
 | `find-generic-password -w`, keychain locked | rc 128 "User canceled" | yes (interactive) |
-| `add-generic-password` (create only, no `-U`) | rc 0, or 45 if present | no (unlocked) |
+| `add-generic-password` (create only, no `-U`), unlocked | rc 0, or 45 if present | no |
+| `add-generic-password` on a **locked** keychain | blocks on a dialog (measured 15 s timeout) | **yes** — pre-checked now |
 | `delete-generic-password` | rc 0/44, works while locked | no |
 
 A single metadata read of the real login Keychain item
@@ -109,6 +110,9 @@ New module `scripts/newsletter_studio/publishing/keychain_claims.py`:
 - the claim token is never stored or passed in argv — only `sha256(token)`;
 - the one secret-read helper (`read_payload`) is refused for the login Keychain
   unless an explicit owner diagnostic switch is set;
+- the keychain lock state is read with `SecKeychainGetStatus` (ctypes) before
+  creating an item, so a locked keychain fails immediately (`reason="locked"`)
+  instead of blocking on a dialog;
 - `-A` (any application) and `-U` (update) are never used; only
   `/usr/bin/security` is trusted for the item;
 - legacy items with no claim comment fail closed and are preserved.
@@ -215,10 +219,12 @@ Validation refuses:
    descriptors, courses and scopes (`config/curriculum/canvas/week9-production-activation.json`
    or a `--activation` record). Verified by `week9_artifact.verify_activation`.
 2. **Plan approval** — `status: APPROVED` plus `ownerApproval` signed with the
-   pinned owner Ed25519 key over `{week, planSha256, approvedBy, approvedAt}`.
+   pinned owner Ed25519 key over
+   `{week, planSha256, approvedBy, approvedAt, orchestratorSha256}`.
    `planSha256` covers the exact deployment content (status excluded), so the
    draft→approve transition works and any later edit invalidates the approval.
-   The signing command is `--approve`.
+   `orchestratorSha256` binds the weekly publisher sources themselves. The
+   signing command is `--approve`.
 3. **Preflight** — no conflicts, before-states match, no duplicates.
 4. **Release scope** — `authorize_release_scope` binds stage, courses, scopes,
    descriptor set, manifest SHA-256 and artifact identity to the activation.
@@ -229,14 +235,23 @@ Validation refuses:
 
 **Coverage boundary (important):** the signed activation hashes the 13 executor
 components in `week9_artifact.COVERED_FILES`. It does **not** hash
-`weekly_runner.py`, `weekly_plan.py` or `keychain_claims.py`, because adding them
-would change the covered set and require re-signing the Q2W9 record. The
-activation therefore constrains the *operation classes* (scopes, courses,
-descriptor ids) and every capability binds the exact payload/target, but it does
-not certify the orchestration logic. `--status` and the GOLD packet report
-`orchestratorCertified: false` and an `orchestratorSha256` fingerprint so drift
-is visible. Closing that gap is an owner certification decision (see
-*Remaining limitations*).
+`weekly_runner.py`, `weekly_plan.py`, `keychain_claims.py` or `weekly_build.py`,
+because adding them would change the covered set and require re-signing the Q2W9
+record.
+
+That gap is closed at the approval layer instead: `--approve` signs
+`orchestratorSha256` over those four files, and `verify_approval` recomputes it.
+Any edit to the orchestrator invalidates the owner approval, and publish refuses
+until the owner re-approves. `--status` and the GOLD packet report
+`orchestratorCertified` (whether the current sources match the signed approval)
+with `orchestratorBinding: signed-plan-approval`.
+
+The activation still constrains the *operation classes* (scopes, courses,
+descriptor ids), and every capability binds the exact payload and target. What
+remains outside both signatures is a malicious edit that also rewrites the hash
+function — the same class of local tampering that could rewrite any check. The
+signed approval makes ordinary drift and unreviewed orchestration changes fail
+closed.
 
 ## Scheduling semantics
 
@@ -301,13 +316,14 @@ validation is deterministic.
 ## Tests
 
 ```bash
-python3 tests/newsletter_studio/test_ns3gold2_keychain.py   # 16 tests
-python3 tests/newsletter_studio/test_ns3gold2_weekly.py     # 36 tests
+python3 tests/newsletter_studio/test_ns3gold2_keychain.py   # 18 tests
+python3 tests/newsletter_studio/test_ns3gold2_weekly.py     # 37 tests
 for f in tests/newsletter_studio/test_*.py; do python3 "$f" || break; done
 bash scripts/weekly-publisher-status.sh
 ```
 
-Keychain suite proves: zero secret reads on consume/status/claim-state; one
+Keychain suite proves: zero secret reads on consume/status/claim-state; a
+locked keychain is detected without interaction and refused in under a second; one
 attribute read for replay detection; one winner across concurrent consumers with
 independent locks; wrong claim token cannot release; locked Keychain fails closed;
 legacy items fail closed and are preserved; the claim token and Canvas token
@@ -326,13 +342,12 @@ publish through a real isolated Keychain with zero secret reads.
 
 ## Remaining limitations
 
-1. **The orchestrator is not covered by the signed activation.** The activation
-   certifies the executor components, not `weekly_runner.py`. Closing this needs
-   an owner-signed record whose covered set includes the new modules, which
-   would also change the Q2W9 trust anchor; it is a deliberate owner decision,
-   not something this mission may perform. Until then the runner reports
-   `orchestratorCertified: false` and must be treated as not production
-   activated.
+1. **The orchestrator is bound by the plan approval, not the activation.** The
+   signed activation certifies the executor components; the four weekly modules
+   are bound by the owner-signed approval instead. Adding them to
+   `COVERED_FILES` would change the Q2W9 trust anchor and remains an owner
+   decision. If a deployment needs one signature to cover executor and
+   orchestrator together, that is a future re-certification.
 2. **Generic asset hosting is not enabled.** `week9_stage_a.py` pins the five
    Q2W9 illustrations and is covered by the Q2W9 signature. Supporting new
    weekly illustrations requires a new owner-signed assets activation and a

@@ -63,6 +63,7 @@ from typing import Any
 from scripts.newsletter_studio.publishing import release_authority as ed25519
 from scripts.newsletter_studio.publishing import release_scope as scope_module
 from scripts.newsletter_studio.publishing import week9_live_authority as authority
+from scripts.newsletter_studio.publishing import weekly_build
 from scripts.newsletter_studio.publishing.models import REPO_ROOT, PublishingError, sha_payload
 
 SCHEMA_VERSION = 1
@@ -155,12 +156,20 @@ def plan_fingerprint(plan: dict[str, Any]) -> str:
     return sha_payload(body)
 
 
-def approval_payload(plan: dict[str, Any], *, approved_by: str, approved_at: str) -> bytes:
+def approval_payload(
+    plan: dict[str, Any],
+    *,
+    approved_by: str,
+    approved_at: str,
+    orchestrator_sha256: str | None = None,
+) -> bytes:
+    """Signed approval envelope: content + the orchestrator that will deploy it."""
     body = {
         "week": str(plan.get("week") or ""),
         "planSha256": plan_fingerprint(plan),
         "approvedBy": approved_by,
         "approvedAt": approved_at,
+        "orchestratorSha256": orchestrator_sha256 or weekly_build.orchestrator_sha256(),
     }
     return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -180,13 +189,18 @@ def sign_approval(
         raise WeekPlanError("the owner release private key is not installed", code="APPROVAL_KEY_MISSING")
     if not public.exists():
         raise WeekPlanError("the pinned release public key is not installed", code="APPROVAL_KEY_MISSING")
-    signature = ed25519._sign(approval_payload(plan, approved_by=approved_by, approved_at=approved_at), private)
-    if ed25519._verify(approval_payload(plan, approved_by=approved_by, approved_at=approved_at), signature, public):
+    orchestrator = weekly_build.orchestrator_sha256()
+    payload = approval_payload(
+        plan, approved_by=approved_by, approved_at=approved_at, orchestrator_sha256=orchestrator,
+    )
+    signature = ed25519._sign(payload, private)
+    if ed25519._verify(payload, signature, public):
         raise WeekPlanError("the approval signature does not match the pinned key", code="APPROVAL_KEY_MISMATCH")
     return {
         "approvedBy": approved_by,
         "approvedAt": approved_at,
         "planSha256": plan_fingerprint(plan),
+        "orchestratorSha256": orchestrator,
         "signatureAlgorithm": APPROVAL_ALGORITHM,
         "keyId": ed25519._public_key_id(public.read_text(encoding="utf-8")),
         "signature": signature,
@@ -213,10 +227,18 @@ def verify_approval(plan: dict[str, Any], *, public_key_path: str | Path | None 
         return ["the pinned release public key is unreadable"]
     if approval.get("keyId") != expected_key:
         reasons.append("ownerApproval.keyId does not match the pinned release key")
+    approved_orchestrator = str(approval.get("orchestratorSha256") or "")
+    if not HEX64_RE.fullmatch(approved_orchestrator):
+        reasons.append("ownerApproval.orchestratorSha256 is missing or malformed")
+    elif approved_orchestrator != weekly_build.orchestrator_sha256():
+        reasons.append(
+            "the orchestrator changed after approval; the owner must re-approve the current code"
+        )
     payload = approval_payload(
         plan,
         approved_by=str(approval.get("approvedBy") or ""),
         approved_at=str(approval.get("approvedAt") or ""),
+        orchestrator_sha256=approved_orchestrator or None,
     )
     reasons.extend(ed25519._verify(payload, str(approval.get("signature") or ""), public))
     return reasons

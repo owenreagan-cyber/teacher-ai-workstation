@@ -48,6 +48,7 @@ from scripts.newsletter_studio.publishing import week9_content_runner as content
 from scripts.newsletter_studio.publishing import week9_live_release as release
 from scripts.newsletter_studio.publishing import week9_live_transport as live
 from scripts.newsletter_studio.publishing import week9_recovery as recovery
+from scripts.newsletter_studio.publishing import weekly_build
 from scripts.newsletter_studio.publishing import weekly_plan
 from scripts.newsletter_studio.publishing.models import (
     REPO_ROOT,
@@ -104,22 +105,7 @@ def _safe(value: str) -> str:
     return SAFE_NAME_RE.sub("_", value).strip("._") or "item"
 
 
-ORCHESTRATOR_FILES = ("weekly_runner.py", "weekly_plan.py", "keychain_claims.py")
-
-
-def orchestrator_sha256() -> str:
-    """Fingerprint the weekly orchestration sources recorded in the packet.
-
-    This is *evidence*, not certification: the signed activation covers the
-    executor components only. A hash mismatch against an owner-reviewed value
-    makes orchestration drift visible.
-    """
-    digest = hashlib.sha256()
-    for name in ORCHESTRATOR_FILES:
-        path = Path(__file__).with_name(name)
-        digest.update(name.encode("utf-8"))
-        digest.update(path.read_bytes())
-    return digest.hexdigest()
+from scripts.newsletter_studio.publishing.weekly_build import orchestrator_sha256  # noqa: E402
 
 
 def _read_text_exact(path: Path) -> str:
@@ -984,8 +970,11 @@ def publish_run(
         },
         "claimAuthority": authority.status(),
         "claimAuthoritySecretReads": getattr(authority, "secret_reads", 0),
-        "orchestratorCertified": False,
+        "orchestratorCertified": bool(
+            (run.plan.get("ownerApproval") or {}).get("orchestratorSha256") == orchestrator_sha256()
+        ),
         "orchestratorSha256": orchestrator_sha256(),
+        "orchestratorBinding": "signed-plan-approval",
         "mutationCount": sum(
             1 for item in receipts
             if item.get("status") == release.VERIFIED and not item.get("skipped")
@@ -1130,9 +1119,11 @@ def _cli(argv: list[str] | None = None) -> int:
                 stage, allowed = "", []
         plan_descriptors: list[str] = []
         plan_error = ""
+        approved_orchestrator = ""
         try:
             plan, _ = weekly_plan.load_plan(week, path=plan_file)
             plan_descriptors = sorted(entry["descriptorId"] for entry in plan["descriptors"])
+            approved_orchestrator = str((plan.get("ownerApproval") or {}).get("orchestratorSha256") or "")
         except weekly_plan.WeekPlanError as exc:
             plan_error = f"{exc.code}: {exc}"
         payload = {
@@ -1149,8 +1140,10 @@ def _cli(argv: list[str] | None = None) -> int:
             "activationStage": stage,
             "activationDescriptors": allowed,
             "activationCoversPlan": bool(plan_descriptors) and plan_descriptors == allowed,
-            "orchestratorCertified": False,
+            "orchestratorCertified": approved_orchestrator == orchestrator_sha256(),
             "orchestratorSha256": orchestrator_sha256(),
+            "orchestratorApprovedSha256": approved_orchestrator,
+            "orchestratorBinding": "signed-plan-approval",
             "claimAuthority": (keychain_claims.default_authority().status()),
         }
         print(json.dumps(payload, indent=2) if args.json else _render_status(payload))
@@ -1242,7 +1235,7 @@ def _render_status(payload: dict[str, Any]) -> str:
         f"Activation: {payload['activation']} stage={payload.get('activationStage') or '-'}",
         f"Activation descriptors: {len(payload.get('activationDescriptors') or [])} "
         f"coversPlan={payload.get('activationCoversPlan')}",
-        f"Orchestrator certified by activation: {payload['orchestratorCertified']} "
+        f"Orchestrator bound by signed approval: {payload['orchestratorCertified']} "
         f"sha256={payload['orchestratorSha256'][:16]}",
         f"Claim authority: {authority['kind']} available={authority['available']} "
         f"secretReads={authority.get('secretDataReadsInNormalPath')}",

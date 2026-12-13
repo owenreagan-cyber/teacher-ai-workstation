@@ -22,6 +22,7 @@ for file in \
   "$PKG/keychain_claims.py" \
   "$PKG/weekly_plan.py" \
   "$PKG/weekly_runner.py" \
+  "$PKG/weekly_build.py" \
   "tests/newsletter_studio/test_ns3gold2_keychain.py" \
   "tests/newsletter_studio/test_ns3gold2_weekly.py" \
   "docs/programs/weekly-publisher-gold-2.md" \
@@ -55,6 +56,9 @@ fi
 grep -Fq -- 'secretDataReadsInNormalPath' "$PKG/keychain_claims.py" \
   && pass 'status reports normal-path secret reads' \
   || fail 'status does not report normal-path secret reads'
+grep -Fq -- 'keychain_lock_state' "$PKG/keychain_claims.py" \
+  && pass 'keychain lock state is checked without interaction' \
+  || fail 'keychain lock-state precheck is missing'
 
 section 'Q2W9 certification preserved'
 activation="$(python3 -m "$MOD.week9_artifact" status 2>/dev/null)"
@@ -95,6 +99,9 @@ grep -Fq -- 'postWriteVerification' "$PKG/weekly_runner.py" \
 grep -Fq -- 'orchestratorCertified' "$PKG/weekly_runner.py" \
   && pass 'orchestrator certification boundary is reported' \
   || fail 'orchestrator certification boundary is not reported'
+grep -Fq -- 'orchestratorSha256' "$PKG/weekly_plan.py" \
+  && pass 'owner approval binds the orchestrator fingerprint' \
+  || fail 'owner approval does not bind the orchestrator'
 grep -Fq -- 'PREFLIGHT_CONFLICT' "$PKG/weekly_runner.py" \
   && pass 'publish refuses preflight conflicts' \
   || fail 'preflight conflict gate is missing'

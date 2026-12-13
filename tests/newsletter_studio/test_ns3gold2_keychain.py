@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -190,6 +191,28 @@ class TestFailClosed(unittest.TestCase):
                 [shutil.which("security"), "unlock-keychain", "-p", os.environ.get("NS_TEST_KC_PW", "") or "", str(keychain)],
                 check=False, capture_output=True,
             )
+
+    @keychain_test
+    def test_lock_state_is_read_without_interaction(self) -> None:
+        with isolated_keychain() as (keychain, _lock):
+            self.assertEqual(keychain_claims.keychain_lock_state(keychain), "unlocked")
+            started = time.monotonic()
+            subprocess.run([shutil.which("security"), "lock-keychain", str(keychain)], check=True, capture_output=True)
+            self.assertEqual(keychain_claims.keychain_lock_state(keychain), "locked")
+            self.assertLess(time.monotonic() - started, 5, "lock-state detection blocked on a dialog")
+
+    @keychain_test
+    def test_locked_keychain_is_refused_quickly_without_a_dialog(self) -> None:
+        with isolated_keychain() as (keychain, lock):
+            claims = authority(keychain, lock)
+            subprocess.run([shutil.which("security"), "lock-keychain", str(keychain)], check=True, capture_output=True)
+            started = time.monotonic()
+            with self.assertRaises(PublishingError) as ctx:
+                claims.consume(record())
+            elapsed = time.monotonic() - started
+            self.assertEqual(ctx.exception.code, "REPLAY_AUTHORITY_UNAVAILABLE")
+            self.assertEqual(getattr(ctx.exception, "reason", ""), "locked")
+            self.assertLess(elapsed, 5, f"locked consume blocked for {elapsed:.1f}s (interactive dialog)")
 
     @keychain_test
     def test_wrong_claim_token_cannot_release(self) -> None:

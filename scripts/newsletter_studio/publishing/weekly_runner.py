@@ -1453,7 +1453,7 @@ def _cli(argv: list[str] | None = None) -> int:
 
             if args.publish:
                 run = prepare(week, plan_path=args.plan, epoch=args.epoch, require_approved=True, out_dir=args.out)
-                canvas = live.Week9LiveCanvas.from_env()
+                canvas = live.from_env()
                 result = publish_run(
                     run, canvas,
                     private_key_path=args.private_key,
@@ -1465,7 +1465,7 @@ def _cli(argv: list[str] | None = None) -> int:
 
             scratch_mode = not (args.verify or args.reconcile_unknown)
             run = prepare(week, plan_path=args.plan, epoch=args.epoch, out_dir=args.out, scratch=scratch_mode)
-            canvas = live.Week9LiveCanvas.from_env_read_only()
+            canvas = live.from_env_read_only()
             if args.verify:
                 result = verify_run(run, canvas, expect_published=args.expect_published)
                 print(json.dumps(result, indent=2) if args.json else _render_verify(result))

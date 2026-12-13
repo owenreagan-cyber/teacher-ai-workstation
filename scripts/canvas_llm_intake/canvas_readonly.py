@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -23,6 +24,10 @@ from typing import Any
 
 from scripts.canvas_llm_phase22 import canvas_credentials as credentials  # noqa: E402
 from scripts.canvas_llm_phase22 import safe_http  # noqa: E402
+
+# Bound on how many pages one list read may walk. Exceeding it raises rather
+# than returning a silently truncated inventory.
+MAX_LIST_PAGES = 20
 
 
 class CanvasTransportError(RuntimeError):
@@ -41,9 +46,33 @@ class CanvasTransportError(RuntimeError):
         super().__init__(f"Canvas GET {path} failed ({detail}: {reason})")
 
 
+def _dedupe_by_id(items: list[dict[str, Any]], path: str) -> list[dict[str, Any]]:
+    """Drop pages that repeat an id with identical content; fail on conflict.
+
+    Canvas can return the same record on two pages when data shifts mid-walk.
+    An identical repeat is harmless; the same id with different content means
+    the inventory is ambiguous, so it raises instead of picking a winner.
+    """
+    seen: dict[Any, str] = {}
+    ordered: list[dict[str, Any]] = []
+    for item in items:
+        key = item.get("id")
+        if key is None:
+            raise CanvasTransportError(path, reason="announcement payload without an id")
+        fingerprint = json.dumps(item, sort_keys=True, default=str)
+        if key in seen:
+            if seen[key] != fingerprint:
+                raise CanvasTransportError(
+                    path, reason=f"conflicting duplicate announcement id {key}"
+                )
+            continue
+        seen[key] = fingerprint
+        ordered.append(item)
+    return ordered
+
+
 class CanvasReadOnly:
     """Minimal GET-only Canvas client for intake lookups."""
-
     transport = "read-only"
 
     def __init__(self, base_url: str, token: str) -> None:
@@ -286,17 +315,81 @@ class CanvasReadOnly:
             raise
 
     def list_announcements(self, course_id: int) -> list[dict[str, Any]]:
-        """GET course announcements. Empty list = zero; failure raises.
+        """GET every course announcement, following ``Link: rel="next"``.
 
-        ``CanvasTransportError`` means the duplicate check is unavailable and
-        must be reported as a verification error, never as zero duplicates.
+        Empty list = genuinely zero. Any transport failure, pagination loop,
+        page-cap overflow, foreign-origin link, ambiguous/unparseable link, or
+        malformed payload raises ``CanvasTransportError`` — an incomplete
+        inventory is never returned, because a partial list would make duplicate
+        reconciliation silently wrong.
         """
-        path = (f"/api/v1/courses/{course_id}/discussion_topics"
+        path = (f"/api/v1/courses/{int(course_id)}/discussion_topics"
                 f"?only_announcements=true&per_page=100")
-        data = self._get_strict(path)
-        if not isinstance(data, list):
-            raise CanvasTransportError(path, reason="unexpected payload (expected list)")
-        return data
+        return _dedupe_by_id(self._list_all_pages(path), path)
+
+    def _get_json_with_headers(self, url: str, *, label: str) -> tuple[Any, str]:
+        """GET one absolute URL and return ``(decoded_body, Link header)``."""
+        request = urllib.request.Request(
+            url,
+            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json"},
+            method="GET",
+        )
+        try:
+            with safe_http.open_authenticated(request, timeout=30) as response:
+                return json.loads(response.read().decode("utf-8")), response.headers.get("Link", "")
+        except urllib.error.HTTPError as exc:
+            safe_http.sanitize_exception(exc, self.token)
+            raise CanvasTransportError(
+                label, status=exc.code,
+                reason=safe_http.redact_secret(exc.reason, self.token),
+            ) from exc
+        except urllib.error.URLError as exc:
+            safe_http.sanitize_exception(exc, self.token)
+            raise CanvasTransportError(
+                label, reason=safe_http.redact_secret(exc.reason, self.token),
+            ) from exc
+        except (ValueError, OSError) as exc:
+            raise CanvasTransportError(
+                label, reason=safe_http.redact_secret(type(exc).__name__, self.token),
+            ) from exc
+
+    def _list_all_pages(self, path: str) -> list[dict[str, Any]]:
+        """Walk a Canvas list endpoint to exhaustion via ``Link: rel="next"``.
+
+        Fails closed on every ambiguity so callers never reconcile against a
+        partial inventory.
+        """
+        expected = urllib.parse.urlsplit(self.base_url)
+        url: str | None = f"{self.base_url}{path}"
+        visited: set[str] = set()
+        items: list[dict[str, Any]] = []
+
+        while url:
+            if url in visited:
+                raise CanvasTransportError(path, reason="pagination loop detected")
+            if len(visited) >= MAX_LIST_PAGES:
+                raise CanvasTransportError(
+                    path, reason=f"pagination exceeded {MAX_LIST_PAGES} pages; refusing a truncated list"
+                )
+
+            parts = urllib.parse.urlsplit(url)
+            if (parts.scheme, parts.netloc) != (expected.scheme, expected.netloc):
+                raise CanvasTransportError(path, reason="unexpected pagination URL origin")
+            visited.add(url)
+
+            data, link = self._get_json_with_headers(url, label=path)
+            if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+                raise CanvasTransportError(path, reason="unexpected payload (expected list)")
+            items.extend(data)
+
+            next_links = re.findall(r'<([^>]+)>;\s*rel="next"', link)
+            if len(next_links) > 1:
+                raise CanvasTransportError(path, reason="ambiguous pagination links")
+            if not next_links and re.search(r'rel\s*=\s*"?next"?', link, re.I):
+                raise CanvasTransportError(path, reason="unparseable next-page link")
+            url = urllib.parse.urljoin(url, next_links[0]) if next_links else None
+
+        return items
 
     def get_announcement(self, course_id: int, announcement_id: int | str) -> dict[str, Any] | None:
         """GET one announcement by id (read-only).

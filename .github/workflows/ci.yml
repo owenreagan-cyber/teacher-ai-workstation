@@ -62,6 +62,8 @@ jobs:
           set -euo pipefail
           bash -n tests/canvas-llm-intake-test.sh
           bash -n tests/canvas-llm-deploy-test.sh
+          bash -n scripts/weekly-publisher-status.sh
+          bash -n tests/weekly-publisher-status-test.sh
 
       - name: Whitespace and patch check
         run: |
@@ -122,6 +124,12 @@ jobs:
           python3 tests/newsletter_studio/test_ns3t_live_transport.py
           python3 tests/newsletter_studio/test_ns3v1_nonce_and_scope.py
           python3 tests/newsletter_studio/test_ns3v2_folder_recovery.py
+          python3 tests/newsletter_studio/test_ns3v3_content_recovery.py
+          python3 tests/newsletter_studio/test_ns3v3_content_runner.py
+          python3 tests/newsletter_studio/test_ns3v3_epoch_replay_identity.py
+          python3 tests/newsletter_studio/test_ns3v3_file_recovery.py
+          python3 tests/newsletter_studio/test_ns3gold2_keychain.py
+          python3 tests/newsletter_studio/test_ns3gold2_weekly.py
           python3 -m scripts.newsletter_studio.publishing.week9_artifact status
           if python3 -c "import pytest" 2>/dev/null; then
             python3 -m pytest -q \
@@ -137,6 +145,7 @@ jobs:
           python3 -m scripts.newsletter_studio.publishing.audit --verify
           python3 -m scripts.newsletter_studio.automation --status >/dev/null
           bash tests/newsletter-studio-status-test.sh
+          bash tests/weekly-publisher-status-test.sh
           bash scripts/homeroom-newsletter-status.sh
 
       - name: Canvas planner

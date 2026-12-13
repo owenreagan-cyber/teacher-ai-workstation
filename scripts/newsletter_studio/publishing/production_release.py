@@ -24,6 +24,7 @@ from typing import Any
 from scripts.newsletter_studio import integrity
 from scripts.newsletter_studio.publishing import approvals, audit, models, release_authority, scopes
 from scripts.newsletter_studio.publishing.models import PUBLISH_ROOT, PublishingError, _now, atomic_write, durable_exclusive_write, load_candidate, sha_text
+from scripts.newsletter_studio.publishing import keychain_claims
 from scripts.newsletter_studio.publishing import replay_authority as replay_authority_module
 from scripts.newsletter_studio.publishing import transport as transport_boundary
 from scripts.newsletter_studio.publishing import write_capability
@@ -291,6 +292,15 @@ def _backup_page(root: Path, authorization_id: str, page: dict[str, Any]) -> dic
     return {"path": str(path), "bodySha256": actual_sha, "size": size}
 
 
+def _prompt_free_replay_authority() -> Any:
+    """The only live replay authority: the prompt-free claim channel.
+
+    Kept as a module function so a test can inject a synthetic authority and
+    prove that a non-production authority is refused for a live release.
+    """
+    return keychain_claims.default_authority()
+
+
 def execute_page_body_release(
     authorization: dict[str, Any],
     *,
@@ -323,10 +333,14 @@ def execute_page_body_release(
         )
     live_writer = is_trusted_live_writer(writer)
     if live_writer:
-        authority = replay_authority_module.default_replay_authority()
-        if getattr(authority, "kind", "") != "macos-keychain":
+        # The prompt-free claim authority is the only supported live replay
+        # registry. The frozen Q2W9 authority reads claim state with
+        # ``security find-generic-password -w``, which is the recurring macOS
+        # Keychain authorization dialog; it is never selected here.
+        authority = _prompt_free_replay_authority()
+        if getattr(authority, "kind", "") != "macos-keychain-attribute":
             raise ProductionReleaseError(
-                "a live release requires the macOS Keychain replay authority",
+                "a live release requires the prompt-free macOS Keychain claim authority",
                 code="REPLAY_AUTHORITY_REQUIRED",
             )
     else:

@@ -119,16 +119,20 @@ class TestPromptFreePath(unittest.TestCase):
             self.assertTrue(result["claimToken"])
 
     @keychain_test
-    def test_duplicate_consume_is_detected_with_one_attribute_read(self) -> None:
+    def test_duplicate_consume_is_detected_without_any_cli_call(self) -> None:
         with isolated_keychain() as (keychain, lock):
             claims = authority(keychain, lock)
             claims.consume(record())
-            before = claims.invocations
+            before_cli = claims.invocations
+            before_cf = claims.attribute_reads_cf
             with self.assertRaises(PublishingError) as ctx:
                 claims.consume(record())
             self.assertEqual(ctx.exception.code, "AUTHORIZATION_REPLAY")
             self.assertEqual(claims.secret_reads, 0)
-            self.assertEqual(claims.invocations - before, 1, "replay check used more than one attribute read")
+            # The replay check is served entirely by the in-process attribute
+            # channel: no ``security`` process is spawned at all.
+            self.assertEqual(claims.invocations - before_cli, 0, "replay check spawned a Keychain process")
+            self.assertGreaterEqual(claims.attribute_reads_cf - before_cf, 1, "replay check read no attributes")
 
     @keychain_test
     def test_status_and_claim_state_never_read_secrets(self) -> None:

@@ -42,12 +42,15 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from scripts.newsletter_studio.publishing import keychain_claims
+from scripts.newsletter_studio.publishing import legacy_paths
+from scripts.newsletter_studio.publishing import assignment_updates
 from scripts.newsletter_studio.publishing import release_scope as scope_module
 from scripts.newsletter_studio.publishing import week9_artifact
 from scripts.newsletter_studio.publishing import week9_content_runner as content_runner
 from scripts.newsletter_studio.publishing import week9_live_release as release
 from scripts.newsletter_studio.publishing import week9_live_transport as live
 from scripts.newsletter_studio.publishing import week9_recovery as recovery
+from scripts.newsletter_studio.publishing import weekly_assets
 from scripts.newsletter_studio.publishing import weekly_build
 from scripts.newsletter_studio.publishing import weekly_plan
 from scripts.newsletter_studio.publishing.models import (
@@ -543,6 +546,10 @@ class WeeklyRun:
     manifest: dict[str, Any]
     operations: list[release.Operation]
     plan_meta: dict[str, Any]
+    assets: list[dict[str, Any]] = field(default_factory=list)
+    updates: list[dict[str, Any]] = field(default_factory=list)
+    asset_errors: list[str] = field(default_factory=list)
+    update_errors: list[str] = field(default_factory=list)
     timings: dict[str, float] = field(default_factory=dict)
     preflight: dict[str, Any] = field(default_factory=dict)
 
@@ -621,17 +628,30 @@ def prepare(
 ) -> WeeklyRun:
     started = time.monotonic()
     plan, resolved_plan_path = weekly_plan.load_plan(week, path=plan_path, require_approved=require_approved)
-    if plan.get("assets"):
-        raise WeeklyReleaseError(
-            "this plan declares Canvas assets; " + ASSET_STAGE_NOTE,
-            code="ASSET_STAGE_REQUIRES_OWNER_CERTIFICATION",
-        )
     out = Path(out_dir) if out_dir else default_out_dir(week, epoch, scratch=scratch)
     manifest_path, manifest = freeze_plan(plan, resolved_plan_path, out, epoch=epoch, scratch=scratch)
     operations, plan_meta = build_operations(manifest_path, manifest)
+
+    assets: list[dict[str, Any]] = []
+    asset_errors: list[str] = []
+    for entry in plan.get("assets") or []:
+        try:
+            assets.append(weekly_assets.validate_asset(entry, plan_dir=resolved_plan_path.parent))
+        except PublishingError as exc:
+            asset_errors.append(f"{getattr(exc, 'code', 'ASSET_PLAN_INVALID')}: {exc}")
+
+    updates: list[dict[str, Any]] = []
+    update_errors: list[str] = []
+    for entry in plan.get("assignmentUpdates") or []:
+        try:
+            updates.append(assignment_updates.validate_update(entry))
+        except PublishingError as exc:
+            update_errors.append(f"{getattr(exc, 'code', 'ASSIGNMENT_UPDATE_INVALID')}: {exc}")
+
     run = WeeklyRun(
         week=week, plan=plan, plan_path=resolved_plan_path, epoch=epoch, out_dir=out,
         manifest_path=manifest_path, manifest=manifest, operations=operations, plan_meta=plan_meta,
+        assets=assets, updates=updates, asset_errors=asset_errors, update_errors=update_errors,
     )
     run.timings["prepare"] = round(time.monotonic() - started, 3)
     return run
@@ -640,6 +660,15 @@ def prepare(
 def preflight_run(run: WeeklyRun, canvas: live.Week9LiveCanvas, *, now: datetime | None = None) -> dict[str, Any]:
     started = time.monotonic()
     report = weekly_preflight(canvas, run.operations, now=now)
+
+    asset_started = time.monotonic()
+    asset_report = weekly_assets.preflight_assets(canvas, run.assets, enabled=bool(run.assets))
+    run.timings["assetPreflight"] = round(time.monotonic() - asset_started, 3)
+
+    update_started = time.monotonic()
+    update_report = assignment_updates.preflight_updates(canvas, run.updates)
+    run.timings["assignmentPreflight"] = round(time.monotonic() - update_started, 3)
+
     report.update({
         "week": run.week,
         "releaseEpoch": run.epoch,
@@ -649,7 +678,24 @@ def preflight_run(run: WeeklyRun, canvas: live.Week9LiveCanvas, *, now: datetime
         "frozenDescriptorCount": run.plan_meta["frozenDescriptorCount"],
         "executableDescriptorCount": len(run.operations),
         "planSha256": run.manifest.get("planSha256"),
+        "assets": asset_report,
+        "assignmentUpdates": update_report,
     })
+    if asset_report["conflicts"]:
+        report["conflicts"].extend(
+            {"descriptorId": item["descriptorId"], "reason": f"ASSET_{item['reason']}"}
+            for item in asset_report["conflicts"]
+        )
+    if update_report["conflicts"]:
+        report["conflicts"].extend(
+            {"descriptorId": item["descriptorId"], "reason": item["reason"]}
+            for item in update_report["conflicts"]
+        )
+    if run.asset_errors or run.update_errors:
+        report["conflicts"].extend(
+            {"descriptorId": "plan", "reason": "PLAN_SECTION_INVALID"}
+        )
+    report["verdict"] = FAIL if report["conflicts"] else report["verdict"]
     if report["blocked"]:
         report["verdict"] = FAIL if report["conflicts"] else WARN
     atomic_write(run.out_dir / "weekly-preflight.json", report)
@@ -830,6 +876,37 @@ def publish_run(
             + "; ".join(f"{item['descriptorId']}:{item['reason']}" for item in report["conflicts"]),
             code="PREFLIGHT_CONFLICT",
         )
+    if run.asset_errors or run.update_errors:
+        raise WeeklyReleaseError(
+            "the plan declares an invalid asset or assignment-update section: "
+            + "; ".join(run.asset_errors + run.update_errors),
+            code="PLAN_SECTION_INVALID",
+        )
+    # Live asset upload and live assignment update are not in the certified
+    # operation vocabulary. Publishing is allowed when the declared assets are
+    # already hosted and every declared update is already correct; anything that
+    # would require a new write scope fails closed before the first mutation.
+    asset_writes = [
+        item for item in (report.get("assets") or {}).get("checks") or []
+        if item.get("state") in (weekly_assets.ABSENT, weekly_assets.FOLDER_ABSENT, weekly_assets.PENDING_LABEL)
+    ]
+    if asset_writes:
+        blocker = weekly_assets.live_upload_blocker()
+        raise WeeklyReleaseError(
+            f"{blocker['code']}: {len(asset_writes)} asset(s) must be uploaded before publication. "
+            + blocker["detail"],
+            code=weekly_assets.LIVE_PENDING,
+        )
+    update_writes = [
+        item for item in (report.get("assignmentUpdates") or {}).get("checks") or []
+        if item.get("state") == assignment_updates.NEEDS_UPDATE
+    ]
+    if update_writes:
+        blocker = assignment_updates.live_update_blocker()
+        raise WeeklyReleaseError(
+            f"{blocker['code']}: {len(update_writes)} assignment(s) need an update. " + blocker["detail"],
+            code=assignment_updates.LIVE_PENDING,
+        )
     # A schedule can cross "now" between prepare and publish. Decide again here
     # rather than failing halfway through the release.
     missed = {
@@ -861,6 +938,11 @@ def publish_run(
         "recoveryDir": run.manifest.get("recoveryDir"),
     }, run.operations)
 
+    # Resolve and validate the claim authority before any epoch file is
+    # created, so a misconfigured caller cannot leave a poisoned manifest.
+    authority = claim_authority or keychain_claims.default_authority()
+    legacy_paths.assert_canonical_authority(authority)
+
     # Authorize the exact bytes first; only then create the manifest file. A
     # rejected release therefore cannot poison the epoch.
     document = _execution_document(run, artifact_identity=artifact_identity)
@@ -890,7 +972,6 @@ def publish_run(
         manifest_sha256=manifest_sha,
         artifact_identity=artifact_identity,
     )
-    authority = claim_authority or keychain_claims.default_authority()
     executor = release.Week9LiveRelease(
         canvas=canvas,
         ledger=ledger,
@@ -969,7 +1050,24 @@ def publish_run(
             "notApplied": post_missing,
         },
         "claimAuthority": authority.status(),
+        "claimAuthorityKind": getattr(authority, "kind", "unknown"),
+        "claimAuthorityTestOnly": getattr(authority, "kind", "") not in legacy_paths.ALLOWED_AUTHORITY_KINDS,
         "claimAuthoritySecretReads": getattr(authority, "secret_reads", 0),
+        "claimAuthorityInvocations": getattr(authority, "invocations", 0),
+        "claimAuthorityAttributeReads": {
+            "coreFoundation": getattr(authority, "attribute_reads_cf", 0),
+            "securityCli": getattr(authority, "attribute_reads_cli", 0),
+            "legacyService": getattr(authority, "legacy_reads", 0),
+        },
+        "assets": {
+            "declared": len(run.assets),
+            "manifestSha256": weekly_assets.asset_manifest_sha256(run.assets) if run.assets else None,
+            "preflight": report.get("assets"),
+        },
+        "assignmentUpdates": {
+            "declared": len(run.updates),
+            "preflight": report.get("assignmentUpdates"),
+        },
         "orchestratorCertified": bool(
             (run.plan.get("ownerApproval") or {}).get("orchestratorSha256") == orchestrator_sha256()
         ),
@@ -1000,17 +1098,26 @@ def verify_run(
     """Independent read-only verification of live Canvas state."""
     started = time.monotonic()
     report = weekly_preflight(canvas, run.operations, now=now)
+    asset_report = weekly_assets.preflight_assets(canvas, run.assets, enabled=bool(run.assets))
+    update_report = assignment_updates.preflight_updates(canvas, run.updates)
     verified, missing = [], []
     for check in report["checks"]:
         if check["state"] == ALREADY_SATISFIED:
             verified.append(check["descriptorId"])
         else:
             missing.append(check["descriptorId"])
-    if report["conflicts"]:
+    asset_missing = [
+        item["descriptorId"] for item in asset_report["checks"] if item["state"] != weekly_assets.MATCHING
+    ]
+    update_pending = [
+        item["descriptorId"] for item in update_report["checks"]
+        if item["state"] != assignment_updates.ALREADY_CORRECT
+    ]
+    if report["conflicts"] or asset_report["conflicts"] or update_report["conflicts"]:
         verdict = FAIL
-    elif expect_published and missing:
+    elif expect_published and (missing or asset_missing or update_pending):
         verdict = FAIL
-    elif missing or run.plan_meta["blocked"]:
+    elif missing or asset_missing or update_pending or run.plan_meta["blocked"]:
         verdict = WARN
     else:
         verdict = PASS
@@ -1021,9 +1128,25 @@ def verify_run(
         "verdict": verdict,
         "verified": verified,
         "notApplied": missing,
-        "conflicts": report["conflicts"],
+        "conflicts": report["conflicts"] + asset_report["conflicts"] + update_report["conflicts"],
         "blocked": run.plan_meta["blocked"],
         "schedule": report["schedule"],
+        "assets": {
+            "declared": len(run.assets),
+            "verified": [
+                item["descriptorId"] for item in asset_report["checks"]
+                if item["state"] == weekly_assets.MATCHING
+            ],
+            "notHosted": asset_missing,
+        },
+        "assignmentUpdates": {
+            "declared": len(run.updates),
+            "alreadyCorrect": [
+                item["descriptorId"] for item in update_report["checks"]
+                if item["state"] == assignment_updates.ALREADY_CORRECT
+            ],
+            "pending": update_pending,
+        },
         "checkedAt": (now or _utc_now()).isoformat(),
     }
     atomic_write(run.out_dir / "verification.json", result)
@@ -1069,16 +1192,21 @@ def _cli(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--week", required=True, help="school week code from the canonical calendar, e.g. Q3W1")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", action="store_true",
+                      help="read-only: validate the week plan, activation and claim authority (alias of --preflight)")
     mode.add_argument("--preflight", action="store_true", help="read-only preflight (default)")
     mode.add_argument("--preview", action="store_true", help="preflight + backups + owner-readable preview")
     mode.add_argument("--publish", action="store_true", help="execute an owner-approved plan through every gate")
     mode.add_argument("--verify", action="store_true", help="independent read-only verification of live state")
+    mode.add_argument("--gold", action="store_true", help="print the GOLD certification for this week's epoch")
     mode.add_argument("--status", action="store_true", help="report plan, activation and claim-authority status")
     mode.add_argument(
         "--approve", action="store_true",
         help="owner ceremony: sign the exact plan content with the release key and mark it APPROVED",
     )
     mode.add_argument("--reconcile-unknown", action="store_true", help="report in-doubt operations without retrying")
+    mode.add_argument("--legacy-status", action="store_true",
+                      help="report which frozen Q2W9 paths remain quarantined and which publisher is canonical")
     parser.add_argument("--plan", help="path to the week plan (default .local/newsletter-studio/week-plans/<WEEK>.json)")
     parser.add_argument("--epoch", type=int, default=1, help="release epoch (default 1)")
     parser.add_argument("--out", help="evidence directory (default .local/.../weekly/<week>/epoch-<n>)")
@@ -1098,6 +1226,9 @@ def _cli(argv: list[str] | None = None) -> int:
     parser.add_argument("--expect-published", action="store_true", help="with --verify, treat not-applied as failure")
     parser.add_argument("--json", action="store_true", help="print machine-readable JSON")
     args = parser.parse_args(argv)
+    if args.prepare:
+        # Explicit, documented alias of the read-only preflight path.
+        args.preflight = True
 
     week = args.week
     try:
@@ -1105,6 +1236,70 @@ def _cli(argv: list[str] | None = None) -> int:
     except PublishingError as exc:
         print(f"FAIL: {exc} [{exc.code}]", file=sys.stderr)
         return 2
+
+    if args.legacy_status:
+        payload = legacy_paths.status()
+        print(json.dumps(payload, indent=2) if args.json else "\n".join([
+            "Canonical publisher: " + payload["canonicalPublisher"],
+            "Canonical claim authority: " + payload["canonicalAuthority"],
+            f"Quarantined frozen modules: {len(payload['quarantinedModules'])}",
+            f"Quarantined legacy call sites: {payload['quarantinedLegacyCallSites']}",
+            f"Verdict: {payload['verdict']}",
+        ]))
+        return 0 if payload["verdict"] == PASS else 1
+
+    if args.gold:
+        epoch = epoch_dir(week, args.epoch)
+        packet_path = epoch / "gold-packet.json"
+        verification_path = epoch / "verification.json"
+        if not packet_path.exists():
+            print(f"FAIL: no GOLD packet for {week} epoch {args.epoch} at {packet_path}", file=sys.stderr)
+            return 2
+        try:
+            packet = json.loads(packet_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"FAIL: GOLD packet is unreadable [{type(exc).__name__}]", file=sys.stderr)
+            return 2
+        verification = {}
+        if verification_path.exists():
+            try:
+                verification = json.loads(verification_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                verification = {}
+        # Bind the report to the frozen execution manifest so a hand-written
+        # packet cannot claim GOLD for a different release.
+        execution_path = epoch / "execution-manifest.json"
+        expected_manifest_sha = str(packet.get("executionManifestSha256") or "")
+        if execution_path.exists():
+            actual_manifest_sha = hashlib.sha256(execution_path.read_bytes()).hexdigest()
+            execution_verified = bool(expected_manifest_sha) and actual_manifest_sha == expected_manifest_sha
+        else:
+            actual_manifest_sha = ""
+            execution_verified = False
+        payload = {
+            "week": week,
+            "releaseEpoch": args.epoch,
+            "packetPath": str(packet_path),
+            "executionManifestVerified": execution_verified,
+            "executionManifestSha256": actual_manifest_sha,
+            "verdict": packet.get("verdict"),
+            "mutationCount": packet.get("mutationCount"),
+            "alreadySatisfied": packet.get("alreadySatisfied"),
+            "claimAuthorityKind": packet.get("claimAuthorityKind"),
+            "claimAuthoritySecretReads": packet.get("claimAuthoritySecretReads"),
+            "orchestratorCertified": packet.get("orchestratorCertified"),
+            "postWriteVerification": packet.get("postWriteVerification"),
+            "verificationVerdict": verification.get("verdict"),
+            "timings": packet.get("timings"),
+            "productionValidated": False,
+            "productionNote": (
+                "Engineering certification only. Production Gold requires an approved, bounded "
+                "live verification against the real login Keychain and real Canvas."
+            ),
+        }
+        print(json.dumps(payload, indent=2) if args.json else _render_gold(payload))
+        certified = packet.get("verdict") in (PASS, WARN) and execution_verified
+        return 0 if certified else 1
 
     if args.status:
         plan_file = Path(args.plan) if args.plan else weekly_plan.plan_path(week)
@@ -1120,6 +1315,7 @@ def _cli(argv: list[str] | None = None) -> int:
         plan_descriptors: list[str] = []
         plan_error = ""
         approved_orchestrator = ""
+        plan: dict[str, Any] = {}
         try:
             plan, _ = weekly_plan.load_plan(week, path=plan_file)
             plan_descriptors = sorted(entry["descriptorId"] for entry in plan["descriptors"])
@@ -1134,6 +1330,8 @@ def _cli(argv: list[str] | None = None) -> int:
             "planPresent": plan_file.exists(),
             "planError": plan_error,
             "planDescriptors": plan_descriptors,
+            "planAssets": len((plan.get("assets") or [])),
+            "planAssignmentUpdates": len((plan.get("assignmentUpdates") or [])),
             "epochs": existing_epochs(week),
             "artifactIdentity": identity,
             "activation": activation_state,
@@ -1145,6 +1343,15 @@ def _cli(argv: list[str] | None = None) -> int:
             "orchestratorApprovedSha256": approved_orchestrator,
             "orchestratorBinding": "signed-plan-approval",
             "claimAuthority": (keychain_claims.default_authority().status()),
+            "legacyPaths": legacy_paths.status(),
+            "assetHosting": {
+                "liveUploadCertified": False,
+                "blocker": weekly_assets.LIVE_PENDING,
+            },
+            "assignmentUpdates": {
+                "liveUpdateCertified": False,
+                "blocker": assignment_updates.LIVE_PENDING,
+            },
         }
         print(json.dumps(payload, indent=2) if args.json else _render_status(payload))
         return 0
@@ -1226,11 +1433,14 @@ def _cli(argv: list[str] | None = None) -> int:
 
 def _render_status(payload: dict[str, Any]) -> str:
     authority = payload["claimAuthority"]
+    legacy = payload.get("legacyPaths") or {}
     return "\n".join([
         f"Week: {payload['week']}",
         f"Canonical title: {payload['canonicalTitle']}",
         f"Canonical slug: {payload['canonicalSlug']}",
         f"Plan: {payload['planPath']} (present={payload['planPresent']})",
+        f"Plan descriptors: {len(payload.get('planDescriptors') or [])}  "
+        f"assets: {payload.get('planAssets', 0)}  assignment updates: {payload.get('planAssignmentUpdates', 0)}",
         f"Existing epochs: {payload['epochs'] or 'none'}",
         f"Activation: {payload['activation']} stage={payload.get('activationStage') or '-'}",
         f"Activation descriptors: {len(payload.get('activationDescriptors') or [])} "
@@ -1238,8 +1448,39 @@ def _render_status(payload: dict[str, Any]) -> str:
         f"Orchestrator bound by signed approval: {payload['orchestratorCertified']} "
         f"sha256={payload['orchestratorSha256'][:16]}",
         f"Claim authority: {authority['kind']} available={authority['available']} "
-        f"secretReads={authority.get('secretDataReadsInNormalPath')}",
+        f"secretReads={authority.get('secretDataReadsInNormalPath')} "
+        f"channel={authority.get('attributeReadChannel')}",
+        f"Legacy paths quarantined: {len(legacy.get('quarantinedModules') or [])} "
+        f"(call sites {legacy.get('quarantinedLegacyCallSites', 0)}) verdict={legacy.get('verdict')}",
+        f"Live asset upload: {'certified' if payload['assetHosting']['liveUploadCertified'] else 'pending certification'}",
+        f"Live assignment update: {'certified' if payload['assignmentUpdates']['liveUpdateCertified'] else 'pending certification'}",
     ])
+
+
+def _render_gold(payload: dict[str, Any]) -> str:
+    lines = [
+        f"Week: {payload['week']}  epoch: {payload['releaseEpoch']}",
+        f"Packet: {payload['packetPath']}",
+        f"Release verdict: {payload['verdict']}",
+        f"Mutations applied: {payload['mutationCount']}  already satisfied: {payload['alreadySatisfied']}",
+        f"Execution manifest verified: {payload.get('executionManifestVerified')}",
+        f"Post-write verification: {(payload.get('postWriteVerification') or {}).get('verdict')}",
+        f"Claim authority: {payload['claimAuthorityKind']} "
+        f"secret reads: {payload['claimAuthoritySecretReads']}",
+        f"Orchestrator certified: {payload['orchestratorCertified']}",
+        f"Independent verification: {payload.get('verificationVerdict') or 'not run'}",
+        "",
+        "Engineering verdict: " + (
+            "GOLD" if payload['verdict'] in ("PASS", "WARN") and payload.get("executionManifestVerified")
+            else "NOT GOLD"
+        ),
+        "Production verdict: PENDING — " + payload["productionNote"],
+    ]
+    timings = payload.get("timings") or {}
+    if timings:
+        lines += ["", "Timings (seconds):"]
+        lines += [f"  {key:<20} {value}" for key, value in sorted(timings.items())]
+    return "\n".join(lines)
 
 
 def _render_preflight(report: dict[str, Any], run: WeeklyRun) -> str:

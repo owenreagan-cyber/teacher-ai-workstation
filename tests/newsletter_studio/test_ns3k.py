@@ -620,7 +620,7 @@ def test_live_release_requires_the_macos_keychain_authority() -> None:
         root = production_root("live-authority")
         with mock.patch.object(release_authority, "PUBLIC_KEY_PATH", public), \
              mock.patch.object(production_release, "PRODUCTION_ROOT", root), \
-             mock.patch.object(production_release.replay_authority_module, "default_replay_authority", return_value=file_authority):
+             mock.patch.object(production_release, "_prompt_free_replay_authority", return_value=file_authority):
             expect_blocked(
                 lambda: production_release.execute_page_body_release(
                     auth, writer=writer, candidate_id=candidate["candidateId"], target=target(),

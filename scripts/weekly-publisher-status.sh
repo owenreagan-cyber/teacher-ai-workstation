@@ -136,7 +136,8 @@ for file in \
   "tests/newsletter_studio/test_ns3gold21_assets.py" \
   "tests/newsletter_studio/test_ns3gold21_assignments.py" \
   "tests/newsletter_studio/test_ns3gold21_publisher.py" \
-  "docs/programs/weekly-publisher-gold-21.md"; do
+  "docs/programs/weekly-publisher-gold-21.md" \
+  "docs/programs/weekly-publisher-gold-21-production-validation.md"; do
   check_file "$file"
 done
 
@@ -175,6 +176,10 @@ for flag in '--prepare' '--gold' '--legacy-status'; do
   grep -Fq -- "\"$flag\"" "$PKG/weekly_runner.py" \
     && pass "operator command present: $flag" || fail "operator command missing: $flag"
 done
+for marker in 'capabilityIssuanceSeconds' 'operationTimings' 'overallSeconds' 'postWriteVerification'; do
+  grep -Fq -- "$marker" "$PKG/weekly_runner.py" \
+    && pass "instrumentation present: $marker" || fail "instrumentation missing: $marker"
+done
 
 section 'Documentation'
 grep -Fq -- '## Keychain root cause' docs/programs/weekly-publisher-gold-2.md \
@@ -183,7 +188,7 @@ grep -Fq -- '## Operator commands' docs/programs/weekly-publisher-gold-2.md \
   && pass 'operator commands documented' || fail 'operator commands missing'
 grep -Fq -- '## Remaining limitations' docs/programs/weekly-publisher-gold-2.md \
   && pass 'limitations documented' || fail 'limitations missing'
-for heading in '## Keychain migration' '## Generic asset hosting' '## Assignment updates' '## Operator commands'; do
+for heading in '## Keychain migration' '## Generic asset hosting' '## Assignment updates' '## Operator commands' '## Release instrumentation'; do
   grep -Fq -- "$heading" docs/programs/weekly-publisher-gold-21.md \
     && pass "documented: $heading" || fail "missing doc section: $heading"
 done

@@ -35,6 +35,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -48,6 +49,7 @@ from scripts.newsletter_studio.publishing import release_scope as scope_module
 from scripts.newsletter_studio.publishing import week9_artifact
 from scripts.newsletter_studio.publishing import week9_content_runner as content_runner
 from scripts.newsletter_studio.publishing import week9_live_release as release
+from scripts.newsletter_studio.publishing import week9_live_authority as authority_module
 from scripts.newsletter_studio.publishing import week9_live_transport as live
 from scripts.newsletter_studio.publishing import week9_recovery as recovery
 from scripts.newsletter_studio.publishing import weekly_assets
@@ -71,6 +73,11 @@ PENDING = "PENDING"
 
 SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 WEEKLY_ROOT = Path(os.environ.get("NS_WEEKLY_ROOT") or (REPO_ROOT / ".local" / "newsletter-studio" / "publishing" / "weekly"))
+
+#: Only one publish in this process times capability issuance at a time. A
+#: second concurrent publisher reports zeroes rather than nesting wrappers, so a
+#: stray wrapper can never be left on the authority module.
+_INSTRUMENT_LOCK = threading.Lock()
 
 #: Generic asset hosting is not enabled in GOLD 2.0. The shipped Stage A policy
 #: in ``week9_stage_a.py`` is pinned to the five Q2W9 illustrations and is part
@@ -866,6 +873,7 @@ def publish_run(
             "the plan contains blocked operations; an explicit partial-release decision is required",
             code="PARTIAL_RELEASE_BLOCKED",
         )
+    publish_started = time.monotonic()
     started = time.monotonic()
     # Always re-run preflight immediately before a write; never trust a report
     # captured earlier in the process (time-of-check/time-of-use).
@@ -987,32 +995,65 @@ def publish_run(
     )
     execution_started = time.monotonic()
     receipts: list[dict[str, Any]] = []
-    for op in run.operations:
+    operation_timings: list[dict[str, Any]] = []
+    instrumentation = {"capabilityIssuanceSeconds": 0.0, "capabilityIssuanceCount": 0}
+    original_issue = authority_module.issue_scoped_capability
+    instrumenting = _INSTRUMENT_LOCK.acquire(blocking=False)
+
+    def timed_issue(*args: Any, **kwargs: Any) -> Any:
+        started = time.monotonic()
         try:
-            result = executor.execute(op)
-        except Exception as exc:  # noqa: BLE001 - checkpoint then propagate
-            checkpoint = {
-                "schemaVersion": 1,
-                "week": run.week,
-                "releaseEpoch": run.epoch,
-                "stoppedAt": clock_fn().isoformat(),
-                "failedDescriptor": op.descriptorId,
-                "errorCode": getattr(exc, "code", type(exc).__name__),
-                "receipts": receipts,
-                "ledger": ledger.snapshot(),
-                "activationDescriptorSet": sorted(op.descriptorId for op in run.operations),
-                "recovery": {
-                    "next": "python3 -m scripts.newsletter_studio.publishing.weekly_runner "
-                            f"--week {run.week} --epoch {run.epoch} --reconcile-unknown",
-                },
-            }
-            atomic_write(run.out_dir / "recovery-checkpoint.json", checkpoint)
-            raise
-        receipts.append({"descriptorId": op.descriptorId, **result})
+            return original_issue(*args, **kwargs)
+        finally:
+            instrumentation["capabilityIssuanceSeconds"] += time.monotonic() - started
+            instrumentation["capabilityIssuanceCount"] += 1
+
+    # Time capability issuance without editing the signed executor: the
+    # authority module is the single call site the executor uses.
+    if instrumenting:
+        authority_module.issue_scoped_capability = timed_issue
+    try:
+        for op in run.operations:
+            op_started = time.monotonic()
+            try:
+                result = executor.execute(op)
+            except Exception as exc:  # noqa: BLE001 - checkpoint then propagate
+                checkpoint = {
+                    "schemaVersion": 1,
+                    "week": run.week,
+                    "releaseEpoch": run.epoch,
+                    "stoppedAt": clock_fn().isoformat(),
+                    "failedDescriptor": op.descriptorId,
+                    "errorCode": getattr(exc, "code", type(exc).__name__),
+                    "receipts": receipts,
+                    "ledger": ledger.snapshot(),
+                    "activationDescriptorSet": sorted(op.descriptorId for op in run.operations),
+                    "recovery": {
+                        "next": "python3 -m scripts.newsletter_studio.publishing.weekly_runner "
+                                f"--week {run.week} --epoch {run.epoch} --reconcile-unknown",
+                    },
+                }
+                atomic_write(run.out_dir / "recovery-checkpoint.json", checkpoint)
+                raise
+            operation_timings.append({
+                "descriptorId": op.descriptorId,
+                "scope": op.scope,
+                "seconds": round(time.monotonic() - op_started, 4),
+                "status": result.get("status"),
+            })
+            receipts.append({"descriptorId": op.descriptorId, **result})
+    finally:
+        if instrumenting:
+            authority_module.issue_scoped_capability = original_issue
+            _INSTRUMENT_LOCK.release()
+    instrumentation["measured"] = instrumenting
     run.timings["execute"] = round(time.monotonic() - execution_started, 3)
+    instrumentation["capabilityIssuanceSeconds"] = round(instrumentation["capabilityIssuanceSeconds"], 4)
 
     # Independent post-write readback in the same command.
+    post_started = time.monotonic()
     post = weekly_preflight(canvas, run.operations, now=clock_fn())
+    run.timings["postWriteVerification"] = round(time.monotonic() - post_started, 3)
     post_missing = [
         check["descriptorId"] for check in post["checks"] if check["state"] != ALREADY_SATISFIED
     ]
@@ -1083,6 +1124,21 @@ def publish_run(
             or (item.get("status") == release.VERIFIED and item.get("skipped"))
         ),
         "timings": dict(run.timings),
+        "instrumentation": {
+            **instrumentation,
+            "operationCount": len(run.operations),
+            "operationTimings": operation_timings,
+            "keychainCliInvocations": getattr(authority, "invocations", 0),
+            "keychainAttributeReadsCf": getattr(authority, "attribute_reads_cf", 0),
+            "keychainLegacyReads": getattr(authority, "legacy_reads", 0),
+            "secretReads": getattr(authority, "secret_reads", 0),
+            "canvasMutations": sum(
+                1 for item in receipts
+                if item.get("status") == release.VERIFIED and not item.get("skipped")
+            ),
+            "canvasReads": "counted by the transport HTTP layer, not the orchestrator",
+        },
+        "overallSeconds": round(time.monotonic() - publish_started, 3),
     }
     atomic_write(run.out_dir / "gold-packet.json", packet)
     return {"verdict": verdict, "packet": packet, "report": report}

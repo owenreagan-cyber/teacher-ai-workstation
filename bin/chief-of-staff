@@ -551,6 +551,7 @@ Developer and Cursor Workflow:
                                        Show Classroom Timer & Stopwatch planning lane status and exit.
   --classroom-timer-stopwatch-runtime-status
                                        Show Classroom Timer & Stopwatch Level 3 runtime prototype status and exit.
+  --classroom-home-status              Show Classroom Home governance, ownership and runtime-approval status (read-only; application lives in a separate repository) and exit.
   --app-ecosystem-planning-lanes-status
                                        Show app ecosystem planning lanes program status (Tier 1–3) and exit.
   --app-runtime-approval-gate-status
@@ -3841,6 +3842,15 @@ while [[ $# -gt 0 ]]; do
         die "Classroom Timer & Stopwatch runtime status script is missing: scripts/classroom-timer-stopwatch-runtime-status.sh"
       fi
       bash "${timer_runtime_status_script}"
+      exit 0
+      ;;
+    --classroom-home-status)
+      repo_root="$(resolve_repo_root)"
+      classroom_home_status_script="${repo_root}/scripts/classroom-home-status.sh"
+      if [[ ! -f "${classroom_home_status_script}" ]]; then
+        die "Classroom Home status script is missing: scripts/classroom-home-status.sh"
+      fi
+      bash "${classroom_home_status_script}"
       exit 0
       ;;
     --app-ecosystem-planning-lanes-status)

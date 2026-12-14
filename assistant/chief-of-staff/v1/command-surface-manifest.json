@@ -107,6 +107,7 @@
       "commands": [
         {"flag": "--classroom-app-lab-status", "status": "implemented", "purpose": "Classroom App Lab prototype rescue read-only foundation"},
         {"flag": "--classroom-utility-templates-status", "status": "implemented", "purpose": "Classroom Utility per-app mission templates (planning only; no runtime apps)"},
+        {"flag": "--classroom-home-status", "status": "implemented", "purpose": "Classroom Home governance, ownership and runtime-approval status (read-only; application in a separate repository; runtime not approved)"},
         {"flag": "--upload-prototype-zip", "status": "blocked", "purpose": "Prototype zip upload blocked without explicit approval mission"},
         {"flag": "--extract-prototype", "status": "blocked", "purpose": "Zip extraction blocked without explicit approval mission"},
         {"flag": "--analyze-prototype-code", "status": "blocked", "purpose": "Code parsing blocked without explicit approval mission"},

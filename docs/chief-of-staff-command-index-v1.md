@@ -75,6 +75,7 @@ These flags exist in `bin/chief-of-staff` and work as read-only local status sur
 | `bin/chief-of-staff --canvas-write-gate-status` | Read-only Canvas write gate blocked-state summary |
 | `bin/chief-of-staff --canvas-deployment-plan-status` | Read-only deployment plan readiness summary |
 | `bin/chief-of-staff --canvas-audit-status` | Read-only deployment audit event summary |
+| `bin/chief-of-staff --announcement-status` | Read-only Canvas announcement monitor: publication vs. student visibility, release observation, content integrity, lifecycle (`DELIVERY_UNVERIFIED` until visibility is independently verified) |
 | `bin/chief-of-staff --canvas-duplicate-scan` | Canvas duplicate scan with risk classification (no automatic deletion) |
 | `bin/chief-of-staff --canvas-cleanup-preview` | Canvas cleanup preview with teacher approval gate |
 | `bin/chief-of-staff --homeroom-newsletter-status` | Homeroom Newsletter Standard v2.0 status (`docs/programs/homeroom-newsletter-standard-v2.md`): standard doc, section registry, theme registry, executable guards, discoverability (read-only, no Canvas) |

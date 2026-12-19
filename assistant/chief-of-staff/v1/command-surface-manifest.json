@@ -1,289 +1,1042 @@
 {
   "version": "v1",
-  "program": "Chief of Staff v1 Agent Core — Program B",
+  "program": "Chief of Staff v1 Agent Core \u2014 Program B",
   "status": "active_read_only",
   "categories": [
     {
       "id": "core_status",
       "name": "Core Status",
       "commands": [
-        {"flag": "--dashboard", "status": "implemented", "purpose": "Full local health dashboard"},
-        {"flag": "--status", "status": "implemented", "purpose": "Basic CLI status"},
-        {"flag": "--cursor-workflow-status", "status": "implemented", "purpose": "Cursor workflow and governance checks"},
-        {"flag": "--cursor-operating-modes-status", "status": "implemented", "purpose": "Cursor operating modes, approval gates, and proposal governance (read-only)"},
-        {"flag": "--autonomous-build-engine-status", "status": "implemented", "purpose": "Autonomous Build Engine governance, continuation loop, and exhaustion rules (read-only)"},
-        {"flag": "--governance-lane-status", "status": "implemented", "purpose": "Aggregate governance lane status (operating modes + ABE + proposal folders)"},
-        {"flag": "--whole-system-master-roadmap-status", "status": "implemented", "purpose": "Whole-system master roadmap build-state report and next safe lane selector (read-only)"},
-        {"flag": "--whole-system-coherence-status", "status": "implemented", "purpose": "Whole-system coherence maintenance audit and cross-link proof (read-only)"},
-        {"flag": "--agent-builder-compatibility-governance-status", "status": "implemented", "purpose": "Agent builder compatibility and external tool governance (read-only; no agent launch)"},
-        {"flag": "--agents-governance-status", "status": "implemented", "purpose": "Repo-wide AGENTS.md governance quick-start proof (read-only; not implementation approval)"},
-        {"flag": "--artifact-quality-status", "status": "implemented", "purpose": "Instructional Artifact Quality System foundation status (local PDF/DOCX/HTML/PPTX preflight; no network)"},
-        {"flag": "--curriculum-production-status", "status": "implemented", "purpose": "Curriculum Production Engine foundation status (lesson models, registry, validators; no generation)"},
-        {"flag": "--lesson-package-status", "status": "implemented", "purpose": "Manual curriculum intake and lesson package planning workflow (Phase 5; no artifact generation)"},
-        {"flag": "--lesson-blueprint-status", "status": "implemented", "purpose": "Lesson specification and blueprint system (Milestone 2 Phases 6–8; review packet, consistency, blueprints; no generation)"},
-        {"flag": "--owen-architecture-decision-packets-status", "status": "implemented", "purpose": "Owen architecture decision packet index and boundary proof (read-only; Owen owns decisions)"},
-        {"flag": "--app-ecosystem-inventory-status", "status": "implemented", "purpose": "App ecosystem inventory and prototype build list (read-only; 52 apps; Owen owns priority)"},
-        {"flag": "--classroom-timer-stopwatch-planning-status", "status": "implemented", "purpose": "Classroom Timer & Stopwatch planning lane (read-only; Owen selected)"},
-        {"flag": "--classroom-timer-stopwatch-runtime-status", "status": "implemented", "purpose": "Classroom Timer & Stopwatch Level 3 runtime prototype (read-only; does not launch app)"},
-        {"flag": "--app-ecosystem-planning-lanes-status", "status": "implemented", "purpose": "App ecosystem planning lanes program — Tier 1–3 aggregate (read-only; no runtime)"},
-        {"flag": "--app-runtime-approval-gate-status", "status": "implemented", "purpose": "App runtime approval gate and production-readiness matrix (read-only; no runtime approved)"},
-        {"flag": "--gemini-discovery-classification-intake-status", "status": "implemented", "purpose": "Gemini discovery/classification external planning intake (classification only; no runtime)"},
-        {"flag": "--return-to-core-status", "status": "implemented", "purpose": "Parked tracks and return-to-core map"},
-        {"flag": "--master-plan-status", "status": "implemented", "purpose": "Durable master plan persistence and program roadmap consolidation status proof (read-only)"},
-        {"flag": "--antigravity-evaluation-status", "status": "implemented", "purpose": "Antigravity 2.0 candidate/sandbox-only policy status proof (read-only; no install or execution)"},
-        {"flag": "--chief-of-staff-v1-status", "status": "implemented", "purpose": "Chief of Staff v1 Agent Core foundation status"},
-        {"flag": "--chief-of-staff-command-index-v1-status", "status": "implemented", "purpose": "Command index v1 status proof"},
-        {"flag": "--teacher-workstation-foundation-status", "status": "implemented", "purpose": "Phase 3 foundation orchestration status"},
-        {"flag": "--friday-rollover-status", "status": "implemented", "purpose": "Friday 4 PM Canvas weekly rollover status (read-only; sole publisher engine)"},
-        {"flag": "--canvas-weekly-release", "status": "implemented", "purpose": "One weekly Canvas release package. Publication still uses the Friday rollover engine and requires --production plus the rollover confirmation."},
-        {"flag": "--weekly-planner-agent-status", "status": "implemented", "purpose": "Weekly Planner Agent foundation, persistent change detection, guarded-publish gate, and notification delivery status (read-only)"},
-        {"flag": "--capability-map-status", "status": "planned", "purpose": "Capability map status summary"},
-        {"flag": "--roadmap-status", "status": "planned", "purpose": "Master build roadmap status summary"}
+        {
+          "flag": "--dashboard",
+          "status": "implemented",
+          "purpose": "Full local health dashboard"
+        },
+        {
+          "flag": "--status",
+          "status": "implemented",
+          "purpose": "Basic CLI status"
+        },
+        {
+          "flag": "--cursor-workflow-status",
+          "status": "implemented",
+          "purpose": "Cursor workflow and governance checks"
+        },
+        {
+          "flag": "--cursor-operating-modes-status",
+          "status": "implemented",
+          "purpose": "Cursor operating modes, approval gates, and proposal governance (read-only)"
+        },
+        {
+          "flag": "--autonomous-build-engine-status",
+          "status": "implemented",
+          "purpose": "Autonomous Build Engine governance, continuation loop, and exhaustion rules (read-only)"
+        },
+        {
+          "flag": "--governance-lane-status",
+          "status": "implemented",
+          "purpose": "Aggregate governance lane status (operating modes + ABE + proposal folders)"
+        },
+        {
+          "flag": "--whole-system-master-roadmap-status",
+          "status": "implemented",
+          "purpose": "Whole-system master roadmap build-state report and next safe lane selector (read-only)"
+        },
+        {
+          "flag": "--whole-system-coherence-status",
+          "status": "implemented",
+          "purpose": "Whole-system coherence maintenance audit and cross-link proof (read-only)"
+        },
+        {
+          "flag": "--agent-builder-compatibility-governance-status",
+          "status": "implemented",
+          "purpose": "Agent builder compatibility and external tool governance (read-only; no agent launch)"
+        },
+        {
+          "flag": "--agents-governance-status",
+          "status": "implemented",
+          "purpose": "Repo-wide AGENTS.md governance quick-start proof (read-only; not implementation approval)"
+        },
+        {
+          "flag": "--artifact-quality-status",
+          "status": "implemented",
+          "purpose": "Instructional Artifact Quality System foundation status (local PDF/DOCX/HTML/PPTX preflight; no network)"
+        },
+        {
+          "flag": "--curriculum-production-status",
+          "status": "implemented",
+          "purpose": "Curriculum Production Engine foundation status (lesson models, registry, validators; no generation)"
+        },
+        {
+          "flag": "--lesson-package-status",
+          "status": "implemented",
+          "purpose": "Manual curriculum intake and lesson package planning workflow (Phase 5; no artifact generation)"
+        },
+        {
+          "flag": "--lesson-blueprint-status",
+          "status": "implemented",
+          "purpose": "Lesson specification and blueprint system (Milestone 2 Phases 6\u20138; review packet, consistency, blueprints; no generation)"
+        },
+        {
+          "flag": "--owen-architecture-decision-packets-status",
+          "status": "implemented",
+          "purpose": "Owen architecture decision packet index and boundary proof (read-only; Owen owns decisions)"
+        },
+        {
+          "flag": "--app-ecosystem-inventory-status",
+          "status": "implemented",
+          "purpose": "App ecosystem inventory and prototype build list (read-only; 52 apps; Owen owns priority)"
+        },
+        {
+          "flag": "--classroom-timer-stopwatch-planning-status",
+          "status": "implemented",
+          "purpose": "Classroom Timer & Stopwatch planning lane (read-only; Owen selected)"
+        },
+        {
+          "flag": "--classroom-timer-stopwatch-runtime-status",
+          "status": "implemented",
+          "purpose": "Classroom Timer & Stopwatch Level 3 runtime prototype (read-only; does not launch app)"
+        },
+        {
+          "flag": "--app-ecosystem-planning-lanes-status",
+          "status": "implemented",
+          "purpose": "App ecosystem planning lanes program \u2014 Tier 1\u20133 aggregate (read-only; no runtime)"
+        },
+        {
+          "flag": "--app-runtime-approval-gate-status",
+          "status": "implemented",
+          "purpose": "App runtime approval gate and production-readiness matrix (read-only; no runtime approved)"
+        },
+        {
+          "flag": "--gemini-discovery-classification-intake-status",
+          "status": "implemented",
+          "purpose": "Gemini discovery/classification external planning intake (classification only; no runtime)"
+        },
+        {
+          "flag": "--return-to-core-status",
+          "status": "implemented",
+          "purpose": "Parked tracks and return-to-core map"
+        },
+        {
+          "flag": "--master-plan-status",
+          "status": "implemented",
+          "purpose": "Durable master plan persistence and program roadmap consolidation status proof (read-only)"
+        },
+        {
+          "flag": "--antigravity-evaluation-status",
+          "status": "implemented",
+          "purpose": "Antigravity 2.0 candidate/sandbox-only policy status proof (read-only; no install or execution)"
+        },
+        {
+          "flag": "--chief-of-staff-v1-status",
+          "status": "implemented",
+          "purpose": "Chief of Staff v1 Agent Core foundation status"
+        },
+        {
+          "flag": "--chief-of-staff-command-index-v1-status",
+          "status": "implemented",
+          "purpose": "Command index v1 status proof"
+        },
+        {
+          "flag": "--teacher-workstation-foundation-status",
+          "status": "implemented",
+          "purpose": "Phase 3 foundation orchestration status"
+        },
+        {
+          "flag": "--friday-rollover-status",
+          "status": "implemented",
+          "purpose": "Friday 4 PM Canvas weekly rollover status (read-only; sole publisher engine)"
+        },
+        {
+          "flag": "--canvas-weekly-release",
+          "status": "implemented",
+          "purpose": "One weekly Canvas release package. Publication still uses the Friday rollover engine and requires --production plus the rollover confirmation."
+        },
+        {
+          "flag": "--weekly-planner-agent-status",
+          "status": "implemented",
+          "purpose": "Weekly Planner Agent foundation, persistent change detection, guarded-publish gate, and notification delivery status (read-only)"
+        },
+        {
+          "flag": "--capability-map-status",
+          "status": "planned",
+          "purpose": "Capability map status summary"
+        },
+        {
+          "flag": "--roadmap-status",
+          "status": "planned",
+          "purpose": "Master build roadmap status summary"
+        }
       ]
     },
     {
       "id": "health_monitor",
       "name": "Health Monitor",
       "commands": [
-        {"flag": "--system-health", "status": "implemented", "purpose": "Teacher Workstation Health Monitor read-only report (Program H)"},
-        {"flag": "--workstation-health", "status": "implemented", "purpose": "Alias for --system-health (Program H)"},
-        {"flag": "--local-llm-health", "status": "planned", "purpose": "Local LLM runtime health (Program D; blocked)"},
-        {"flag": "--widget-health", "status": "planned", "purpose": "Widget catalog health (Program F)"},
-        {"flag": "--shortcut-health", "status": "planned", "purpose": "Shortcut catalog health (Program F)"}
+        {
+          "flag": "--system-health",
+          "status": "implemented",
+          "purpose": "Teacher Workstation Health Monitor read-only report (Program H)"
+        },
+        {
+          "flag": "--workstation-health",
+          "status": "implemented",
+          "purpose": "Alias for --system-health (Program H)"
+        },
+        {
+          "flag": "--local-llm-health",
+          "status": "planned",
+          "purpose": "Local LLM runtime health (Program D; blocked)"
+        },
+        {
+          "flag": "--widget-health",
+          "status": "planned",
+          "purpose": "Widget catalog health (Program F)"
+        },
+        {
+          "flag": "--shortcut-health",
+          "status": "planned",
+          "purpose": "Shortcut catalog health (Program F)"
+        }
       ]
     },
     {
       "id": "system_updater",
       "name": "System Updater",
       "commands": [
-        {"flag": "--system-update-check", "status": "implemented", "purpose": "System Updater read-only foundation check (Program I)"},
-        {"flag": "--system-update-plan", "status": "implemented", "purpose": "Manual update planning checklist (Program I)"},
-        {"flag": "--workstation-ops-lane-status", "status": "implemented", "purpose": "Aggregate workstation ops lane status (Health Monitor H + System Updater I)"},
-        {"flag": "--apply-approved-updates", "status": "blocked", "purpose": "Apply updates blocked without explicit approval mission"}
+        {
+          "flag": "--system-update-check",
+          "status": "implemented",
+          "purpose": "System Updater read-only foundation check (Program I)"
+        },
+        {
+          "flag": "--system-update-plan",
+          "status": "implemented",
+          "purpose": "Manual update planning checklist (Program I)"
+        },
+        {
+          "flag": "--workstation-ops-lane-status",
+          "status": "implemented",
+          "purpose": "Aggregate workstation ops lane status (Health Monitor H + System Updater I)"
+        },
+        {
+          "flag": "--apply-approved-updates",
+          "status": "blocked",
+          "purpose": "Apply updates blocked without explicit approval mission"
+        }
       ]
     },
     {
       "id": "ai_tool_routing",
       "name": "AI Tool Routing",
       "commands": [
-        {"flag": "--model-routing-status", "status": "implemented", "purpose": "AI tool routing matrix operational status (read-only)"}
+        {
+          "flag": "--model-routing-status",
+          "status": "implemented",
+          "purpose": "AI tool routing matrix operational status (read-only)"
+        }
       ]
     },
     {
       "id": "local_llm_workstation",
       "name": "Local LLM / Ollama Workstation",
       "commands": [
-        {"flag": "--local-llm-workstation-status", "status": "implemented", "purpose": "Local LLM/Ollama read-only status foundation (Program D1)"}
+        {
+          "flag": "--local-llm-workstation-status",
+          "status": "implemented",
+          "purpose": "Local LLM/Ollama read-only status foundation (Program D1)"
+        }
       ]
     },
     {
       "id": "mac_workstation_experience",
       "name": "Mac Workstation Experience",
       "commands": [
-        {"flag": "--mac-workstation-status", "status": "implemented", "purpose": "Mac workstation experience read-only planning foundation (Program E1)"}
+        {
+          "flag": "--mac-workstation-status",
+          "status": "implemented",
+          "purpose": "Mac workstation experience read-only planning foundation (Program E1)"
+        }
       ]
     },
     {
       "id": "widget_shortcut_builder",
       "name": "Widget and Shortcut Builder",
       "commands": [
-        {"flag": "--widget-shortcut-status", "status": "implemented", "purpose": "Widget and shortcut catalog read-only foundation (Program F1)"},
-        {"flag": "--vibe-wallpaper-widgets-planning-status", "status": "implemented", "purpose": "Vibe, wallpaper, widget, shortcut, and visual workshop planning gate (read-only; no install/runtime/Mac changes)"},
-        {"flag": "--install-widget", "status": "blocked", "purpose": "Widget install blocked without explicit approval mission"},
-        {"flag": "--install-shortcut", "status": "blocked", "purpose": "Shortcut install blocked without explicit approval mission"},
-        {"flag": "--run-shortcut", "status": "blocked", "purpose": "Shortcut execution blocked without explicit approval mission"},
-        {"flag": "--apply-widget-layout", "status": "blocked", "purpose": "Widget layout apply blocked without explicit approval mission"},
-        {"flag": "--apply-wallpaper", "status": "blocked", "purpose": "Wallpaper apply blocked without explicit approval mission"},
-        {"flag": "--launch-vibe-panel", "status": "blocked", "purpose": "Vibe Panel launch blocked without explicit approval mission"},
-        {"flag": "--sync-shortcuts", "status": "blocked", "purpose": "Shortcut sync blocked without explicit approval mission"},
-        {"flag": "--mac-automation-run", "status": "blocked", "purpose": "Mac automation blocked without explicit approval mission"},
-        {"flag": "--shortcut-build", "status": "blocked", "purpose": "Shortcut build blocked without explicit approval mission"},
-        {"flag": "--shortcut-export", "status": "blocked", "purpose": "Shortcut export blocked without explicit approval mission"}
+        {
+          "flag": "--widget-shortcut-status",
+          "status": "implemented",
+          "purpose": "Widget and shortcut catalog read-only foundation (Program F1)"
+        },
+        {
+          "flag": "--vibe-wallpaper-widgets-planning-status",
+          "status": "implemented",
+          "purpose": "Vibe, wallpaper, widget, shortcut, and visual workshop planning gate (read-only; no install/runtime/Mac changes)"
+        },
+        {
+          "flag": "--install-widget",
+          "status": "blocked",
+          "purpose": "Widget install blocked without explicit approval mission"
+        },
+        {
+          "flag": "--install-shortcut",
+          "status": "blocked",
+          "purpose": "Shortcut install blocked without explicit approval mission"
+        },
+        {
+          "flag": "--run-shortcut",
+          "status": "blocked",
+          "purpose": "Shortcut execution blocked without explicit approval mission"
+        },
+        {
+          "flag": "--apply-widget-layout",
+          "status": "blocked",
+          "purpose": "Widget layout apply blocked without explicit approval mission"
+        },
+        {
+          "flag": "--apply-wallpaper",
+          "status": "blocked",
+          "purpose": "Wallpaper apply blocked without explicit approval mission"
+        },
+        {
+          "flag": "--launch-vibe-panel",
+          "status": "blocked",
+          "purpose": "Vibe Panel launch blocked without explicit approval mission"
+        },
+        {
+          "flag": "--sync-shortcuts",
+          "status": "blocked",
+          "purpose": "Shortcut sync blocked without explicit approval mission"
+        },
+        {
+          "flag": "--mac-automation-run",
+          "status": "blocked",
+          "purpose": "Mac automation blocked without explicit approval mission"
+        },
+        {
+          "flag": "--shortcut-build",
+          "status": "blocked",
+          "purpose": "Shortcut build blocked without explicit approval mission"
+        },
+        {
+          "flag": "--shortcut-export",
+          "status": "blocked",
+          "purpose": "Shortcut export blocked without explicit approval mission"
+        }
       ]
     },
     {
       "id": "classroom_app_lab",
       "name": "Classroom App Lab",
       "commands": [
-        {"flag": "--classroom-app-lab-status", "status": "implemented", "purpose": "Classroom App Lab prototype rescue read-only foundation"},
-        {"flag": "--classroom-utility-templates-status", "status": "implemented", "purpose": "Classroom Utility per-app mission templates (planning only; no runtime apps)"},
-        {"flag": "--upload-prototype-zip", "status": "blocked", "purpose": "Prototype zip upload blocked without explicit approval mission"},
-        {"flag": "--extract-prototype", "status": "blocked", "purpose": "Zip extraction blocked without explicit approval mission"},
-        {"flag": "--analyze-prototype-code", "status": "blocked", "purpose": "Code parsing blocked without explicit approval mission"},
-        {"flag": "--run-classroom-app", "status": "blocked", "purpose": "App execution blocked without explicit approval mission"},
-        {"flag": "--rescue-prototype-auto", "status": "blocked", "purpose": "Automatic rescue loop blocked without explicit approval mission"}
+        {
+          "flag": "--classroom-app-lab-status",
+          "status": "implemented",
+          "purpose": "Classroom App Lab prototype rescue read-only foundation"
+        },
+        {
+          "flag": "--classroom-utility-templates-status",
+          "status": "implemented",
+          "purpose": "Classroom Utility per-app mission templates (planning only; no runtime apps)"
+        },
+        {
+          "flag": "--upload-prototype-zip",
+          "status": "blocked",
+          "purpose": "Prototype zip upload blocked without explicit approval mission"
+        },
+        {
+          "flag": "--extract-prototype",
+          "status": "blocked",
+          "purpose": "Zip extraction blocked without explicit approval mission"
+        },
+        {
+          "flag": "--analyze-prototype-code",
+          "status": "blocked",
+          "purpose": "Code parsing blocked without explicit approval mission"
+        },
+        {
+          "flag": "--run-classroom-app",
+          "status": "blocked",
+          "purpose": "App execution blocked without explicit approval mission"
+        },
+        {
+          "flag": "--rescue-prototype-auto",
+          "status": "blocked",
+          "purpose": "Automatic rescue loop blocked without explicit approval mission"
+        }
       ]
     },
     {
       "id": "lovable_classroom_app_builder",
       "name": "Lovable Classroom App Builder",
       "commands": [
-        {"flag": "--lovable-status", "status": "implemented", "purpose": "Lovable integration read-only planning surface (Program G1)"},
-        {"flag": "--lovable-api-connect", "status": "blocked", "purpose": "Lovable API connection blocked without explicit approval mission"},
-        {"flag": "--lovable-generate-app", "status": "blocked", "purpose": "Live app generation blocked without explicit approval mission"},
-        {"flag": "--lovable-deploy-app", "status": "blocked", "purpose": "App deployment blocked without explicit approval mission"}
+        {
+          "flag": "--lovable-status",
+          "status": "implemented",
+          "purpose": "Lovable integration read-only planning surface (Program G1)"
+        },
+        {
+          "flag": "--lovable-api-connect",
+          "status": "blocked",
+          "purpose": "Lovable API connection blocked without explicit approval mission"
+        },
+        {
+          "flag": "--lovable-generate-app",
+          "status": "blocked",
+          "purpose": "Live app generation blocked without explicit approval mission"
+        },
+        {
+          "flag": "--lovable-deploy-app",
+          "status": "blocked",
+          "purpose": "App deployment blocked without explicit approval mission"
+        }
       ]
     },
     {
       "id": "3d_builder_workshop_agent",
       "name": "3D Builder Workshop Agent",
       "commands": [
-        {"flag": "--3d-builder-status", "status": "implemented", "purpose": "3D Builder Workshop Agent read-only planning surface (Program J1)"},
-        {"flag": "--3d-builder-generate", "status": "blocked", "purpose": "CAD generation blocked without explicit approval mission"},
-        {"flag": "--3d-builder-export-stl", "status": "blocked", "purpose": "STL export blocked without explicit approval mission"},
-        {"flag": "--3d-builder-slice", "status": "blocked", "purpose": "Slicer integration blocked without explicit approval mission"},
-        {"flag": "--3d-builder-print", "status": "blocked", "purpose": "Printer integration blocked without explicit approval mission"}
+        {
+          "flag": "--3d-builder-status",
+          "status": "implemented",
+          "purpose": "3D Builder Workshop Agent read-only planning surface (Program J1)"
+        },
+        {
+          "flag": "--3d-builder-generate",
+          "status": "blocked",
+          "purpose": "CAD generation blocked without explicit approval mission"
+        },
+        {
+          "flag": "--3d-builder-export-stl",
+          "status": "blocked",
+          "purpose": "STL export blocked without explicit approval mission"
+        },
+        {
+          "flag": "--3d-builder-slice",
+          "status": "blocked",
+          "purpose": "Slicer integration blocked without explicit approval mission"
+        },
+        {
+          "flag": "--3d-builder-print",
+          "status": "blocked",
+          "purpose": "Printer integration blocked without explicit approval mission"
+        }
       ]
     },
     {
       "id": "proof",
       "name": "Proof",
       "commands": [
-        {"flag": "--proof-run", "status": "implemented", "purpose": "Pre-merge proof runner"},
-        {"flag": "--validate-all", "status": "implemented", "purpose": "Validation orchestration across core subsystems"},
-        {"flag": "--prove-main", "status": "planned", "purpose": "Local main cleanliness and merge proof"},
-        {"flag": "--branch-cleanup-proof", "status": "planned", "purpose": "Feature branch deletion proof"}
+        {
+          "flag": "--proof-run",
+          "status": "implemented",
+          "purpose": "Pre-merge proof runner"
+        },
+        {
+          "flag": "--validate-all",
+          "status": "implemented",
+          "purpose": "Validation orchestration across core subsystems"
+        },
+        {
+          "flag": "--prove-main",
+          "status": "planned",
+          "purpose": "Local main cleanliness and merge proof"
+        },
+        {
+          "flag": "--branch-cleanup-proof",
+          "status": "planned",
+          "purpose": "Feature branch deletion proof"
+        }
       ]
     },
     {
       "id": "planning",
       "name": "Planning",
       "commands": [
-        {"flag": "--next-action", "status": "implemented", "purpose": "Deterministic next recommended program/focus"},
-        {"flag": "--daily-status", "status": "implemented", "purpose": "Unified daily operating summary (Program B2)"},
-        {"flag": "--daily-briefing", "status": "planned", "purpose": "Daily briefing surface (Program B2+; AI approval-gated)"},
-        {"flag": "--closeout", "status": "implemented", "purpose": "End-of-day closeout checklist (Program B3)"},
-        {"flag": "--weekly-planning", "status": "planned", "purpose": "Weekly planning review (future)"}
+        {
+          "flag": "--next-action",
+          "status": "implemented",
+          "purpose": "Deterministic next recommended program/focus"
+        },
+        {
+          "flag": "--daily-status",
+          "status": "implemented",
+          "purpose": "Unified daily operating summary (Program B2)"
+        },
+        {
+          "flag": "--daily-briefing",
+          "status": "planned",
+          "purpose": "Daily briefing surface (Program B2+; AI approval-gated)"
+        },
+        {
+          "flag": "--closeout",
+          "status": "implemented",
+          "purpose": "End-of-day closeout checklist (Program B3)"
+        },
+        {
+          "flag": "--weekly-planning",
+          "status": "planned",
+          "purpose": "Weekly planning review (future)"
+        }
       ]
     },
     {
       "id": "safety_approval",
       "name": "Safety / Approval",
       "commands": [
-        {"flag": "--validate-memory", "status": "implemented", "purpose": "Project memory validation"},
-        {"flag": "--memory-status", "status": "implemented", "purpose": "Project memory status"},
-        {"flag": "--approval-queue", "status": "implemented", "purpose": "Approval queue surfacing (Program B4)"},
-        {"flag": "--blocker-queue", "status": "implemented", "purpose": "Blocker queue surfacing (Program B4)"},
-        {"flag": "--implementation-gate-status", "status": "planned", "purpose": "Implementation approval gate summary"},
-        {"flag": "--non-activation-check", "status": "planned", "purpose": "Non-activation boundary proof"},
-        {"flag": "--blocked-capability-check", "status": "planned", "purpose": "Blocked capability report"}
+        {
+          "flag": "--validate-memory",
+          "status": "implemented",
+          "purpose": "Project memory validation"
+        },
+        {
+          "flag": "--memory-status",
+          "status": "implemented",
+          "purpose": "Project memory status"
+        },
+        {
+          "flag": "--approval-queue",
+          "status": "implemented",
+          "purpose": "Approval queue surfacing (Program B4)"
+        },
+        {
+          "flag": "--blocker-queue",
+          "status": "implemented",
+          "purpose": "Blocker queue surfacing (Program B4)"
+        },
+        {
+          "flag": "--implementation-gate-status",
+          "status": "planned",
+          "purpose": "Implementation approval gate summary"
+        },
+        {
+          "flag": "--non-activation-check",
+          "status": "planned",
+          "purpose": "Non-activation boundary proof"
+        },
+        {
+          "flag": "--blocked-capability-check",
+          "status": "planned",
+          "purpose": "Blocked capability report"
+        }
       ]
     },
     {
       "id": "program_curriculum",
-      "name": "Program Status — Curriculum",
+      "name": "Program Status \u2014 Curriculum",
       "commands": [
-        {"flag": "--curriculum-builder-foundation-status", "status": "implemented", "purpose": "Curriculum Builder v1 foundation"},
-        {"flag": "--curriculum-contracts-status", "status": "implemented", "purpose": "Curriculum Builder metadata contract schemas A4–A7 (read-only)"},
-        {"flag": "--curriculum-registry-dry-run-status", "status": "implemented", "purpose": "Curriculum Builder Registry v0.2 manual entry dry-run status (CB-IMPL-1; no writes)"},
-        {"flag": "--curriculum-registry-records-status", "status": "implemented", "purpose": "Curriculum Builder Registry v0.2 local fake records status (CB-IMPL-2; fixture only)"},
-        {"flag": "--curriculum-registry-renderer-status", "status": "implemented", "purpose": "Curriculum Builder Registry v0.2 fake-record renderer preview status (CB-IMPL-3)"},
-        {"flag": "--curriculum-registry-retrieval-status", "status": "implemented", "purpose": "Curriculum Builder Registry v0.2 fake-record retrieval hooks status (CB-IMPL-4)"},
-        {"flag": "--curriculum-registry-lane-status", "status": "implemented", "purpose": "Curriculum Builder Registry lane aggregate status (CB-IMPL-1–4 + planning + hardening)"},
-        {"flag": "--curriculum-registry-a4-a7-fixture-schema-status", "status": "implemented", "purpose": "A4–A7 canonical schema cross-validation for registry v0.2 fake fixtures"},
-        {"flag": "--curriculum-production-registry-planning-status", "status": "implemented", "purpose": "Curriculum Builder production registry workflow planning status (planning-only; no writes)"},
-        {"flag": "--curriculum-production-registry-governance-status", "status": "implemented", "purpose": "Governance-first production registry foundation status (blocked writes; no intake)"},
-        {"flag": "--curriculum-production-registry-owen-checklist-status", "status": "implemented", "purpose": "Owen § J production registry approval checklist tracker (planning-only; Owen decisions required)"},
-        {"flag": "--curriculum-production-registry-phase-2-preflight-status", "status": "implemented", "purpose": "Phase 2 production registry preflight (audit/rollback readiness; no file, no record, no write)"},
-        {"flag": "--curriculum-production-registry-metadata-boundary-status", "status": "implemented", "purpose": "Production registry metadata-boundary refinement (contracts and guardrails; no mutation)"},
-        {"flag": "--curriculum-production-registry-empty-file-status", "status": "implemented", "purpose": "Production registry empty-file shell status (records blocked; sentinel intact)"},
-        {"flag": "--curriculum-production-registry-metadata-pilot-plan-status", "status": "implemented", "purpose": "Metadata pilot execution planning status (one-record protocol; no execution)"},
-        {"flag": "--curriculum-production-registry-first-record-status", "status": "implemented", "purpose": "First governed production registry record status (one record; write tooling blocked)"},
-        {"flag": "--curriculum-production-registry-next-gate-status", "status": "implemented", "purpose": "Next-gate decision prep status (options blocked; Owen decision required)"},
-        {"flag": "--curriculum-source-readiness-status", "status": "implemented", "purpose": "Curriculum Source Readiness fake metadata inventory foundation (no real ingestion)"},
-        {"flag": "--markdown-frontmatter-planning-status", "status": "implemented", "purpose": "Markdown frontmatter / manual metadata planning (read-only; no parser/validator)"},
-        {"flag": "--curriculum-registry-write", "status": "blocked", "purpose": "Persistent registry writes blocked without explicit production approval mission"},
-        {"flag": "--curriculum-scan-folders", "status": "blocked", "purpose": "Folder scanning blocked without explicit approval mission"},
-        {"flag": "--curriculum-ingest-files", "status": "blocked", "purpose": "Curriculum ingestion blocked without explicit approval mission"},
-        {"flag": "--curriculum-generate-lesson", "status": "blocked", "purpose": "Lesson generation blocked without explicit approval mission"},
-        {"flag": "--curriculum-library-foundation-status", "status": "implemented", "purpose": "Curriculum Library v1 foundation"},
-        {"flag": "--lesson-planning-foundation-status", "status": "implemented", "purpose": "Lesson Planning v1 foundation"},
-        {"flag": "--renderer-foundation-status", "status": "implemented", "purpose": "Renderer Foundation v1"},
-        {"flag": "--presentation-engine-renderer-foundation-status", "status": "implemented", "purpose": "Presentation Engine renderer-foundation planning (read-only; no rendering)"},
-        {"flag": "--teacher-knowledge-vault-m0-architecture-freeze-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M0 architecture freeze (read-only; no vault population)"},
-        {"flag": "--teacher-knowledge-vault-m1-fake-catalog-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M1 fake catalog foundation (read-only; no SQLite runtime)"},
-        {"flag": "--teacher-knowledge-vault-m2-local-discovery-approval-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M2 local discovery approval packet (read-only; no scanning)"},
-        {"flag": "--teacher-knowledge-vault-m3-fake-duplicate-search-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M3 fake duplicate/search/package foundation (read-only; no search runtime)"},
-        {"flag": "--teacher-knowledge-vault-m4-smart-rename-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M4 smart rename foundation (read-only; no rename execution)"},
-        {"flag": "--teacher-knowledge-vault-m5-organization-rollback-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M5 organization/rollback foundation (read-only; no organization execution)"},
-        {"flag": "--teacher-knowledge-vault-m6-extraction-ocr-approval-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M6 extraction/OCR approval packet (read-only; no extraction/OCR execution)"},
-        {"flag": "--teacher-knowledge-vault-m7-connector-approval-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M7 connector approval packet (read-only; no connector/OAuth/API execution)"},
-        {"flag": "--teacher-knowledge-vault-m7b-manual-source-inventory-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M7b manual source inventory Level 1 (read-only; no ingestion/OAuth/API)"},
-        {"flag": "--teacher-knowledge-vault-m7c-manual-inventory-import-preview-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M7c manual inventory validator and import preview (read-only; no catalog import/OAuth/API)"},
-        {"flag": "--teacher-knowledge-vault-m7c-manual-inventory-fixture-validator", "status": "implemented", "purpose": "Teacher Knowledge Vault M7c manual inventory fixture validator (fixed paths only; read-only)"},
-        {"flag": "--teacher-knowledge-vault-m7d-runtime-import-approval-gate-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M7d runtime manual import approval gate (read-only; no catalog import/write)"},
-        {"flag": "--teacher-knowledge-vault-m7e-local-test-catalog-import", "status": "implemented", "purpose": "Teacher Knowledge Vault M7e local test catalog import (fixed fixtures/path only; disposable test catalog)"},
-        {"flag": "--teacher-knowledge-vault-m7e-local-test-catalog-cleanup", "status": "implemented", "purpose": "Teacher Knowledge Vault M7e local test catalog cleanup (fixed generated path only)"},
-        {"flag": "--teacher-knowledge-vault-m7e-local-test-catalog-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M7e local test catalog status (bounded runtime-write proof)"},
-        {"flag": "--teacher-knowledge-vault-m7f-persistent-working-catalog-approval-gate-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M7f persistent local working catalog approval gate (read-only)"},
-        {"flag": "--teacher-knowledge-vault-m7g-persistent-working-catalog-import", "status": "implemented", "purpose": "Teacher Knowledge Vault M7g persistent working catalog import (fixed fixtures/path only; prototype catalog)"},
-        {"flag": "--teacher-knowledge-vault-m7g-persistent-working-catalog-backup", "status": "implemented", "purpose": "Teacher Knowledge Vault M7g persistent working catalog backup (fixed generated path only)"},
-        {"flag": "--teacher-knowledge-vault-m7g-persistent-working-catalog-cleanup", "status": "implemented", "purpose": "Teacher Knowledge Vault M7g persistent working catalog cleanup (fixed generated path only)"},
-        {"flag": "--teacher-knowledge-vault-m7g-persistent-working-catalog-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M7g persistent working catalog prototype status (bounded runtime-write proof)"},
-        {"flag": "--teacher-knowledge-vault-m2b-repo-staging-metadata-discovery", "status": "implemented", "purpose": "Teacher Knowledge Vault M2b repo staging metadata discovery (fixed fixture folder; stat metadata only)"},
-        {"flag": "--teacher-knowledge-vault-m2b-repo-staging-metadata-import", "status": "implemented", "purpose": "Teacher Knowledge Vault M2b repo staging metadata import to M7g prototype catalog (fixed paths only)"},
-        {"flag": "--teacher-knowledge-vault-m2b-repo-staging-metadata-cleanup", "status": "implemented", "purpose": "Teacher Knowledge Vault M2b repo staging metadata cleanup (fixed generated paths only)"},
-        {"flag": "--teacher-knowledge-vault-m2b-repo-staging-metadata-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M2b repo staging metadata prototype status (metadata-only proof)"},
-        {"flag": "--teacher-knowledge-vault-m2c-selected-local-folder-approval-gate-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M2c selected local folder metadata scan approval gate status (approval gate only; no real scan)"},
-        {"flag": "--teacher-knowledge-vault-m2d-selected-folder-preflight", "status": "implemented", "purpose": "Teacher Knowledge Vault M2d Step 1 preflight (fixed Owen-approved tiny test folder only)"},
-        {"flag": "--teacher-knowledge-vault-m2d-selected-folder-metadata-scan", "status": "implemented", "purpose": "Teacher Knowledge Vault M2d Step 2 metadata scan (fixed path only; stat metadata only)"},
-        {"flag": "--teacher-knowledge-vault-m2d-selected-folder-metadata-preview", "status": "implemented", "purpose": "Teacher Knowledge Vault M2d M7g import preview (no catalog import)"},
-        {"flag": "--teacher-knowledge-vault-m2d-selected-folder-cleanup", "status": "implemented", "purpose": "Teacher Knowledge Vault M2d cleanup (fixed generated paths only)"},
-        {"flag": "--teacher-knowledge-vault-m2d-selected-folder-status", "status": "implemented", "purpose": "Teacher Knowledge Vault M2d first selected folder metadata scan status"},
-        {"flag": "--teacher-knowledge-vault-knowledge-entry-v0-validate", "status": "implemented", "purpose": "Teacher Knowledge Vault knowledge entry v0 validator (read-only)"},
-        {"flag": "--local-retrieval-foundation-status", "status": "implemented", "purpose": "Local Retrieval Foundation v0"},
-        {"flag": "--integration-planning-foundation-status", "status": "implemented", "purpose": "Integration Planning Foundation v0"}
+        {
+          "flag": "--curriculum-builder-foundation-status",
+          "status": "implemented",
+          "purpose": "Curriculum Builder v1 foundation"
+        },
+        {
+          "flag": "--curriculum-contracts-status",
+          "status": "implemented",
+          "purpose": "Curriculum Builder metadata contract schemas A4\u2013A7 (read-only)"
+        },
+        {
+          "flag": "--curriculum-registry-dry-run-status",
+          "status": "implemented",
+          "purpose": "Curriculum Builder Registry v0.2 manual entry dry-run status (CB-IMPL-1; no writes)"
+        },
+        {
+          "flag": "--curriculum-registry-records-status",
+          "status": "implemented",
+          "purpose": "Curriculum Builder Registry v0.2 local fake records status (CB-IMPL-2; fixture only)"
+        },
+        {
+          "flag": "--curriculum-registry-renderer-status",
+          "status": "implemented",
+          "purpose": "Curriculum Builder Registry v0.2 fake-record renderer preview status (CB-IMPL-3)"
+        },
+        {
+          "flag": "--curriculum-registry-retrieval-status",
+          "status": "implemented",
+          "purpose": "Curriculum Builder Registry v0.2 fake-record retrieval hooks status (CB-IMPL-4)"
+        },
+        {
+          "flag": "--curriculum-registry-lane-status",
+          "status": "implemented",
+          "purpose": "Curriculum Builder Registry lane aggregate status (CB-IMPL-1\u20134 + planning + hardening)"
+        },
+        {
+          "flag": "--curriculum-registry-a4-a7-fixture-schema-status",
+          "status": "implemented",
+          "purpose": "A4\u2013A7 canonical schema cross-validation for registry v0.2 fake fixtures"
+        },
+        {
+          "flag": "--curriculum-production-registry-planning-status",
+          "status": "implemented",
+          "purpose": "Curriculum Builder production registry workflow planning status (planning-only; no writes)"
+        },
+        {
+          "flag": "--curriculum-production-registry-governance-status",
+          "status": "implemented",
+          "purpose": "Governance-first production registry foundation status (blocked writes; no intake)"
+        },
+        {
+          "flag": "--curriculum-production-registry-owen-checklist-status",
+          "status": "implemented",
+          "purpose": "Owen \u00a7 J production registry approval checklist tracker (planning-only; Owen decisions required)"
+        },
+        {
+          "flag": "--curriculum-production-registry-phase-2-preflight-status",
+          "status": "implemented",
+          "purpose": "Phase 2 production registry preflight (audit/rollback readiness; no file, no record, no write)"
+        },
+        {
+          "flag": "--curriculum-production-registry-metadata-boundary-status",
+          "status": "implemented",
+          "purpose": "Production registry metadata-boundary refinement (contracts and guardrails; no mutation)"
+        },
+        {
+          "flag": "--curriculum-production-registry-empty-file-status",
+          "status": "implemented",
+          "purpose": "Production registry empty-file shell status (records blocked; sentinel intact)"
+        },
+        {
+          "flag": "--curriculum-production-registry-metadata-pilot-plan-status",
+          "status": "implemented",
+          "purpose": "Metadata pilot execution planning status (one-record protocol; no execution)"
+        },
+        {
+          "flag": "--curriculum-production-registry-first-record-status",
+          "status": "implemented",
+          "purpose": "First governed production registry record status (one record; write tooling blocked)"
+        },
+        {
+          "flag": "--curriculum-production-registry-next-gate-status",
+          "status": "implemented",
+          "purpose": "Next-gate decision prep status (options blocked; Owen decision required)"
+        },
+        {
+          "flag": "--curriculum-source-readiness-status",
+          "status": "implemented",
+          "purpose": "Curriculum Source Readiness fake metadata inventory foundation (no real ingestion)"
+        },
+        {
+          "flag": "--markdown-frontmatter-planning-status",
+          "status": "implemented",
+          "purpose": "Markdown frontmatter / manual metadata planning (read-only; no parser/validator)"
+        },
+        {
+          "flag": "--curriculum-registry-write",
+          "status": "blocked",
+          "purpose": "Persistent registry writes blocked without explicit production approval mission"
+        },
+        {
+          "flag": "--curriculum-scan-folders",
+          "status": "blocked",
+          "purpose": "Folder scanning blocked without explicit approval mission"
+        },
+        {
+          "flag": "--curriculum-ingest-files",
+          "status": "blocked",
+          "purpose": "Curriculum ingestion blocked without explicit approval mission"
+        },
+        {
+          "flag": "--curriculum-generate-lesson",
+          "status": "blocked",
+          "purpose": "Lesson generation blocked without explicit approval mission"
+        },
+        {
+          "flag": "--curriculum-library-foundation-status",
+          "status": "implemented",
+          "purpose": "Curriculum Library v1 foundation"
+        },
+        {
+          "flag": "--lesson-planning-foundation-status",
+          "status": "implemented",
+          "purpose": "Lesson Planning v1 foundation"
+        },
+        {
+          "flag": "--renderer-foundation-status",
+          "status": "implemented",
+          "purpose": "Renderer Foundation v1"
+        },
+        {
+          "flag": "--presentation-engine-renderer-foundation-status",
+          "status": "implemented",
+          "purpose": "Presentation Engine renderer-foundation planning (read-only; no rendering)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m0-architecture-freeze-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M0 architecture freeze (read-only; no vault population)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m1-fake-catalog-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M1 fake catalog foundation (read-only; no SQLite runtime)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2-local-discovery-approval-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2 local discovery approval packet (read-only; no scanning)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m3-fake-duplicate-search-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M3 fake duplicate/search/package foundation (read-only; no search runtime)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m4-smart-rename-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M4 smart rename foundation (read-only; no rename execution)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m5-organization-rollback-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M5 organization/rollback foundation (read-only; no organization execution)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m6-extraction-ocr-approval-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M6 extraction/OCR approval packet (read-only; no extraction/OCR execution)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7-connector-approval-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7 connector approval packet (read-only; no connector/OAuth/API execution)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7b-manual-source-inventory-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7b manual source inventory Level 1 (read-only; no ingestion/OAuth/API)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7c-manual-inventory-import-preview-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7c manual inventory validator and import preview (read-only; no catalog import/OAuth/API)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7c-manual-inventory-fixture-validator",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7c manual inventory fixture validator (fixed paths only; read-only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7d-runtime-import-approval-gate-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7d runtime manual import approval gate (read-only; no catalog import/write)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7e-local-test-catalog-import",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7e local test catalog import (fixed fixtures/path only; disposable test catalog)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7e-local-test-catalog-cleanup",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7e local test catalog cleanup (fixed generated path only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7e-local-test-catalog-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7e local test catalog status (bounded runtime-write proof)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7f-persistent-working-catalog-approval-gate-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7f persistent local working catalog approval gate (read-only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7g-persistent-working-catalog-import",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7g persistent working catalog import (fixed fixtures/path only; prototype catalog)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7g-persistent-working-catalog-backup",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7g persistent working catalog backup (fixed generated path only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7g-persistent-working-catalog-cleanup",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7g persistent working catalog cleanup (fixed generated path only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m7g-persistent-working-catalog-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M7g persistent working catalog prototype status (bounded runtime-write proof)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2b-repo-staging-metadata-discovery",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2b repo staging metadata discovery (fixed fixture folder; stat metadata only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2b-repo-staging-metadata-import",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2b repo staging metadata import to M7g prototype catalog (fixed paths only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2b-repo-staging-metadata-cleanup",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2b repo staging metadata cleanup (fixed generated paths only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2b-repo-staging-metadata-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2b repo staging metadata prototype status (metadata-only proof)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2c-selected-local-folder-approval-gate-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2c selected local folder metadata scan approval gate status (approval gate only; no real scan)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2d-selected-folder-preflight",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2d Step 1 preflight (fixed Owen-approved tiny test folder only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2d-selected-folder-metadata-scan",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2d Step 2 metadata scan (fixed path only; stat metadata only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2d-selected-folder-metadata-preview",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2d M7g import preview (no catalog import)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2d-selected-folder-cleanup",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2d cleanup (fixed generated paths only)"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-m2d-selected-folder-status",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault M2d first selected folder metadata scan status"
+        },
+        {
+          "flag": "--teacher-knowledge-vault-knowledge-entry-v0-validate",
+          "status": "implemented",
+          "purpose": "Teacher Knowledge Vault knowledge entry v0 validator (read-only)"
+        },
+        {
+          "flag": "--local-retrieval-foundation-status",
+          "status": "implemented",
+          "purpose": "Local Retrieval Foundation v0"
+        },
+        {
+          "flag": "--integration-planning-foundation-status",
+          "status": "implemented",
+          "purpose": "Integration Planning Foundation v0"
+        }
       ]
     },
     {
       "id": "program_canvas",
-      "name": "Program Status — Canvas",
+      "name": "Program Status \u2014 Canvas",
       "commands": [
-        {"flag": "--canvas-llm-phase-0-status", "status": "implemented", "purpose": "Canvas LLM Phase 0 standards foundation status (docs/status/fake-local only)"},
-        {"flag": "--canvas-llm-phase-1-status", "status": "implemented", "purpose": "Canvas LLM Phase 1 fake/local validator status (fixed fixtures only; no live Canvas)"},
-        {"flag": "--canvas-llm-phase-2-status", "status": "implemented", "purpose": "Canvas LLM Phase 2 manual evidence intake status (manual/redacted scaffold only; no scanning/live Canvas)"},
-        {"flag": "--canvas-llm-phase-3-status", "status": "implemented", "purpose": "Canvas LLM Phase 3 manual evidence normalizer status (explicit fake/redacted packets only; no live Canvas)"},
-        {"flag": "--canvas-llm-phase-4-status", "status": "implemented", "purpose": "Canvas LLM Phase 4 knowledge architecture and pattern catalog status (docs/status/schema/fake-local only; no live Canvas)"},
-        {"flag": "--canvas-llm-phase-5-status", "status": "implemented", "purpose": "Canvas LLM Phase 5 fake/local knowledge DB prototype status (docs/status/fake-local JSON only; no live Canvas)"},
-        {"flag": "--canvas-llm-phase-6-status", "status": "implemented", "purpose": "Canvas LLM Phase 6 fake/local knowledge DB relationship validator status (read-only fake/local fixtures only; no live Canvas)"},
-        {"flag": "--canvas-llm-phase-7-status", "status": "implemented", "purpose": "Canvas LLM Phase 7 read-only Canvas API approval packet status (approval packet only; no API/OAuth/live reads)"},
-        {"flag": "--canvas-llm-phase-8-status", "status": "implemented", "purpose": "Canvas LLM Phase 8 sandbox/demo API fetch gate status (gate only; no API/OAuth/live reads)"},
-        {"flag": "--canvas-llm-phase-9a-status", "status": "implemented", "purpose": "Canvas LLM Phase 9A sandbox metadata fetch scaffold status (dry-run scaffold only; no live fetch implemented)"},
-        {"flag": "--canvas-llm-phase-9b-status", "status": "implemented", "purpose": "Canvas LLM Phase 9B read-only sandbox API metadata fetch status (approved course 24399 only; local env only; no tracked metadata)"},
-        {"flag": "--canvas-llm-phase-10-status", "status": "implemented", "purpose": "Canvas LLM Phase 10 sandbox metadata review/import gate status (local ignored metadata review only; no import)"},
-        {"flag": "--canvas-llm-phase-11-status", "status": "implemented", "purpose": "Canvas LLM Phase 11 sandbox metadata import preview gate status (preview only; no import or database writes)"},
-        {"flag": "--teacher-app-designer-canvas-llm-status", "status": "implemented", "purpose": "Canvas LLM frozen foundation status"},
-        {"flag": "--canvas-llm-artifact-health-status", "status": "implemented", "purpose": "Read-only artifact readiness and safety summary"},
-        {"flag": "--approval-queue-status", "status": "implemented", "purpose": "Read-only teacher approval queue summary"},
-        {"flag": "--teacher-decision-status", "status": "implemented", "purpose": "Read-only teacher decision history and approval state summary"},
-        {"flag": "--canvas-deployment-readiness-status", "status": "implemented", "purpose": "Read-only Canvas LLM deployment readiness summary"},
-        {"flag": "--canvas-connector-status", "status": "implemented", "purpose": "Read-only Canvas connector mode and write-disable summary"},
-        {"flag": "--canvas-write-gate-status", "status": "implemented", "purpose": "Read-only Canvas write gate blocked-state summary"},
-        {"flag": "--canvas-deployment-plan-status", "status": "implemented", "purpose": "Read-only deployment plan readiness summary"},
-        {"flag": "--canvas-audit-status", "status": "implemented", "purpose": "Read-only deployment audit event summary"},
-        {"flag": "--canvas-operation-status", "status": "implemented", "purpose": "Canvas operations readiness summary (announcements, pages, assignments)"},
-        {"flag": "--canvas-repair-status", "status": "implemented", "purpose": "Canvas repair drift detection summary"},
-        {"flag": "--canvas-operations-dashboard", "status": "implemented", "purpose": "Teacher-facing Canvas operations dashboard"},
-        {"flag": "--canvas-repair-center", "status": "implemented", "purpose": "Canvas repair center recommendations (no auto-repair)"},
-        {"flag": "--canvas-duplicate-scan", "status": "implemented", "purpose": "Canvas duplicate scan with risk classification (no automatic deletion)"},
-        {"flag": "--canvas-cleanup-preview", "status": "implemented", "purpose": "Canvas cleanup preview with teacher approval gate"},
-        {"flag": "--communication-status", "status": "implemented", "purpose": "Communication readiness status (announcements, daily brief, morning email)"},
-        {"flag": "--canvas-connection-status", "status": "implemented", "purpose": "Canvas connection authentication and mapping validation summary"},
-        {"flag": "--live-q1w2-deployment-preview", "status": "implemented", "purpose": "Live Q1W2 controlled deployment preview"},
-        {"flag": "--live-q1w2-deployment-status", "status": "implemented", "purpose": "Live Q1W2 controlled deployment status and verification summary"},
-        {"flag": "--canvas-live-transport-status", "status": "implemented", "purpose": "Canvas live API transport readiness summary"},
-        {"flag": "--c2c2-q1w2-live-status", "status": "implemented", "purpose": "C2C2 Q1W2 live deployment status with transport verification"},
-        {"flag": "--homework-rules-status", "status": "implemented", "purpose": "Homework and assessment rules coverage summary"},
-        {"flag": "--assignment-draft-preview", "status": "implemented", "purpose": "Assignment draft preview (no Canvas writes)"},
-        {"flag": "--canvas-restart-status", "status": "blocked", "purpose": "Canvas restart blocked by stop marker"},
-        {"flag": "--homeroom-newsletter-status", "status": "implemented", "purpose": "Homeroom Newsletter Standard v2.0 status: standard, registries, guards, discoverability (read-only, no Canvas)"}
+        {
+          "flag": "--canvas-llm-phase-0-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 0 standards foundation status (docs/status/fake-local only)"
+        },
+        {
+          "flag": "--canvas-llm-phase-1-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 1 fake/local validator status (fixed fixtures only; no live Canvas)"
+        },
+        {
+          "flag": "--canvas-llm-phase-2-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 2 manual evidence intake status (manual/redacted scaffold only; no scanning/live Canvas)"
+        },
+        {
+          "flag": "--canvas-llm-phase-3-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 3 manual evidence normalizer status (explicit fake/redacted packets only; no live Canvas)"
+        },
+        {
+          "flag": "--canvas-llm-phase-4-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 4 knowledge architecture and pattern catalog status (docs/status/schema/fake-local only; no live Canvas)"
+        },
+        {
+          "flag": "--canvas-llm-phase-5-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 5 fake/local knowledge DB prototype status (docs/status/fake-local JSON only; no live Canvas)"
+        },
+        {
+          "flag": "--canvas-llm-phase-6-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 6 fake/local knowledge DB relationship validator status (read-only fake/local fixtures only; no live Canvas)"
+        },
+        {
+          "flag": "--canvas-llm-phase-7-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 7 read-only Canvas API approval packet status (approval packet only; no API/OAuth/live reads)"
+        },
+        {
+          "flag": "--canvas-llm-phase-8-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 8 sandbox/demo API fetch gate status (gate only; no API/OAuth/live reads)"
+        },
+        {
+          "flag": "--canvas-llm-phase-9a-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 9A sandbox metadata fetch scaffold status (dry-run scaffold only; no live fetch implemented)"
+        },
+        {
+          "flag": "--canvas-llm-phase-9b-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 9B read-only sandbox API metadata fetch status (approved course 24399 only; local env only; no tracked metadata)"
+        },
+        {
+          "flag": "--canvas-llm-phase-10-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 10 sandbox metadata review/import gate status (local ignored metadata review only; no import)"
+        },
+        {
+          "flag": "--canvas-llm-phase-11-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM Phase 11 sandbox metadata import preview gate status (preview only; no import or database writes)"
+        },
+        {
+          "flag": "--teacher-app-designer-canvas-llm-status",
+          "status": "implemented",
+          "purpose": "Canvas LLM frozen foundation status"
+        },
+        {
+          "flag": "--canvas-llm-artifact-health-status",
+          "status": "implemented",
+          "purpose": "Read-only artifact readiness and safety summary"
+        },
+        {
+          "flag": "--approval-queue-status",
+          "status": "implemented",
+          "purpose": "Read-only teacher approval queue summary"
+        },
+        {
+          "flag": "--teacher-decision-status",
+          "status": "implemented",
+          "purpose": "Read-only teacher decision history and approval state summary"
+        },
+        {
+          "flag": "--canvas-deployment-readiness-status",
+          "status": "implemented",
+          "purpose": "Read-only Canvas LLM deployment readiness summary"
+        },
+        {
+          "flag": "--canvas-connector-status",
+          "status": "implemented",
+          "purpose": "Read-only Canvas connector mode and write-disable summary"
+        },
+        {
+          "flag": "--canvas-write-gate-status",
+          "status": "implemented",
+          "purpose": "Read-only Canvas write gate blocked-state summary"
+        },
+        {
+          "flag": "--canvas-deployment-plan-status",
+          "status": "implemented",
+          "purpose": "Read-only deployment plan readiness summary"
+        },
+        {
+          "flag": "--canvas-audit-status",
+          "status": "implemented",
+          "purpose": "Read-only deployment audit event summary"
+        },
+        {
+          "flag": "--canvas-operation-status",
+          "status": "implemented",
+          "purpose": "Canvas operations readiness summary (announcements, pages, assignments)"
+        },
+        {
+          "flag": "--announcement-status",
+          "status": "implemented",
+          "purpose": "Read-only Canvas announcement monitor reporting Canvas publication, release observation, student visibility, content integrity, and lifecycle"
+        },
+        {
+          "flag": "--canvas-repair-status",
+          "status": "implemented",
+          "purpose": "Canvas repair drift detection summary"
+        },
+        {
+          "flag": "--canvas-operations-dashboard",
+          "status": "implemented",
+          "purpose": "Teacher-facing Canvas operations dashboard"
+        },
+        {
+          "flag": "--canvas-repair-center",
+          "status": "implemented",
+          "purpose": "Canvas repair center recommendations (no auto-repair)"
+        },
+        {
+          "flag": "--canvas-duplicate-scan",
+          "status": "implemented",
+          "purpose": "Canvas duplicate scan with risk classification (no automatic deletion)"
+        },
+        {
+          "flag": "--canvas-cleanup-preview",
+          "status": "implemented",
+          "purpose": "Canvas cleanup preview with teacher approval gate"
+        },
+        {
+          "flag": "--communication-status",
+          "status": "implemented",
+          "purpose": "Communication readiness status (announcements, daily brief, morning email)"
+        },
+        {
+          "flag": "--canvas-connection-status",
+          "status": "implemented",
+          "purpose": "Canvas connection authentication and mapping validation summary"
+        },
+        {
+          "flag": "--live-q1w2-deployment-preview",
+          "status": "implemented",
+          "purpose": "Live Q1W2 controlled deployment preview"
+        },
+        {
+          "flag": "--live-q1w2-deployment-status",
+          "status": "implemented",
+          "purpose": "Live Q1W2 controlled deployment status and verification summary"
+        },
+        {
+          "flag": "--canvas-live-transport-status",
+          "status": "implemented",
+          "purpose": "Canvas live API transport readiness summary"
+        },
+        {
+          "flag": "--c2c2-q1w2-live-status",
+          "status": "implemented",
+          "purpose": "C2C2 Q1W2 live deployment status with transport verification"
+        },
+        {
+          "flag": "--homework-rules-status",
+          "status": "implemented",
+          "purpose": "Homework and assessment rules coverage summary"
+        },
+        {
+          "flag": "--assignment-draft-preview",
+          "status": "implemented",
+          "purpose": "Assignment draft preview (no Canvas writes)"
+        },
+        {
+          "flag": "--canvas-restart-status",
+          "status": "blocked",
+          "purpose": "Canvas restart blocked by stop marker"
+        },
+        {
+          "flag": "--homeroom-newsletter-status",
+          "status": "implemented",
+          "purpose": "Homeroom Newsletter Standard v2.0 status: standard, registries, guards, discoverability (read-only, no Canvas)"
+        }
       ]
     },
     {
       "id": "program_future",
-      "name": "Program Status — Future / Approval-Gated",
+      "name": "Program Status \u2014 Future / Approval-Gated",
       "commands": [
-        {"flag": "--mode-status", "status": "implemented", "purpose": "Operating context mode concepts (Program B5)"}
+        {
+          "flag": "--mode-status",
+          "status": "implemented",
+          "purpose": "Operating context mode concepts (Program B5)"
+        }
       ]
     }
   ]

@@ -37,7 +37,7 @@ apps = rules.apply_rules(plan)
 
 assert any(a.rule_id == 'math-monday-homework' for a in apps)
 assert any(a.rule_id == 'math-wednesday-homework' for a in apps)
-assert sum(1 for a in apps if 'Practice Check' in a.title) == 2
+assert sum(1 for a in apps if a.rule_id.startswith('math-') and 'Classwork' in a.title) == 2
 assert sum(1 for a in apps if 'Comprehension' in a.title) == 2
 assert sum(1 for a in apps if a.rule_id.startswith('reading-') and 'Workbook' in a.title and 'Comprehension' not in a.title) == 2
 assert any(a.rule_id == 'spelling-test' and a.title == 'Spelling Test 5' for a in apps)

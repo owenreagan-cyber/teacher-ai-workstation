@@ -459,27 +459,29 @@ def assessments(subject=None):
         return [a for a in items if a['subject'] == subject]
     return items
 
+# 2026-11-17 policy: pacing-derived Math/Reading homework/classwork drafts exist.
 math_instructional = instructional('math')
 reading_instructional = instructional('reading')
 assert len(math_instructional) == 3
 assert len(reading_instructional) == 3
-
-math_roles = {a['selection_metadata']['gradeRole'] for a in math_instructional}
-assert math_roles == {'homework', 'classwork'}
-assert not any('Tuesday Classwork' in a['title'] for a in math_instructional)
-assert any(a['title'] == p22.math_classwork_assignment_title('Thursday', 20) for a in math_instructional)
-
-for subject, expected in (('math', 3), ('reading', 3)):
-    for item in instructional(subject):
-        meta = item['selection_metadata']
-        assert meta.get('graded') is True
-        assert meta.get('gradeCategory') == 'instructional'
-        assert meta.get('gradeRole') in {'homework', 'classwork'}
-        assert meta.get('selectionReason')
-        assert meta.get('selectionSource')
-        assert meta.get('selectedDay') == item['display_date']
-        assert isinstance(meta.get('teacherOverrideApplied'), bool)
-        assert isinstance(meta.get('defaultSelection'), bool)
+assert {a['selection_metadata']['gradeRole'] for a in math_instructional} == {'homework', 'classwork'}
+assert {a['selection_metadata']['gradeRole'] for a in reading_instructional} == {'homework', 'classwork'}
+assert 'SM5: Lesson 20 Classwork' in {a['title'] for a in math_instructional}
+assert 'RM4: Tuesday Comprehension Questions \u2014 Lesson 51' in {a['title'] for a in reading_instructional}
+assert 'RM4: Monday Workbook Classwork \u2014 Lesson 50' in {a['title'] for a in reading_instructional}
+for item in math_instructional + reading_instructional:
+    meta = item['selection_metadata']
+    assert meta.get('graded') is True
+    assert meta.get('gradeCategory') == 'instructional'
+    assert meta.get('gradeRole') in {'homework', 'classwork'}
+    assert meta.get('selectionReason')
+    assert meta.get('selectionSource')
+    assert meta.get('selectedDay') == item['display_date']
+    assert isinstance(meta.get('teacherOverrideApplied'), bool)
+    assert isinstance(meta.get('defaultSelection'), bool)
+# Forbidden kinds stay out.
+assert not any('Quiz' in a['title'] or 'Investigation' in a['title']
+               or 'Classroom Practice' in a['title'] for a in assignments)
 
 for item in assessments():
     meta = item['selection_metadata']
@@ -502,7 +504,7 @@ announcements=packet['announcements']
 assert announcements
 assert not any(item['title']=='RM4: Fluency Checkout 14' for item in announcements)
 assert any(item['title']=='SM5: Written Assessment 18' and item['coverage_status']=='provided' for item in announcements)
-assert any(item['title']=='RM4: Spelling Test 6' and item['coverage_status']=='missing' for item in announcements)
+assert any(item['title']=='RM4: Spelling Test 6 - Announcement' and item['coverage_status']=='missing' for item in announcements)
 assert any(item['title']=='HIST4: Assessment 1' for item in announcements)
 assert not any(item['subject']=='science' for item in announcements)
 assert all(item['teacher_approval_required'] for item in announcements)

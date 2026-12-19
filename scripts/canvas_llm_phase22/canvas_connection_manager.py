@@ -373,6 +373,7 @@ class MockPhase22CanvasClient:
         title: str | None = None,
         message: str | None = None,
         published: bool | None = None,
+        delayed_post_at: str | None = None,
     ) -> dict[str, Any]:
         _validate_course(course_id)
         stored = self.get_announcement(course_id, topic_id)
@@ -382,6 +383,8 @@ class MockPhase22CanvasClient:
             stored['message'] = message
         if published is not None:
             stored['published'] = published
+        if delayed_post_at is not None:
+            stored['delayed_post_at'] = delayed_post_at
         return stored
 
     def delete_announcement(self, course_id: int, topic_id: str) -> dict[str, Any]:
@@ -399,6 +402,7 @@ class MockPhase22CanvasClient:
         title: str | None = None,
         body: str | None = None,
         published: bool | None = None,
+        front_page: bool | None = None,
     ) -> dict[str, Any]:
         _validate_course(course_id)
         stored = self.get_page(course_id, page_ref)
@@ -408,6 +412,8 @@ class MockPhase22CanvasClient:
             stored['body'] = body
         if published is not None:
             stored['published'] = published
+        if front_page is not None:
+            stored['front_page'] = front_page
         return stored
 
     def request(self, method: str, path: str, data: dict[str, Any] | None = None) -> Any:
@@ -605,6 +611,7 @@ class Phase22LiveCanvasClient:
         title: str | None = None,
         message: str | None = None,
         published: bool | None = None,
+        delayed_post_at: str | None = None,
     ) -> dict[str, Any]:
         _validate_course(course_id)
         data: dict[str, Any] = {}
@@ -614,6 +621,8 @@ class Phase22LiveCanvasClient:
             data['message'] = message
         if published is not None:
             data['published'] = 'true' if published else 'false'
+        if delayed_post_at is not None:
+            data['delayed_post_at'] = delayed_post_at
         return self.request('PUT', f'/api/v1/courses/{course_id}/discussion_topics/{topic_id}', data=data)
 
     def delete_announcement(self, course_id: int, topic_id: str) -> dict[str, Any]:
@@ -628,6 +637,7 @@ class Phase22LiveCanvasClient:
         title: str | None = None,
         body: str | None = None,
         published: bool | None = None,
+        front_page: bool | None = None,
     ) -> dict[str, Any]:
         _validate_course(course_id)
         data: dict[str, Any] = {}
@@ -637,6 +647,8 @@ class Phase22LiveCanvasClient:
             data['wiki_page[body]'] = body
         if published is not None:
             data['wiki_page[published]'] = 'true' if published else 'false'
+        if front_page is not None:
+            data['wiki_page[front_page]'] = 'true' if front_page else 'false'
         return self.request('PUT', f'/api/v1/courses/{course_id}/pages/{page_ref}', data=data)
 
 

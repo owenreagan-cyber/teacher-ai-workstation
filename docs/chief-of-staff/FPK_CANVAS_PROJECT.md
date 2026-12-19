@@ -93,3 +93,88 @@ SOURCE → PROPOSED → TEACHER_APPROVED → PUBLISHED_VERIFIED
 ## Credential boundary
 
 The Canvas credential lives outside the repo at `~/.config/teacher-ai-workstation/canvas.env` (mode 0600). Never print token contents. Never persist the token into repo files.
+
+## Current operating status (2026-11-14)
+
+The historical audit covering Q1W6–Q2W5 is complete. The permanent weekly workflow has been reconciled with Owen's 2026-11-14 owner policy decisions.
+
+| Item | Path / state | Authority |
+| --- | --- | --- |
+| Weekly production workflow | `docs/programs/canvas-llm/weekly-canvas-production-workflow-2026-2027.md` | OWNER_APPROVED_POLICY (reconciled rules) + PROPOSED_STANDARD (open items) |
+| Machine-readable workflow | `docs/programs/canvas-llm/weekly-canvas-production-workflow-2026-2027.json` | OWNER_APPROVED_POLICY (reconciled rules) + PROPOSED_STANDARD (open items) |
+| Historical audit | `.local/canvas-llm/weekly-consistency-audit-q1w6-q2w5/` | LIVE_CANVAS_OBSERVED |
+| Open owner decisions | `.local/canvas-llm/weekly-consistency-audit-q1w6-q2w5/unresolved-decisions.json` | UNRESOLVED |
+| Q2W6 preview (not deployed) | `.local/canvas-llm/q2w6-build-preview/` | LOCAL_PREVIEW |
+
+Operating notes:
+
+- The audit confirms the six course IDs and Owen's Reagan sections. Homeroom remains 26429; 26427 is retired and unused.
+- The reconciled rules below are binding owner policy. Remaining open items are limited to subtitle form, Reading/Spelling sub-headings, historical gaps, page-vs-pacing intent, and the monthly cadence config.
+- Homeroom newsletter cadence is **weekly**, owner-approved 2026-11-14. `agenda-page-rules.json` and `canvas-course-mappings.json` were reconciled to `weekly`. Legacy Phase 22/23/24 monthly newsletter demos remain monthly fixtures and are not the standardized weekly path.
+- The Homeroom Q2W6 newsletter page is to become the Homeroom front page when Q2W6 is deployed, subject to the normal deployment approval gate.
+- No Canvas writes were performed by the audit. Q2W6 remains undeployed.
+
+### Owner policy reconciliation (2026-11-17)
+
+Recorded authority: `OWNER_APPROVED_POLICY`. Supersedes the 2026-11-14 tests-only restriction for pacing-derived Math/Reading work.
+
+| Policy | Rule |
+| --- | --- |
+| Gradebook assignments | Tests/assessments explicitly identified in the approved pacing and teacher-reviewed WeeklyPlan. Also auto-prepare pacing-derived Math homework, Math classwork, Reading workbook classwork, and Reading comprehension work as 100-point percent on-paper assignments due the same instructional day at 11:59 PM ET. Preparation is not publication; teacher approval and live readback remain mandatory. Quizzes, chapter activities, worksheets, investigations, projects, ordinary practice, Language Arts classroom practice, Science chapter work/quizzes, History activities, and unknown/ambiguous objects stay agenda-only unless Owen explicitly approves a matching structured request. |
+| Spelling | Dual-course set: `RM4: Spelling Test N - Assessment` and `RM4: Spelling Test N - Announcement` in 26442; `ELA4A Spelling Test N - Assessment` in 28171. No spelling announcement in Language Arts. Historical LA spelling assessments are accepted and not repaired. |
+| Weekly announcements | Every active subject gets one weekly agenda announcement: recap, preview, message directing families to the updated page, complete verified agenda, closing. Friday 4:00 PM ET or the prior instructional day. |
+| At Home | Math and Reading include unfinished-classwork instructions where established and exact assigned homework where supported. LA/Science/History omit At Home when no homework exists. Never invent homework. |
+| Homeroom newsletter | The weekly newsletter is both the weekly Homeroom agenda page and the family announcement, using the same approved content. Update the existing page in place and make it the Homeroom front page when deployed. |
+| Missed Friday deadline | ASAP delivery, owner-approved 2026-11-15: 08:00–19:59:59 publish immediately after deployment authorization; before 08:00 schedule 08:00 same day; 20:00+ schedule 08:00 next day. Weekly subjects and Homeroom only; assessment notices keep their separate 4:00 PM policy. |
+
+Hardening (2026-11-14):
+
+- Every production assignment entrypoint is gated: Phase 3 planners, Phase 22 spec builder and draft generator, Phase 22 live writer, Phase 23 packet builder, Phase 26 manifest/readiness/export, and the `canvas-week` / `canvas-launch` wrappers.
+- The Boolean-only override was removed. An owner override requires a structured approval record with owner identity, request ID, course, assignment type/title, APPROVED status, timestamp, and optional expiry/revocation. Missing or mismatched fields fail closed.
+- Homeroom cadence was reconciled to `weekly` in `agenda-page-rules.json` and `canvas-course-mappings.json`.
+- Executable gate: `scripts/canvas_llm_phase3/assignment_policy.py`, delegated from `pacing_routing.auto_create_allowed`.
+- ASAP scheduler: `scripts/canvas_llm_phase3/announcement_scheduling.py`; regression test `tests/canvas-llm-asap-scheduling-test.sh`.
+- Regression test: `tests/canvas-llm-workflow-assignment-policy-test.sh` (scoped Math/Reading policy, 100-point invariants, structured override, dual-course spelling, duplicate/semantic handling, every entrypoint, Homeroom cadence, weekly announcements).
+
+## Announcement Lifecycle & Delivery Verification
+
+Canonical lifecycle: `DRAFT → TEACHER_APPROVED → SCHEDULED_PENDING → RELEASE_TIME_ELAPSED → POSTED_VERIFIED | DELIVERY_UNVERIFIED`, plus `FAILED` and `CANCELLED`.
+
+- A scheduled announcement is `published=true` with a future `delayed_post_at`; that is not delivery.
+- `posted_at == created_at` on a future-scheduled announcement is not evidence of early publication.
+- On release, Canvas rewrites `posted_at` (and `last_reply_at`) to the actual release instant and retains `delayed_post_at`. `release_observed` records that transition when a fresh GET, content check, and identity check all pass.
+- `release_observed` is informational. It records the intended release time, actual `posted_at`, delta in seconds, and source (`CANVAS_POSTED_AT_TRANSITION`). It never promotes `DELIVERY_UNVERIFIED` to `POSTED_VERIFIED`.
+- Canvas returns future-scheduled announcements to course administrators. Admin active-feed membership is not proof of student visibility.
+- After the intended release time, Chief requires a fresh GET. Canvas publication and student visibility are reported separately. `DELIVERY_UNVERIFIED` remains unless an authoritative student-visibility signal exists; Chief never manufactures `POSTED_VERIFIED`.
+- Published announcements may reject `published=false`; do not toggle published or delete/recreate to repair scheduling without owner authorization.
+- Canvas file links are normalized for semantic comparison (`/files/ID` ≡ `/courses/COURSE/files/ID`), with exact file ID, course, and accessibility checks.
+- Write ledgers separate successful, rejected, unknown, total attempts, and GET requests. Missing status is `UNKNOWN`, never invented.
+
+Implementation: `scripts/canvas_llm_intake/scheduling.py`, `scripts/canvas_llm_intake/announcement_verification.py`, `scripts/canvas_llm_intake/write_ledger.py`.
+Contract: `docs/programs/canvas-llm/weekly-canvas-production-workflow-2026-2027.md` §12.1 and the JSON `announcementLifecycle`.
+Q2W6 evidence: `.local/canvas-llm/q2w6-deployment/` (Reading reminder `168496`, Math reminder `168497`; historical only).
+
+Q2W6 historical reconciliation (raw snapshots unchanged):
+
+| Reminder | Course | Intended release | `posted_at` | Canvas publication | Student visibility | Lifecycle |
+| --- | ---: | --- | --- | --- | --- | --- |
+| Reading `168496` | 26442 | `2026-11-15T21:00:00Z` | `2026-11-15T21:00:01Z` | CONFIRMED | UNVERIFIED | `DELIVERY_UNVERIFIED` |
+| Math `168497` | 26404 | `2026-11-15T21:00:00Z` | `2026-11-15T21:00:01Z` | CONFIRMED | UNVERIFIED | `DELIVERY_UNVERIFIED` |
+
+### Announcement Monitor
+
+Run `bin/chief-of-staff --announcement-status` for a read-only announcement lifecycle report.
+
+- Reads `.local/canvas-llm/announcement-monitor/records.json`.
+- Checks future announcements only inside a 24-hour horizon, at most once per 15 minutes.
+- After release, performs a fresh GET; rechecks at most hourly.
+- Uses 2 bounded retries (3 attempts) and surfaces persistent errors. Retries and duplicate listings are counted in `Canvas GET requests`.
+- Reports the eight lifecycle states and, separately, Canvas publication (`CONFIRMED` / `NOT DUE` / `NOT CONFIRMED`), release observation (`YES`/`NO` with delta), student visibility (`INDEPENDENTLY VERIFIED` / `NOT INDEPENDENTLY VERIFIED`), content integrity, and lifecycle.
+- `release_observed` is publication evidence only. It does not establish that a student can see the announcement. It fails closed when `published` is not explicitly true, when `posted_at` is in the future or earlier than the intended release, or when identity/content evidence is missing.
+- Duplicate-check contract: identity requires exactly one inventory row with the expected ID and exactly one with the expected title (same row, correct course). A successful empty listing means zero duplicates but does not verify identity. An HTTP or transport failure, malformed listing entry, or unverified identity raises `CanvasTransportError`/reports a verification error, blocks release observation, and never prints `Verification errors: none`.
+- Retry policy: transport failures, `408`, `429`, and `5xx` get bounded retries (2 retries, 3 attempts); permanent `4xx` errors are attempted once. Every attempt is counted in `Canvas GET requests`.
+- `DELIVERY_UNVERIFIED` means release time passed but teacher/admin credentials cannot establish student visibility. It is not a failure.
+- Missing objects, title/content/timestamp drift, duplicate identity, and repeated errors surface as `FAILED` with evidence. No automatic repair.
+- Q2W6 reminder records are seeded (`168496`, `168497`) and reference snapshots are written separately from deployment write history.
+
+The existing Friday scheduler was not modified. A proposed weekday 07:00/13:00 plus release-aware schedule requires Owen's approval before installation.

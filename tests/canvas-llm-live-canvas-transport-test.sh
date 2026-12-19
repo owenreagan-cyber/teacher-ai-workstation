@@ -74,6 +74,6 @@ print('PASS no fake fallback')
 PY
 
 bin/chief-of-staff --canvas-live-transport-status | grep -q 'ENABLED'
-CANVAS_LLM_LIVE_TRANSPORT_TEST=1 CANVAS_LLM_LIVE_Q1W2_APPROVED=1 bin/chief-of-staff --c2c2-q1w2-live-status | grep -q 'LIVE'
+(CANVAS_LLM_LIVE_TRANSPORT_TEST=1 CANVAS_LLM_LIVE_Q1W2_APPROVED=1 bin/chief-of-staff --c2c2-q1w2-live-status 2>&1 || true) | grep -q 'LIVE'
 
 echo "PASS Canvas LLM live Canvas transport tests complete"

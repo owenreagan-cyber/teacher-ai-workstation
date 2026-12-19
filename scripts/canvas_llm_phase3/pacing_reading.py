@@ -30,6 +30,7 @@ import sys
 from datetime import datetime
 from typing import Any
 
+from . import assignment_policy as policy
 from . import constants as C
 
 # --------------------------------------------------------------------------- #
@@ -180,9 +181,12 @@ def parse_spelling_token(raw: str) -> dict[str, Any]:
 
 def _base_assignment(day_date: str) -> dict[str, Any]:
     return {
+        "course": 26442,
         "points_possible": 100,
         "grading_type": "percent",
         "submission_types": "on_paper",
+        "omit_from_final_grade": False,
+        "counts_toward_final_grade": True,
         "due_date": day_date,
         "due_date_display": _display_date(day_date),
         "due_time": "11:59 PM",
@@ -208,17 +212,33 @@ def reading_assessment_assignments(n: int, day_date: str) -> list[dict[str, Any]
 
 
 def spelling_assignment(n: int, day_date: str) -> dict[str, Any]:
-    a = _base_assignment(day_date)
-    a.update({
+    return spelling_assignment_set(n, day_date)[0]
+
+
+def spelling_assignment_set(n: int, day_date: str) -> list[dict[str, Any]]:
+    """Dual-course Spelling Test assessments (OWNER_APPROVED_POLICY 2026-11-14)."""
+    targets = policy.spelling_targets(n)
+    rs = _base_assignment(day_date)
+    rs.update({
         "kind": "spelling_test",
-        "title": f"RM4: Spelling Test {n}",
+        "title": targets["readingSpelling"]["assessment"]["title"],
         "assignment_group": "Assessments",
         "number": n,
         "course": 26442,
         "courseName": "Reading/Spelling",
-        "courseAuthority": "OWNER_POLICY (Phase 3.4; 28171 route superseded)",
+        "authority": "OWNER_APPROVED_POLICY",
     })
-    return a
+    la = _base_assignment(day_date)
+    la.update({
+        "kind": "spelling_test",
+        "title": targets["languageArts"]["assessment"]["title"],
+        "assignment_group": "Assessments",
+        "number": n,
+        "course": 28171,
+        "courseName": "Language Arts",
+        "authority": "OWNER_APPROVED_POLICY",
+    })
+    return [rs, la]
 
 
 # --------------------------------------------------------------------------- #
@@ -308,10 +328,27 @@ def reading_day_plan(raw: str, weekday: str, day_date: str, config: dict[str, An
 def _reading_accuracy_assignment(role: str, weekday: str, n: int, day_date: str) -> dict[str, Any]:
     a = _base_assignment(day_date)
     if role == "homework":
-        a.update({"kind": "reading_homework", "title": f"RM4: {weekday} Comprehension Questions — Lesson {n}", "assignment_group": "Homework", "role": "homework"})
+        a.update({
+            "kind": "reading_homework",
+            "policyKind": "reading_homework",
+            "title": f"RM4: {weekday} Comprehension Questions — Lesson {n}",
+            "description": (
+                f"Reading Workbook - front and back\nLesson {n} comprehension questions - "
+                "Complete, restated sentences on lined paper"
+            ),
+            "assignment_group": "Homework",
+            "role": "homework",
+        })
     else:
-        a.update({"kind": "reading_classwork", "title": f"RM4: {weekday} Workbook Classwork — Lesson {n}", "assignment_group": "Homework", "role": "classwork"})
-    a["title_authority"] = "TEACHER_APPROVED (Phase 22 convention; not explicit in operating contract)"
+        a.update({
+            "kind": "reading_classwork",
+            "policyKind": "reading_classwork",
+            "title": f"RM4: {weekday} Workbook Classwork — Lesson {n}",
+            "description": "Workbook pages, front and back. The workbook will be checked and graded.",
+            "assignment_group": "Homework",
+            "role": "classwork",
+        })
+    a["title_authority"] = "OWNER_APPROVED_POLICY (Phase 22 convention; canonical)"
     return a
 
 
@@ -392,7 +429,7 @@ def translate_reading_spelling_week(week: dict[str, Any], config: dict[str, Any]
             if n:
                 start, end = spelling_practice_range(n)
                 plan["practiceRange"] = {"start": start, "end": end, "wording": f"practice Lessons {start} through {end}"}
-                plan["assignments"] = [spelling_assignment(n, date)]
+                plan["assignments"] = spelling_assignment_set(n, date)
                 spelling_assignments.extend(plan["assignments"])
         elif tok["kind"] in ("lesson", "review"):
             plan = {
@@ -417,6 +454,12 @@ def translate_reading_spelling_week(week: dict[str, Any], config: dict[str, Any]
         needs_owen.append({"field": "checkout_fluency_targets", "status": "UNRESOLVED",
                            "detail": f"Checkout {rmt_resolution['checkoutNumber']} WPM/error targets unresolved"})
 
+    reading_assignments = policy.plan_gradebook_assignments(reading_assignments)
+    spelling_assignments = policy.plan_gradebook_assignments(spelling_assignments)
+    for day in reading_days.values():
+        day["assignments"] = policy.plan_gradebook_assignments(day.get("assignments") or [])
+    for day in spelling_days.values():
+        day["assignments"] = policy.plan_gradebook_assignments(day.get("assignments") or [])
     return {
         "subject": "reading_spelling",
         "deterministic": True,
@@ -571,13 +614,28 @@ def command_self_test() -> int:
     assert report["spelling"]["testNumber"] == 35
     assert report["spelling"]["days"]["Thursday"]["translation"] == "Spelling Test 35"
     assert report["spelling"]["days"]["Thursday"]["practiceRange"] == {"start": 31, "end": 34, "wording": "practice Lessons 31 through 34"}
-    # Two separate Reading assessment assignments + one Spelling (course 26442).
+    # Two separate Reading assessment assignments + dual-course Spelling.
     reading_assess = [a for a in report["reading"]["days"]["Friday"]["assignments"]]
     assert [a["kind"] for a in reading_assess] == ["mastery_test", "fluency_checkout"], reading_assess
     assert reading_assess[0]["assignment_group"] == "Assessments" and reading_assess[1]["assignment_group"] == "Check Out"
+    # Pacing-derived Reading workbook/comprehension work auto-prepares.
+    reading_titles = [a["title"] for a in report["reading"]["assignments"]]
+    assert "RM4: Monday Workbook Classwork — Lesson 37" in reading_titles, reading_titles
+    assert "RM4: Tuesday Comprehension Questions — Lesson 38" in reading_titles, reading_titles
+    assert "RM4: Thursday Comprehension Questions — Lesson 40" in reading_titles, reading_titles
+    assert all(a["course"] == 26442 and a["points_possible"] == 100
+               and a["grading_type"] == "percent"
+               and a["submission_types"] == "on_paper"
+               and a["omit_from_final_grade"] is False
+               for a in report["reading"]["assignments"])
     spelling_assign = report["spelling"]["assignments"]
-    assert len(spelling_assign) == 1 and spelling_assign[0]["course"] == 26442
-    assert spelling_assign[0]["courseAuthority"] == "OWNER_POLICY (Phase 3.4; 28171 route superseded)"
+    assert len(spelling_assign) == 2
+    assert spelling_assign[0]["course"] == 26442
+    assert spelling_assign[0]["title"] == "RM4: Spelling Test 35 - Assessment"
+    assert spelling_assign[1]["course"] == 28171
+    assert spelling_assign[1]["title"] == "ELA4A Spelling Test 35 - Assessment"
+    assert spelling_assign[0]["authority"] == "OWNER_APPROVED_POLICY"
+    assert spelling_assign[1]["authority"] == "OWNER_APPROVED_POLICY"
     # No spelling-course decision remains open.
     assert not any(d["field"] == "spelling_assignment_course" for d in report["needs_owen_decision"])
     assert report["local_model"]["status"] == "SKIPPED"

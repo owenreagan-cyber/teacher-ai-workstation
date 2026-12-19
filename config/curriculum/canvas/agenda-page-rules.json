@@ -78,8 +78,11 @@
       "inactivePolicy": "untouched"
     },
     "homeroomNewsletterCadence": {
-      "status": "owner-confirmed",
-      "cadence": "monthly"
+      "status": "owner-approved",
+      "cadence": "weekly",
+      "authority": "OWNER_APPROVED_POLICY",
+      "approvedAt": "2026-11-14",
+      "note": "Weekly rolling Homeroom newsletter in the existing QxWx page slot; supersedes the earlier monthly record."
     }
   }
 }

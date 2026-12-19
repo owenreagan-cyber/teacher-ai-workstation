@@ -298,7 +298,23 @@ def test_weekly_release_hashes_homeroom_page_and_five_targets():
             staged = root / "q2w5"
             assignments = json.loads((staged / "drafts" / "assignments.json").read_text())
             titles = [item["title"] for item in assignments]
-            assert len(assignments) == 9, titles
+            assert len(assignments) == 10, titles
+            assert set(titles) == {
+                "SM5: Lesson 46 Homework",
+                "SM5: Written Assessment 8",
+                "SM5: Fact Assessment 8",
+                "SM5: Lesson 47 Classwork",
+                "RM4: Tuesday Comprehension Questions \u2014 Lesson 55",
+                "RM4: Thursday Comprehension Questions \u2014 Lesson 57",
+                "RM4: Monday Workbook Classwork \u2014 Lesson 54",
+                "RM4: Spelling Test 55 - Assessment",
+                "ELA4A Spelling Test 55 - Assessment",
+                "ELA4: Chapter 7 Test",
+            }, titles
+            assert all(item["points_possible"] == 100 for item in assignments)
+            assert all(item["grading_type"] == "percent" for item in assignments)
+            assert all("on_paper" in item["submission_types"] for item in assignments)
+            assert all(item["omit_from_final_grade"] is False for item in assignments)
             assert titles.count("ELA4: Chapter 7 Test") == 1
             assert not any("Checkup" in title for title in titles)
             announcements = json.loads((staged / "drafts" / "announcements.json").read_text())
@@ -479,6 +495,7 @@ def test_owner_time_propagates_and_invalid_times_stay_blocked():
 
 def test_blocked_direct_execution_performs_zero_canvas_writes():
     from scripts.canvas_llm_deploy.client import FakeDeployClient
+    from scripts.canvas_llm_deploy import ledger as deploy_ledger
     from scripts.canvas_llm_rollover import rollover
 
     def _run(manifest):
@@ -519,8 +536,18 @@ def test_blocked_direct_execution_performs_zero_canvas_writes():
         {**base, "assessment_reminders": [{"title": "Resource", "course_id": 26404, "content_status": "PARTIAL", "message": "x"}]},
         {**base, "homeroom_announcement": {"title": "News", "course_id": 26429, "page_id": 1, "schedule_state": "FUTURE_SCHEDULED", "delayed_post_at": "2026-11-08T21:00:00Z", "approval_state": "APPROVED", "publication_dependency": "MISSING", "message": "<p>x</p>"}},
     ]
-    for manifest in cases:
-        _run(manifest)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        original_deploy = deploy_ledger.DEPLOY_ROOT
+        original_staging = intake_manifest.staging_dir
+        deploy_ledger.DEPLOY_ROOT = root / "deployments"
+        intake_manifest.staging_dir = lambda q, w: root / f"q{q}w{w}"
+        try:
+            for manifest in cases:
+                _run(manifest)
+        finally:
+            deploy_ledger.DEPLOY_ROOT = original_deploy
+            intake_manifest.staging_dir = original_staging
 
 
 def test_coordinator_readback_rejects_wrong_announcement_and_accepts_scheduled():

@@ -93,11 +93,15 @@ def main() -> int:
     check("Reading groups distinct", [a["assignment_group"] for a in reading_assess] == ["Assessments", "Check Out"])
     check("Reading never merges gradebook items", len({a["title"] for a in reading_assess}) == 2)
 
-    # --- Spelling assignment course conflict fails closed ---
+    # --- Spelling assignment course conflict resolves to dual-course set ---
     spelling_assign = report["spelling"]["assignments"]
-    check("one Spelling assignment", len(spelling_assign) == 1)
-    check("Spelling assignment course = 26442", spelling_assign[0]["course"] == 26442)
-    check("Spelling cannot route to 28171", spelling_assign[0]["course"] != 28171)
+    check("dual-course Spelling assignments", len(spelling_assign) == 2)
+    check("Spelling Reading assignment course = 26442", spelling_assign[0]["course"] == 26442)
+    check("Spelling Language Arts assignment course = 28171", spelling_assign[1]["course"] == 28171)
+    check("Spelling Reading title is canonical",
+          spelling_assign[0]["title"] == "RM4: Spelling Test 35 - Assessment")
+    check("Spelling LA title is canonical",
+          spelling_assign[1]["title"] == "ELA4A Spelling Test 35 - Assessment")
     check("no spelling-course decision remains open", not any(d["field"] == "spelling_assignment_course" for d in report["needs_owen_decision"]))
 
     # --- Spelling test gating ---

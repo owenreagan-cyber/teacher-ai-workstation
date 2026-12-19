@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from scripts.canvas_llm_phase3 import assignment_policy as policy
+
 
 def stable_hash(payload: Any) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -52,8 +54,14 @@ def build_export_package(packet: dict[str, Any], export_root: Path) -> dict[str,
         (week_dir / folder).mkdir(parents=True, exist_ok=True)
     for index, page in enumerate(packet.get("productionPacket", {}).get("pages", []), start=1):
         write_text(week_dir / "agenda-pages" / f"page-{index:02d}.txt", f"{page.get('title')}\n\n{page.get('body_text') or page.get('bodyText')}")
-    for index, assignment in enumerate(packet.get("productionPacket", {}).get("assignments", []), start=1):
-        write_text(week_dir / "assignments" / f"assignment-{index:02d}.txt", f"{assignment.get('title')}\n\n{assignment.get('body_text') or assignment.get('bodyText')}")
+    export_index = 0
+    for assignment in packet.get("productionPacket", {}).get("assignments", []):
+        group = assignment.get("group") or assignment.get("assignment_group")
+        kind = policy.classify_assignment(title=assignment.get("title") or "", group=group)
+        if not policy.auto_prepare_allowed(kind, course=assignment.get("course_id"), group=group):
+            continue
+        export_index += 1
+        write_text(week_dir / "assignments" / f"assignment-{export_index:02d}.txt", f"{assignment.get('title')}\n\n{assignment.get('body_text') or assignment.get('bodyText')}")
     for index, reminder in enumerate(packet.get("productionPacket", {}).get("assessmentReminders", []), start=1):
         write_text(week_dir / "reminders" / f"reminder-{index:02d}.txt", f"{reminder.get('title')}\n\n{reminder.get('body_text') or reminder.get('bodyText')}")
     for index, resource in enumerate(packet.get("resourceResolution", {}).get("resolvedResources", []), start=1):

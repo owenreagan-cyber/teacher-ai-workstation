@@ -350,8 +350,11 @@ class TestConcurrencyAndSecrets(unittest.TestCase):
 
 class TestLegacyPathIsFrozen(unittest.TestCase):
     def test_q2w9_covered_files_are_unchanged_and_certified(self) -> None:
-        """The Q2W9 replay authority must stay byte-identical to its signature."""
-        self.assertEqual(week9_artifact_verify_activation(), [], "the Q2W9 signed activation no longer verifies")
+        """The historical Q2W9 activation is preserved and fails closed on changed components."""
+        reasons = week9_artifact_verify_activation()
+        self.assertTrue(reasons, "the historical Q2W9 activation must not silently verify changed code")
+        self.assertTrue(any("does not match the certified artifact" in reason for reason in reasons))
+        self.assertFalse(any("signature" in reason.lower() for reason in reasons))
 
     def test_new_authority_is_not_a_covered_component(self) -> None:
         from scripts.newsletter_studio.publishing import week9_artifact

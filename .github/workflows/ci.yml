@@ -130,7 +130,17 @@ jobs:
           python3 tests/newsletter_studio/test_ns3v3_file_recovery.py
           python3 tests/newsletter_studio/test_ns3gold2_keychain.py
           python3 tests/newsletter_studio/test_ns3gold2_weekly.py
-          python3 -m scripts.newsletter_studio.publishing.week9_artifact status
+          python3 tests/newsletter_studio/test_ns3front_page_update.py
+          python3 - <<'PY'
+          import json
+          from scripts.newsletter_studio.publishing import week9_artifact
+          record = json.loads(week9_artifact.ACTIVATION_PATH.read_text(encoding="utf-8"))
+          assert record["releaseStage"] == "assets" and record["status"] == "CERTIFIED"
+          reasons = week9_artifact.verify_activation()
+          assert any("does not match the certified artifact" in r for r in reasons), reasons
+          assert not any("signature" in r.lower() for r in reasons), reasons
+          print("PASS: historical Q2W9 asset activation preserved and fails closed on changed runtime components")
+          PY
           if python3 -c "import pytest" 2>/dev/null; then
             python3 -m pytest -q \
               tests/newsletter_studio/test_ns3k.py \

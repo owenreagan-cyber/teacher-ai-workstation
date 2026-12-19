@@ -51,6 +51,7 @@ SCOPE_ORDER = (
     live.COURSE_FOLDER_CREATE,
     live.COURSE_FILE_UPLOAD,
     live.PAGE_BODY_UPDATE,
+    live.FRONT_PAGE_BODY_UPDATE,
     live.FRONT_PAGE_SELECTION,
     live.ASSIGNMENT_CREATE,
     live.ANNOUNCEMENT_CREATE,
@@ -203,7 +204,7 @@ class Operation:
 def operation_from_descriptor(descriptor: dict[str, Any], payload: Any) -> Operation:
     scope = str(descriptor["scope"])
     target = dict(descriptor.get("target") or {})
-    if scope == live.PAGE_BODY_UPDATE:
+    if scope in (live.PAGE_BODY_UPDATE, live.FRONT_PAGE_BODY_UPDATE):
         digest = sha_text(str(payload))
     elif scope == live.COURSE_FILE_UPLOAD:
         digest = hashlib.sha256(payload).hexdigest() if isinstance(payload, (bytes, bytearray)) else sha_payload({})
@@ -426,6 +427,38 @@ class Week9LiveRelease:
             if live.semantic_page_match(body, op.payload):
                 return ALREADY_SATISFIED
             return PENDING
+        if op.scope == live.FRONT_PAGE_BODY_UPDATE:
+            target = op.target
+            page = self.canvas.get_page(op.courseId, str(target["pageId"]))
+            front = self.canvas.get_front_page(op.courseId)
+            page_id = str(page.get("page_id") or page.get("id") or "")
+            front_id = str(front.get("page_id") or front.get("id") or "")
+            if (
+                page_id != str(target["pageId"])
+                or front_id != str(target["pageId"])
+                or str(page.get("url") or "") != str(target["slug"])
+                or str(page.get("title") or "") != str(target["title"])
+                or page.get("published") is not bool(target.get("published"))
+                or page.get("front_page") is not bool(target.get("frontPage"))
+                or front_id != page_id
+            ):
+                raise ReleaseBlocked(
+                    "front page identity/state changed; refusing a speculative body update",
+                    code="FRONT_PAGE_CONFLICT",
+                )
+            if page.get("locked_for_user") is True:
+                raise ReleaseBlocked("front page is locked for editing", code="PAGE_LOCKED")
+            body = str(page.get("body") or "")
+            if sha_text(body) == op.payloadSha256:
+                return ALREADY_SATISFIED
+            if live.semantic_page_match(body, op.payload):
+                return ALREADY_SATISFIED
+            if str(target.get("beforeSha256") or "") and sha_text(body) != str(target["beforeSha256"]):
+                raise ReleaseBlocked(
+                    "live front page body no longer matches the approved before-state",
+                    code="FRONT_PAGE_BEFORE_STATE_CHANGED",
+                )
+            return PENDING
         if op.scope == live.COURSE_FILE_UPLOAD:
             try:
                 expected_folder = self.canvas.resolve_folder_id(
@@ -590,6 +623,33 @@ class Week9LiveRelease:
         if op.scope == live.PAGE_BODY_UPDATE:
             page = self.canvas.get_page(op.courseId, str(op.target["pageId"]))
             return sha_text(str(page.get("body") or ""))
+        if op.scope == live.FRONT_PAGE_BODY_UPDATE:
+            target = op.target
+            page = self.canvas.get_page(op.courseId, str(target["pageId"]))
+            front = self.canvas.get_front_page(op.courseId)
+            page_id = str(page.get("page_id") or page.get("id") or "")
+            front_id = str(front.get("page_id") or front.get("id") or "")
+            if (
+                page_id != str(target["pageId"])
+                or front_id != str(target["pageId"])
+                or str(page.get("url") or "") != str(target["slug"])
+                or str(page.get("title") or "") != str(target["title"])
+                or page.get("published") is not bool(target.get("published"))
+                or page.get("front_page") is not bool(target.get("frontPage"))
+            ):
+                raise ReleaseBlocked(
+                    "front page identity/state changed before capability issuance",
+                    code="FRONT_PAGE_CONFLICT",
+                )
+            if page.get("locked_for_user") is True:
+                raise ReleaseBlocked("front page is locked for editing", code="PAGE_LOCKED")
+            current = sha_text(str(page.get("body") or ""))
+            if current != str(target.get("beforeSha256") or ""):
+                raise ReleaseBlocked(
+                    "front page before-state does not match the approved target",
+                    code="BEFORE_STATE_MISMATCH",
+                )
+            return current
         if op.scope in (live.FRONT_PAGE_SELECTION, live.FRONT_PAGE_RESTORE):
             current = self.canvas.get_front_page(op.courseId)
             return sha_text(str(current.get("page_id") or current.get("id") or ""))
@@ -705,6 +765,16 @@ class Week9LiveRelease:
                     writeAttempted=False, claimReleased=released, markerRemoved=marker_removed,
                 )
                 raise
+            if getattr(exc, "definitive_post_write", False):
+                # The write response was received but an independent readback
+                # proved an invariant violated (for example a moved Front Page).
+                # This is a definitive FAILED result, never an auto-repair.
+                self.ledger.record(
+                    op.descriptorId, FAILED, scope=op.scope,
+                    errorCode=getattr(exc, "code", type(exc).__name__), writeAttempted=True,
+                    definitivePostWrite=True,
+                )
+                raise
             # The mutating request was sent. Whether Canvas applied it is now
             # unknown; record UNKNOWN and require manual reconciliation.
             self.ledger.record(
@@ -721,6 +791,8 @@ class Week9LiveRelease:
         target = op.target
         if op.scope == live.PAGE_BODY_UPDATE:
             return self.canvas.update_page_body(op.courseId, str(target["pageId"]), str(op.payload))
+        if op.scope == live.FRONT_PAGE_BODY_UPDATE:
+            return self.canvas.update_front_page_body(op.courseId, str(target["pageId"]), str(op.payload))
         if op.scope == live.FRONT_PAGE_SELECTION:
             return self.canvas.select_front_page(
                 op.courseId, str(target["pageId"]), expected_previous_id=str(target["previousFrontPageId"]),

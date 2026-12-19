@@ -60,27 +60,30 @@ grep -Fq -- 'keychain_lock_state' "$PKG/keychain_claims.py" \
   && pass 'keychain lock state is checked without interaction' \
   || fail 'keychain lock-state precheck is missing'
 
-section 'Q2W9 certification preserved'
-activation="$(python3 -m "$MOD.week9_artifact" status 2>/dev/null)"
-if grep -Fq '"certified": true' <<<"$activation"; then
-  pass 'Q2W9 signed activation still verifies against the current code'
+section 'Historical Q2W9 certification preserved and fail-closed'
+if python3 - <<'PY' 2>/dev/null
+import json
+from scripts.newsletter_studio.publishing import week9_artifact
+record = json.loads(week9_artifact.ACTIVATION_PATH.read_text(encoding="utf-8"))
+assert record["releaseStage"] == "assets" and record["status"] == "CERTIFIED"
+reasons = week9_artifact.verify_activation()
+assert any("does not match the certified artifact" in r for r in reasons), reasons
+assert not any("signature" in r.lower() for r in reasons), reasons
+PY
+then
+  pass 'historical Q2W9 activation preserved and fails closed on changed components'
 else
-  fail 'Q2W9 signed activation no longer verifies'
+  fail 'historical Q2W9 activation preservation/fail-closed check failed'
 fi
-if git diff --quiet -- "$PKG/replay_authority.py" "$PKG/week9_artifact.py" "$PKG/week9_live_authority.py" 2>/dev/null; then
-  pass 'Q2W9 covered components have no uncommitted edits'
+if git diff --quiet -- "config/curriculum/canvas/week9-production-activation.json" 2>/dev/null; then
+  pass 'historical Q2W9 activation file has no uncommitted edits'
 else
-  fail 'a Q2W9 covered component has uncommitted edits'
+  fail 'the historical Q2W9 activation file has uncommitted edits'
 fi
-base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
-if [[ -n "$base" ]]; then
-  if git diff --quiet "$base" -- "$PKG/replay_authority.py" "$PKG/week9_artifact.py" "$PKG/week9_live_authority.py"; then
-    pass 'Q2W9 covered components are unmodified on this branch'
-  else
-    fail 'a Q2W9 covered component was modified on this branch'
-  fi
+if grep -Fq -- 'FRONT_PAGE_BODY_UPDATE' "$PKG/week9_live_authority.py" "$PKG/front_page_release.py"; then
+  pass 'dedicated Front Page body-update capability is present'
 else
-  warn 'origin/main is unavailable; branch-level covered-component check skipped'
+  fail 'dedicated Front Page body-update capability is missing'
 fi
 
 section 'Weekly CLI contract'

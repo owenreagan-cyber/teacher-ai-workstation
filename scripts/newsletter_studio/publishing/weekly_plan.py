@@ -71,6 +71,12 @@ TIMEZONE = "America/New_York"
 WEEK_RE = re.compile(r"Q[1-4]W(?:[1-9]|1[0-2])")
 DESCRIPTOR_RE = re.compile(r"[A-Za-z][A-Za-z0-9._:-]{1,80}")
 HEX64_RE = re.compile(r"[a-f0-9]{64}")
+STANDALONE_PLAN_TYPE = "single-page-update"
+STANDALONE_RELEASE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{1,80}")
+PAGE_SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
+STANDALONE_TARGET_FIELDS = (
+    "pageId", "slug", "title", "published", "frontPage", "beforeSha256", "afterSha256",
+)
 
 CALENDAR_PATH = REPO_ROOT / "config" / "curriculum" / "canvas" / "instructional-weeks-2026-2027.json"
 PLAN_ROOT = Path(os.environ.get("NS_WEEK_PLAN_ROOT") or (REPO_ROOT / ".local" / "newsletter-studio" / "week-plans"))
@@ -259,11 +265,145 @@ def _require_hex64(value: Any, field: str, reasons: list[str]) -> None:
         reasons.append(f"{field} must be a 64-character lowercase SHA-256")
 
 
+def validate_standalone_plan(
+    plan: dict[str, Any], *,
+    require_approved: bool = False,
+    public_key_path: str | Path | None = None,
+) -> list[str]:
+    """Validate one standalone special-page release manifest.
+
+    A standalone page is never represented as a weekly agenda page. It binds
+    exactly one approved Front Page body update: exact course, page identity,
+    before-state hash, approved after-state hash, one descriptor, one signed
+    activation path, and one signed owner approval.
+    """
+    reasons: list[str] = []
+    if not isinstance(plan, dict):
+        return ["plan is not a JSON object"]
+    if plan.get("planType") != STANDALONE_PLAN_TYPE:
+        reasons.append(f"planType must be {STANDALONE_PLAN_TYPE}")
+    if plan.get("schemaVersion") != SCHEMA_VERSION:
+        reasons.append(f"schemaVersion must be {SCHEMA_VERSION}")
+    release_id = str(plan.get("week") or "")
+    if not STANDALONE_RELEASE_RE.fullmatch(release_id):
+        reasons.append("week/release identifier is invalid")
+    if str(plan.get("stage") or "") != scope_module.FRONT_PAGE_BODY:
+        reasons.append(f"stage must be {scope_module.FRONT_PAGE_BODY}")
+    status = str(plan.get("status") or "")
+    if status not in (STATUS_DRAFT, STATUS_APPROVED):
+        reasons.append("status must be DRAFT or APPROVED")
+    if str(plan.get("timezone") or TIMEZONE) != TIMEZONE:
+        reasons.append(f"timezone must be {TIMEZONE}")
+    epoch = plan.get("releaseEpoch", 1)
+    if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch != 1:
+        reasons.append("standalone page releaseEpoch must be 1")
+    if plan.get("recoveryEvidenceSha256") not in (None, ""):
+        reasons.append("standalone page release cannot carry recovery evidence")
+    if plan.get("supersedes"):
+        reasons.append("standalone page release cannot supersede an earlier release")
+    if plan.get("assets") not in ([], None):
+        reasons.append("standalone page release cannot declare assets")
+    if plan.get("assignmentUpdates") not in ([], None):
+        reasons.append("standalone page release cannot declare assignment updates")
+    activation_path = str(plan.get("activationPath") or "")
+    if not activation_path or any(ch.isspace() for ch in activation_path):
+        reasons.append("activationPath is required and must not contain whitespace")
+
+    target = plan.get("target")
+    if not isinstance(target, dict) or not target:
+        reasons.append("target is missing")
+        target = {}
+    course_id = target.get("courseId")
+    if isinstance(course_id, bool) or not isinstance(course_id, int) or course_id not in APPROVED_COURSE_IDS:
+        reasons.append(f"target course {course_id!r} is not an approved course")
+    if not str(target.get("pageId") or "").isdigit():
+        reasons.append("target pageId must be numeric")
+    if not PAGE_SLUG_RE.fullmatch(str(target.get("slug") or "")):
+        reasons.append("target slug is invalid")
+    if not str(target.get("title") or "").strip():
+        reasons.append("target title is required")
+    if target.get("published") is not True:
+        reasons.append("target published must be true")
+    if target.get("frontPage") is not True:
+        reasons.append("target frontPage must be true")
+    _require_hex64(target.get("beforeSha256"), "target.beforeSha256", reasons)
+    _require_hex64(target.get("afterSha256"), "target.afterSha256", reasons)
+
+    descriptors = plan.get("descriptors")
+    if not isinstance(descriptors, list) or len(descriptors) != 1:
+        reasons.append("standalone page release requires exactly one descriptor")
+        descriptors = []
+    seen: set[str] = set()
+    for index, entry in enumerate(descriptors):
+        label = f"descriptor[{index}]"
+        if not isinstance(entry, dict):
+            reasons.append(f"{label} is not an object")
+            continue
+        descriptor_id = str(entry.get("descriptorId") or "")
+        if not DESCRIPTOR_RE.fullmatch(descriptor_id):
+            reasons.append(f"{label} descriptorId is invalid")
+        if descriptor_id in seen:
+            reasons.append(f"{label} repeats descriptorId {descriptor_id}")
+        seen.add(descriptor_id)
+        scope = str(entry.get("scope") or "")
+        if scope != authority.FRONT_PAGE_BODY_UPDATE:
+            reasons.append(
+                f"{descriptor_id or label} scope must be {authority.FRONT_PAGE_BODY_UPDATE}; "
+                "generic PAGE_BODY_UPDATE cannot target a Front Page"
+            )
+            continue
+        entry_course = entry.get("courseId")
+        if isinstance(entry_course, bool) or not isinstance(entry_course, int) or entry_course not in APPROVED_COURSE_IDS:
+            reasons.append(f"{descriptor_id or label} course {entry_course!r} is not an approved course")
+        elif entry_course != course_id:
+            reasons.append(f"{descriptor_id or label} course does not match the target course")
+        _require_hex64(entry.get("payloadSha256"), f"{descriptor_id or label} payloadSha256", reasons)
+        if str(entry.get("payloadSha256") or "") != str(target.get("afterSha256") or ""):
+            reasons.append(f"{descriptor_id or label} payloadSha256 must equal target.afterSha256")
+        payload_file = str(entry.get("payloadFile") or "")
+        if not payload_file or Path(payload_file).is_absolute() or ".." in Path(payload_file).parts:
+            reasons.append(f"{descriptor_id or label} payloadFile must be a safe relative path")
+        entry_target = entry.get("target")
+        if not isinstance(entry_target, dict) or not entry_target:
+            reasons.append(f"{descriptor_id or label} target is missing")
+            entry_target = {}
+        for field in STANDALONE_TARGET_FIELDS:
+            if field not in entry_target:
+                reasons.append(f"{descriptor_id or label} target is missing {field}")
+            elif entry_target.get(field) != target.get(field):
+                reasons.append(f"{descriptor_id or label} target.{field} does not match the plan target")
+        for reason in authority._validate_target_shape(scope, entry_target):
+            reasons.append(f"{descriptor_id or label}: {reason}")
+        if str(entry_course) != str(course_id):
+            reasons.append(f"{descriptor_id or label} target course binding mismatch")
+
+    approval = plan.get("ownerApproval")
+    if status == STATUS_APPROVED:
+        if str((approval or {}).get("planSha256") or "") != plan_fingerprint(plan):
+            reasons.append(
+                "ownerApproval.planSha256 does not match the current plan content; "
+                "re-approve after any edit"
+            )
+        reasons.extend(verify_approval(plan, public_key_path=public_key_path))
+    elif require_approved:
+        reasons.append("the plan is not APPROVED by the owner")
+    return reasons
+
+
 def validate_plan(plan: dict[str, Any], *, week: str | None = None, require_approved: bool = False) -> list[str]:
     """Return every structural problem. An empty list means the plan is valid."""
     reasons: list[str] = []
     if not isinstance(plan, dict):
         return ["plan is not a JSON object"]
+    if plan.get("planType") == STANDALONE_PLAN_TYPE:
+        if week is not None:
+            reasons.append(
+                "a standalone special-page plan cannot be validated or published as a weekly plan; "
+                "use front_page_release"
+            )
+            return reasons
+        reasons.extend(validate_standalone_plan(plan, require_approved=require_approved))
+        return reasons
     declared_week = str(plan.get("week") or "")
     if week and declared_week != week:
         reasons.append(f"plan week {declared_week!r} does not match the requested week {week!r}")
@@ -514,6 +654,11 @@ def load_plan(
         plan = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise WeekPlanError("week plan is unreadable", code="WEEK_PLAN_UNREADABLE") from exc
+    if isinstance(plan, dict) and plan.get("planType") == STANDALONE_PLAN_TYPE:
+        raise WeekPlanError(
+            "a standalone special-page plan must use front_page_release, not the weekly publisher",
+            code="WEEK_PLAN_INVALID",
+        )
     if for_approval:
         # Re-approval must work after content edits, which necessarily make the
         # previous approval stale. Validate the content without the envelope.
@@ -522,6 +667,39 @@ def load_plan(
         reasons = validate_plan(probe, week=week)
     else:
         reasons = validate_plan(plan, week=week, require_approved=require_approved)
+    if reasons:
+        raise WeekPlanError("; ".join(reasons), code="WEEK_PLAN_INVALID")
+    return plan, target
+
+
+def load_standalone_plan(
+    path: str | Path,
+    *,
+    require_approved: bool = False,
+    for_approval: bool = False,
+    public_key_path: str | Path | None = None,
+) -> tuple[dict[str, Any], Path]:
+    """Load and validate a standalone special-page release plan."""
+    target = Path(path)
+    if not target.exists():
+        raise WeekPlanError(
+            f"no standalone page plan at {target}",
+            code="WEEK_PLAN_MISSING",
+        )
+    try:
+        plan = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise WeekPlanError("standalone page plan is unreadable", code="WEEK_PLAN_UNREADABLE") from exc
+    if not isinstance(plan, dict):
+        raise WeekPlanError("standalone page plan is malformed", code="WEEK_PLAN_INVALID")
+    if for_approval:
+        probe = {key: value for key, value in plan.items() if key != "ownerApproval"}
+        probe["status"] = STATUS_DRAFT
+        reasons = validate_standalone_plan(probe)
+    else:
+        reasons = validate_standalone_plan(
+            plan, require_approved=require_approved, public_key_path=public_key_path,
+        )
     if reasons:
         raise WeekPlanError("; ".join(reasons), code="WEEK_PLAN_INVALID")
     return plan, target

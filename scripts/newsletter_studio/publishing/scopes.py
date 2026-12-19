@@ -16,6 +16,7 @@ from typing import Any
 from scripts.newsletter_studio.publishing.models import PublishingError
 
 PAGE_BODY_UPDATE = "PAGE_BODY_UPDATE"
+FRONT_PAGE_BODY_UPDATE = "FRONT_PAGE_BODY_UPDATE"
 FRONT_PAGE_SELECTION = "FRONT_PAGE_SELECTION"
 ANNOUNCEMENT_CREATE = "ANNOUNCEMENT_CREATE"
 ANNOUNCEMENT_UPDATE = "ANNOUNCEMENT_UPDATE"
@@ -23,6 +24,7 @@ ANNOUNCEMENT_SCHEDULE = "ANNOUNCEMENT_SCHEDULE"
 ROLLBACK_EXECUTE = "ROLLBACK_EXECUTE"
 
 OPERATION_UPDATE_PAGE_BODY = "UPDATE_PAGE_BODY"
+OPERATION_UPDATE_FRONT_PAGE_BODY = "UPDATE_FRONT_PAGE_BODY"
 OPERATION_SET_FRONT_PAGE = "SET_FRONT_PAGE"
 OPERATION_CREATE_ANNOUNCEMENT = "CREATE_ANNOUNCEMENT"
 OPERATION_UPDATE_ANNOUNCEMENT = "UPDATE_ANNOUNCEMENT"
@@ -36,6 +38,14 @@ SCOPE_DEFINITIONS: dict[str, dict[str, Any]] = {
         "label": "Update the existing weekly page body",
         "legacyScope": "page",
         "ttlMinutes": 8 * 60,
+        "targetBound": True,
+    },
+    FRONT_PAGE_BODY_UPDATE: {
+        "operation": OPERATION_UPDATE_FRONT_PAGE_BODY,
+        "capability": "front_page_body",
+        "label": "Update the body of the existing course Front Page without changing its Front Page designation",
+        "legacyScope": None,
+        "ttlMinutes": 60,
         "targetBound": True,
     },
     FRONT_PAGE_SELECTION: {
@@ -91,6 +101,7 @@ LEGACY_SCOPES = {
 OPERATION_ALIASES = {
     "UPDATE_PAGE": OPERATION_UPDATE_PAGE_BODY,
     "UPDATE": OPERATION_UPDATE_PAGE_BODY,
+    "UPDATE_FRONT_PAGE_BODY": OPERATION_UPDATE_FRONT_PAGE_BODY,
     "SET_FRONT_PAGE": OPERATION_SET_FRONT_PAGE,
     "CREATE_ANNOUNCEMENT": OPERATION_CREATE_ANNOUNCEMENT,
     "UPDATE_ANNOUNCEMENT": OPERATION_UPDATE_ANNOUNCEMENT,

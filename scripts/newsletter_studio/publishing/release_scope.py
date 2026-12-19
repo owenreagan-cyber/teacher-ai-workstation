@@ -34,9 +34,11 @@ from scripts.newsletter_studio.publishing.models import PublishingError, sha_pay
 
 ASSETS = "assets"
 CONTENT = "content"
+FRONT_PAGE_BODY = "front_page_body"
 
 ASSET_COURSES = frozenset({26429})
 CONTENT_COURSES = frozenset(authority.APPROVED_COURSE_IDS)
+FRONT_PAGE_BODY_COURSES = frozenset(authority.APPROVED_COURSE_IDS)
 
 ASSET_SCOPES = frozenset({
     authority.COURSE_FOLDER_CREATE,
@@ -51,14 +53,19 @@ CONTENT_SCOPES = frozenset({
     authority.ANNOUNCEMENT_UPDATE,
     authority.ANNOUNCEMENT_SCHEDULE,
 })
+FRONT_PAGE_BODY_SCOPES = frozenset({
+    authority.FRONT_PAGE_BODY_UPDATE,
+})
 
 STAGE_SCOPES: dict[str, frozenset[str]] = {
     ASSETS: ASSET_SCOPES,
     CONTENT: CONTENT_SCOPES,
+    FRONT_PAGE_BODY: FRONT_PAGE_BODY_SCOPES,
 }
 STAGE_COURSES: dict[str, frozenset[int]] = {
     ASSETS: ASSET_COURSES,
     CONTENT: CONTENT_COURSES,
+    FRONT_PAGE_BODY: FRONT_PAGE_BODY_COURSES,
 }
 ISSUER = "owner-release-scope"
 _HEX64 = re.compile(r"[a-f0-9]{64}")

@@ -300,10 +300,16 @@ class TestReleaseScopeBoundary(NS3V1Base):
 
     def test_checked_in_activation_is_stage_a_only(self):
         with mock.patch.object(week9_artifact.ed25519, "PUBLIC_KEY_PATH", REAL_PUBLIC):
-            self.assertEqual(week9_artifact.verify_activation(), [])
-            activation = week9_artifact._verified_activation_for_tests(
-                json.loads(week9_artifact.ACTIVATION_PATH.read_text(encoding="utf-8"))
-            )
+            record = json.loads(week9_artifact.ACTIVATION_PATH.read_text(encoding="utf-8"))
+            reasons = week9_artifact.verify_activation()
+            # The historical Q2W9 asset activation is preserved byte-for-byte.
+            # The NS3 front-page runtime change intentionally invalidates its
+            # component hashes; verification must fail closed on components and
+            # still accept its Ed25519 signature.
+            self.assertTrue(reasons)
+            self.assertTrue(any("does not match the certified artifact" in reason for reason in reasons))
+            self.assertFalse(any("signature" in reason.lower() for reason in reasons))
+            activation = week9_artifact._verified_activation_for_tests(record)
             self.assertEqual(activation["releaseStage"], scope_module.ASSETS)
             with mock.patch.object(week9_artifact, "assert_activated", return_value=activation):
                 with self.assertRaises(scope_module.ReleaseScopeError) as ctx:

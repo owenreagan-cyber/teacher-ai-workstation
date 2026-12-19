@@ -78,10 +78,14 @@ class FakeCanvasState:
         self._pending_uploads: dict[str, dict] = {}
 
     def seed_page(self, course: int, page_id: str, *, slug: str, title: str, body: str,
-                  published: bool = True, front_page: bool = False) -> None:
+                  published: bool = True, front_page: bool = False,
+                  locked_for_user: bool = False,
+                  updated_at: str | None = "2026-12-12T11:00:00Z") -> None:
         self.pages.setdefault(course, {})[page_id] = {
             "page_id": page_id, "url": slug, "title": title, "body": body,
             "published": published, "front_page": front_page,
+            "locked_for_user": locked_for_user,
+            "updated_at": updated_at,
         }
         if front_page:
             self.front_pages[course] = page_id
@@ -207,6 +211,8 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
         if not page:
             return self._send(404, {"error": "page not found"})
         fields = urllib.parse.parse_qs(body.decode("utf-8"), keep_blank_values=True)
+        if self.state.behaviors.get("fail_page_put_before_apply"):
+            return self._send(500, {"error": "request interrupted"})
         if "wiki_page[body]" in fields:
             page["body"] = fields["wiki_page[body]"][0]
             if self.state.behaviors.get("sanitize_page_body"):
@@ -221,10 +227,33 @@ class FakeCanvasHandler(BaseHTTPRequestHandler):
                 )
             if self.state.behaviors.get("corrupt_page_body"):
                 page["body"] = page["body"].replace("approved", "different")
+            before = str(page.get("updated_at") or "")
+            current = datetime.now(timezone.utc)
+            try:
+                before_dt = datetime.fromisoformat(before.replace("Z", "+00:00"))
+            except ValueError:
+                before_dt = None
+            if before_dt is not None and current <= before_dt:
+                current = before_dt + timedelta(seconds=1)
+            page["updated_at"] = current.strftime("%Y-%m-%dT%H:%M:%SZ")
+            if self.state.behaviors.get("lock_page_after_put"):
+                page["locked_for_user"] = True
+            if self.state.behaviors.get("clear_updated_at_after_put"):
+                page["updated_at"] = None
+            if self.state.behaviors.get("rewind_timestamp_after_put"):
+                page["updated_at"] = "2026-12-12T10:00:00Z"
         if fields.get("wiki_page[front_page]", ["false"])[0] == "true":
             for other in self.state.pages[course].values():
                 other["front_page"] = other["page_id"] == page_id
             self.state.front_pages[course] = page_id
+        if self.state.behaviors.get("move_front_page_after_put"):
+            other_id = next(
+                (pid for pid in self.state.pages.get(course, {}) if pid != page_id), None
+            )
+            if other_id:
+                for other in self.state.pages[course].values():
+                    other["front_page"] = other["page_id"] == other_id
+                self.state.front_pages[course] = other_id
         if self.state.behaviors.get("mutate_then_fail"):
             return self._send(500, {"error": "ambiguous"})
         self._send(200, page)

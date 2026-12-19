@@ -25,6 +25,7 @@ from scripts.canvas_llm_phase3 import pacing_translation as pt
 from scripts.canvas_llm_phase3 import pacing_announcement as pa
 from scripts.canvas_llm_phase3 import canvas_preview as cp
 from scripts.canvas_llm_phase3 import week_workflow as wf
+from scripts.canvas_llm_phase3 import assignment_policy as assignment_policy
 
 from . import constants as C
 from . import manifest as mf
@@ -239,6 +240,8 @@ def build_intake(
             sub_assignments += list((report.get("spelling") or {}).get("assignments") or [])
         for a in sub_assignments:
             norm = _normalize_assignment(subject, a)
+            if not _assignment_policy_allows(subject, norm):
+                continue
             if assignment_classifications is not None:
                 norm["duplicate_classification"] = assignment_classifications.get(
                     norm["title"], "UNVERIFIED"
@@ -251,13 +254,16 @@ def build_intake(
     science_proposal = aa.science_assignment_proposal(week_norm, science_override)
     if science_proposal is not None:
         norm = _normalize_assignment("science", science_proposal)
-        if assignment_classifications is not None:
-            norm["duplicate_classification"] = assignment_classifications.get(
-                norm["title"], "UNVERIFIED"
-            )
+        if not _assignment_policy_allows("science", norm):
+            science_proposal = None
         else:
-            norm["duplicate_classification"] = "UNVERIFIED"
-        assignments.append(norm)
+            if assignment_classifications is not None:
+                norm["duplicate_classification"] = assignment_classifications.get(
+                    norm["title"], "UNVERIFIED"
+                )
+            else:
+                norm["duplicate_classification"] = "UNVERIFIED"
+            assignments.append(norm)
 
     # Page HTML + assignments files. Capture the agenda HTML per subject so the
     # announcement's agenda_hash binds to the exact page HTML (§26 invariant).
@@ -274,7 +280,7 @@ def build_intake(
             html = cp.build_combined_reading_spelling_html(
                 week_code,
                 _apply_day_overrides(quarter, week, "reading_spelling", _coerce_days(report.get("reading", {}))),
-                _coerce_days(report.get("spelling", {})),
+                _apply_day_overrides(quarter, week, "spelling", _coerce_days(report.get("spelling", {}))),
                 reminders=reminders,
             )
             fname = "reading-page.html"
@@ -290,9 +296,6 @@ def build_intake(
             "agenda_hash": _hash(html),
         }
 
-    (drafts_dir / "assignments.json").write_text(
-        json.dumps(assignments, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
 
     # ---- 4. Announcements (weekly-update drafts; no POST) -----------------
     announcements = _draft_weekly_announcements(working_week, subject_reports, pages, page_html)
@@ -387,12 +390,44 @@ def build_intake(
             else:
                 page_lookup[subject] = {"status": "MISSING_OR_AMBIGUOUS", "course_id": cid, "slug": slug}
             existing = canvas.list_assignments(cid)
-            existing_names = {a.get("name") for a in existing if a.get("name")}
             for a in [x for x in assignments if x["course_id"] == cid]:
                 key = a["title"]
-                a["duplicate_classification"] = (
-                    "EXISTS_EXACT" if key in existing_names else "NEW_PROPOSAL"
-                )
+                exact_matches = [
+                    item for item in existing
+                    if item.get("name") == key
+                ]
+
+                semantic_key = assignment_policy.semantic_identity(key)
+                semantic_matches = [
+                    item for item in existing
+                    if item.get("name") != key
+                    and semantic_key is not None
+                    and assignment_policy.semantic_identity(
+                        item.get("name") or ""
+                    ) == semantic_key
+                ]
+
+                if (
+                    len(exact_matches) > 1
+                    or len(semantic_matches) > 1
+                    or (exact_matches and semantic_matches)
+                ):
+                    classification = "DUPLICATE"
+                elif exact_matches:
+                    classification = "EXISTS_EXACT"
+                elif semantic_matches:
+                    classification = "SEMANTIC_MATCH_REVIEW"
+                else:
+                    classification = "NEW_PROPOSAL"
+
+                a["duplicate_classification"] = classification
+
+                if exact_matches or semantic_matches:
+                    a["duplicate_existing_ids"] = [
+                        item["id"]
+                        for item in exact_matches + semantic_matches
+                        if item.get("id") is not None
+                    ]
             dup_check[subject] = {
                 "existing_assignment_count": len(existing),
                 "proposed": sum(1 for a in assignments if a["course_id"] == cid),
@@ -425,6 +460,11 @@ def build_intake(
         for a in block.get("reject_assignments", [])
     }
     assignments = [a for a in assignments if a["title"] not in rejections]
+
+    # Export only the final teacher-filtered and reconciled assignments.
+    (drafts_dir / "assignments.json").write_text(
+        json.dumps(assignments, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     for subject in active:
         block = teacher_input.get("subjects", {}).get(subject, {})
         for r in block.get("add_reminder", []):
@@ -450,7 +490,12 @@ def build_intake(
 
     # Blocking question: any OPEN question that blocks publish (marker semantics
     # or ambiguous token). For Q2W2 the FA6* marker is the blocking one.
-    has_blocking = len(open_questions) > 0
+    has_blocking = bool(open_questions) or any(
+        a.get("duplicate_classification") in {
+            "DUPLICATE", "SEMANTIC_MATCH_REVIEW", "UNVERIFIED"
+        }
+        for a in assignments
+    )
     artifacts = {s: {"page", "announcement"} for s in active}
     for s in active:
         if any(a["course"] == s for a in assignments):
@@ -464,6 +509,14 @@ def build_intake(
         approvals, subjects=active, has_blocking_questions=has_blocking, artifacts=artifacts,
     )
     blockers.extend(od.semantic_publication_blockers(semantic_applications))
+    blockers.extend(
+        f"assignment {a.get('title')!r}: "
+        f"{a.get('duplicate_classification')} requires reconciliation"
+        for a in assignments
+        if a.get("duplicate_classification") in {
+            "DUPLICATE", "SEMANTIC_MATCH_REVIEW", "UNVERIFIED"
+        }
+    )
     known_identities = {item.get("duplicate_identity") for item in assessment_reminders}
     for identity in notice_times or {}:
         if identity not in known_identities:
@@ -697,15 +750,32 @@ def _translate_subject(subject: str, week_norm: dict[str, Any]) -> dict[str, Any
     return {"subject": subject, "deterministic": False, "days": {}, "assignments": [], "unresolved": []}
 
 
+def _assignment_policy_allows(subject: str, item: dict[str, Any]) -> bool:
+    """Defense-in-depth gate before an assignment enters the intake bundle.
+
+    Preparation is not publication: every item still requires teacher approval
+    and a live readback before deployment.
+    """
+    title = item.get("title") or ""
+    group = item.get("assignment_group") or ""
+    kind = assignment_policy.classify_assignment(title=title, group=group)
+    course = item.get("course_id")
+    return assignment_policy.auto_prepare_allowed(kind, course=course, group=group)
+
+
 def _normalize_assignment(subject: str, a: dict[str, Any]) -> dict[str, Any]:
     """Normalize a proposed assignment to the canonical intake schema."""
     cid = _course_id(subject)
     due = a.get("due_date", "")
+    group = a.get("assignment_group", "")
+    kind = assignment_policy.classify_assignment(title=a.get("title", ""), group=group)
     item = {
         "course": subject,
         "course_id": cid,
         "title": a.get("title", ""),
-        "assignment_group": a.get("assignment_group", ""),
+        "assignment_group": group,
+        "policy_kind": a.get("policyKind") or kind,
+        "description": a.get("description", ""),
         "due_date": due,
         "points_possible": a.get("points_possible", C.ASSIGNMENT_DEFAULTS["points_possible"]),
         "grading_type": a.get("grading_type", C.ASSIGNMENT_DEFAULTS["grading_type"]),
@@ -713,7 +783,6 @@ def _normalize_assignment(subject: str, a: dict[str, Any]) -> dict[str, Any]:
         "omit_from_final_grade": C.ASSIGNMENT_DEFAULTS["omit_from_final_grade"],
         "due_time": C.ASSIGNMENT_DEFAULTS["due_time"],
         "timezone": C.ASSIGNMENT_DEFAULTS["timezone"],
-        "description": a.get("description", ""),
         "student_instructions": a.get("student_instructions", ""),
         "source_reason": a.get("source_reason") or a.get("authority", "OWNER_POLICY"),
         "confidence": "high" if a.get("authority") == "OWNER_POLICY" else "medium",

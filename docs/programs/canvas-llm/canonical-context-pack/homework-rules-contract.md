@@ -43,10 +43,10 @@ Teacher Decision
 
 | Rule | Trigger | Output |
 | --- | --- | --- |
-| Monday Homework | Math lesson on Monday | Saxon Math 5 - Lesson {X} Homework, Problems #12-30 Even |
-| Wednesday Homework | Math lesson on Wednesday | Saxon Math 5 - Lesson {X} Homework, Problems #11-29 Odd |
-| Tuesday Practice Check | Math lesson on Tuesday | Saxon Math 5 - Lesson {X} Practice Check, Problems #1-10 |
-| Thursday Practice Check | Math lesson on Thursday | Saxon Math 5 - Lesson {X} Practice Check, Problems #1-10 |
+| Monday Homework | Math lesson on Monday | `SM5: Lesson {X} Homework`, Problems #12-30 Even |
+| Wednesday Homework | Math lesson on Wednesday | `SM5: Lesson {X} Homework`, Problems #11-29 Odd |
+| Tuesday Classwork | Math lesson on Tuesday | `SM5: Lesson {X} Classwork`, Problems #1-10 |
+| Thursday Classwork | Math lesson on Thursday | `SM5: Lesson {X} Classwork`, Problems #1-10 |
 
 Practice checks: 100 points, Percentage grading, teacher choice for final grade (default excluded), `teacher_decision_required=true`.
 

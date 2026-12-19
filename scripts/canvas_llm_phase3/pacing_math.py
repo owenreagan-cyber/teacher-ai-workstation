@@ -30,6 +30,7 @@ import sys
 from datetime import datetime
 from typing import Any
 
+from . import assignment_policy as policy
 from . import constants as C
 
 # --------------------------------------------------------------------------- #
@@ -112,9 +113,12 @@ def homework_for_weekday(weekday: str, config: dict[str, Any]) -> tuple[str | No
 def assignment_base(config: dict[str, Any], day_date: str) -> dict[str, Any]:
     b = config["assignments"]["base"]
     return {
+        "course": 26404,
         "points_possible": b["pointsPossible"],
         "grading_type": b["gradingType"],
         "submission_types": b["submissionTypes"],
+        "omit_from_final_grade": config["assignments"].get("omitFromFinalGrade", False),
+        "counts_toward_final_grade": True,
         "due_date": day_date,
         "due_date_display": format_due_date(day_date),
         "due_time": b["dueTimeDisplay"],
@@ -131,14 +135,22 @@ def format_due_date(iso_date: str) -> str:
     return f"{d.strftime('%a %b')} {d.day}, {d.year}"
 
 
-def _homework_assignment(n: int, day_date: str, config: dict[str, Any]) -> dict[str, Any]:
+def _homework_assignment(n: int, day_date: str, weekday: str, config: dict[str, Any]) -> dict[str, Any]:
     tpl = config["assignments"]["titles"]["homework"]
     a = assignment_base(config, day_date)
+    if weekday == "Monday":
+        description = "Classwork: #1-10\nHomework: #12-30 evens"
+    elif weekday == "Wednesday":
+        description = "Classwork: #1-10\nHomework: #11-29 odds"
+    else:
+        description = "Complete the assigned homework practice."
     a.update({
         "kind": "homework_accuracy_grade",
         "title": tpl["pattern"].format(n=n),
+        "description": description,
         "assignment_group": config["assignments"]["groups"]["homeworkClasswork"]["name"],
         "title_authority": tpl["authority"],
+        "policyKind": "math_homework",
     })
     return a
 
@@ -149,9 +161,11 @@ def _classwork_assignment(n: int, day_date: str, weekday: str, config: dict[str,
     a.update({
         "kind": "classwork_accuracy_grade",
         "title": tpl["pattern"].format(n=n),
+        "description": "Classwork: Problems 1-10. Complete them in class; if unfinished, finish at home.",
         "title_authority": tpl["authority"],
         "assignment_group": config["assignments"]["groups"]["homeworkClasswork"]["name"],
         "selected_weekday": weekday,
+        "policyKind": "math_classwork",
     })
     return a
 
@@ -224,9 +238,9 @@ def math_day_plan(
             at_home_status = "no_homework"
         # Weekly accuracy grades.
         if weekday == "Monday":
-            assignments.append(_homework_assignment(n, day_date, config))
+            assignments.append(_homework_assignment(n, day_date, weekday, config))
         elif weekday == "Wednesday":
-            assignments.append(_homework_assignment(n, day_date, config))
+            assignments.append(_homework_assignment(n, day_date, weekday, config))
         elif classwork_day:
             assignments.append(_classwork_assignment(n, day_date, weekday, config))
     elif token_kind == "investigation":
@@ -311,6 +325,9 @@ def translate_math_week(week: dict[str, Any], config: dict[str, Any] | None = No
             if u:
                 unresolved.append({"weekday": wd, "token": u, "subject": "math"})
 
+    assignments = policy.plan_gradebook_assignments(assignments)
+    for day in days.values():
+        day["assignments"] = policy.plan_gradebook_assignments(day.get("assignments") or [])
     return {
         "subject": "math",
         "deterministic": True,
@@ -491,12 +508,16 @@ def command_self_test() -> int:
     report = translate_math_week(week, config)
     assert report["deterministic"] is True and report["authority"] == "OWNER_POLICY"
     assert report["classwork_grade_day"] == "Tuesday"
-    assert len(report["assignments"]) == 3, report["assignments"]
-    titles = [a["title"] for a in report["assignments"] if a.get("title")]
-    assert "SM5: Lesson 31 Homework" in titles
-    assert "SM5: Lesson 33 Homework" in titles
-    assert "SM5: Lesson 32 Classwork" in titles
-    assert any(a["kind"] == "classwork_accuracy_grade" for a in report["assignments"])
+    # 2026-11-17 policy: pacing-derived homework/classwork auto-prepare.
+    titles = [a["title"] for a in report["assignments"]]
+    assert titles == ["SM5: Lesson 31 Homework", "SM5: Lesson 32 Classwork",
+                      "SM5: Lesson 33 Homework"], titles
+    assert all(a["points_possible"] == 100 and a["grading_type"] == "percent"
+               and a["submission_types"] == "on_paper"
+               and a["omit_from_final_grade"] is False for a in report["assignments"])
+    assert all(a["description"] for a in report["assignments"])
+    assert "1-10" in report["days"]["Tuesday"]["assignments"][0]["description"]
+    assert report["days"]["Friday"]["assignments"] == []
     assert report["needs_owen_decision"] == []
     assert report["local_model"]["status"] == "SKIPPED"
 

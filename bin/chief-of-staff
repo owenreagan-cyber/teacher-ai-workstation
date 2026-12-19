@@ -68,6 +68,10 @@ if [ "${1:-}" = "--canvas-operation-status" ]; then
   exec python3 "scripts/canvas_llm_phase22/canvas_operations.py" operation-status
 fi
 
+if [ "${1:-}" = "--announcement-status" ]; then
+  exec python3 -m "scripts.canvas_llm_intake.announcement_monitor" "$@"
+fi
+
 if [ "${1:-}" = "--canvas-repair-status" ]; then
   exec python3 "scripts/canvas_llm_phase22/canvas_operations.py" repair-status
 fi
@@ -507,6 +511,7 @@ Teacher Planning Command Organization (status only; safe sample: fractions-revie
   --canvas-deployment-plan-status        Show read-only deployment plan readiness summary and exit.
   --canvas-audit-status                  Show read-only deployment audit event summary and exit.
   --canvas-operation-status              Show Canvas operations readiness summary (announcements, pages, assignments) and exit.
+  --announcement-status                  Show read-only Canvas announcement publication, student-visibility, content, and lifecycle status and exit.
   --canvas-repair-status                 Show Canvas repair drift summary and exit.
   --canvas-operations-dashboard          Show teacher-facing Canvas operations dashboard and exit.
   --canvas-repair-center                 Show Canvas repair center recommendations and exit.

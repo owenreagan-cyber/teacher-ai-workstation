@@ -2,9 +2,25 @@ from __future__ import annotations
 
 from typing import Any
 
+from scripts.canvas_llm_phase3 import assignment_policy as policy
+
 
 def build_deployment_manifest(week_code: str, production_packet: dict[str, Any], subject_workspaces: list[dict[str, Any]]) -> dict[str, Any]:
     operations: list[dict[str, Any]] = []
+    policy_operations: list[dict[str, Any]] = []
+    for assignment in production_packet.get("assignments", []) or []:
+        title = assignment.get("title") or ""
+        group = assignment.get("group") or assignment.get("assignment_group")
+        kind = policy.classify_assignment(title=title, group=group)
+        if not policy.auto_prepare_allowed(kind, course=assignment.get("course_id"),
+                                           group=group):
+            policy_operations.append({
+                "type": "assignment",
+                "title": title,
+                "subject": assignment.get("subject"),
+                "status": "omitted",
+                "reason": "assignment-policy",
+            })
     for subject in subject_workspaces:
         status = "ready"
         reason = ""
@@ -29,5 +45,6 @@ def build_deployment_manifest(week_code: str, production_packet: dict[str, Any],
         "mode": "preview-only",
         "operations": operations,
         "packetId": production_packet.get("packetId"),
+        "policyOperations": policy_operations,
     }
 

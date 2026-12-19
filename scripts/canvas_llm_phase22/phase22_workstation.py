@@ -506,7 +506,7 @@ def build_week_announcement_drafts(rows,week_meta=None):
                 append_draft(subject='reading',assessment_type='fluency_checkout',assessment_number=test,row=r,title=f'RM4: Fluency Checkout {test}',body_text=checkout_body,generation_reason='scheduled-fluency-checkout')
         elif s=='spelling':
             spelling_body=assessment_announcement_body(f"Students will take Spelling Test {test} on {display_date}.",review_line=review_line,prep_lines=[spelling_practice_guidance(test)],detail=coverage or None)
-            append_draft(subject='spelling',assessment_type='spelling_test',assessment_number=test,row=r,title=f'RM4: Spelling Test {test}',body_text=spelling_body,generation_reason='scheduled-spelling-test')
+            append_draft(subject='spelling',assessment_type='spelling_test',assessment_number=test,row=r,title=f'RM4: Spelling Test {test} - Announcement',body_text=spelling_body,generation_reason='scheduled-spelling-test')
         elif s in {'language-arts','shurley'}:
             title=compact(r.get('title') or f'ELA4: Assessment {test}')
             if not title.startswith('ELA4:'): title=f'ELA4: {title}'
@@ -704,7 +704,7 @@ def collect_daily_brief_assessments(rows,entry_date,week_meta):
                 checkout=f'RM4: Fluency Checkout {test}'; ckey=f'{checkout}-{entry_date}'
                 if ckey not in seen: seen.add(ckey); items.append({'subject':'reading','title':checkout,'date':entry_date})
         elif s=='spelling':
-            title=f'RM4: Spelling Test {test}'; key=f'spelling-{test}-{entry_date}'
+            title=f'RM4: Spelling Test {test} - Announcement'; key=f'spelling-{test}-{entry_date}'
             if key not in seen: seen.add(key); items.append({'subject':'spelling','title':title,'date':entry_date})
         elif s in {'language-arts','history','science'}:
             title=compact(r.get('title') or f'{s.title()} Assessment {test}')
@@ -892,9 +892,9 @@ def build_week_graded_selection_context(rows,week_meta=None):
     reading_day,reading_source,reading_default=resolve_reading_classwork_day(rows,overrides.get('readingClassworkDay'),week_meta)
     return {'mathClassworkDay':math_day,'mathClassworkSelectionSource':math_source,'mathClassworkDefaultSelection':math_default and math_source=='default','readingClassworkDay':reading_day,'readingClassworkSelectionSource':reading_source,'readingClassworkDefaultSelection':reading_default and reading_source=='default','overrides':overrides,'assessmentWindowValidation':validate_assessment_schedule_windows(rows,week_meta,overrides)}
 def math_homework_assignment_title(weekday,lesson_number):
-    return f"SM5: {weekday} Homework{GRADED_TITLE_SEP}Lesson {lesson_number}"
+    return f"SM5: Lesson {lesson_number} Homework"
 def math_classwork_assignment_title(weekday,lesson_number):
-    return f"SM5: {weekday} Classwork{GRADED_TITLE_SEP}Lesson {lesson_number}"
+    return f"SM5: Lesson {lesson_number} Classwork"
 def reading_homework_assignment_title(weekday,lesson_number):
     return f"RM4: {weekday} Comprehension Questions{GRADED_TITLE_SEP}Lesson {lesson_number}"
 def reading_classwork_assignment_title(weekday,lesson_number):
@@ -978,7 +978,46 @@ def selected_graded_assignment_specs(rows,week_meta=None):
             title=compact(r.get('title') or 'ELA4: Assessment')
             if not title.startswith('ELA4:'): title=f'ELA4: {title}'
             append_spec('assignment','language-arts',title,'Local Language Arts assessment draft.',r,grade_role='assessment',selection_reason='scheduled-language-arts-assessment',selection_source='pacing',default_selection=False,grade_category='assessment')
-    return specs
+    return _policy_filter_specs(specs)
+
+
+def _policy_filter_specs(specs):
+    """Canonical 2026-11-17 Math/Reading policy gate.
+
+    Tests/assessments plus pacing-derived Math homework/classwork and Reading
+    workbook/comprehension work leave this builder as gradebook objects.
+    Quizzes, activities, worksheets, investigations, projects, ordinary
+    practice, Language Arts classroom practice, and unknown objects do not.
+    Spelling is expanded into the dual-course set.
+    """
+    from scripts.canvas_llm_phase3 import assignment_policy as policy
+    course_by_subject={'math':26404,'reading':26442,'spelling':26442,'language-arts':28171,'history':28165,'science':28166}
+    filtered=[]
+    for spec in specs:
+        title=compact(spec.get('title') or '')
+        subject=compact(spec.get('subject') or '').lower()
+        role=((spec.get('payload') or {}).get('metadata') or {}).get('gradeRole') or ''
+        kind=policy.classify_assignment(title=title)
+        if kind=='unknown' and role in {'homework','classwork'}:
+            # Subject-scoped fallback only; never promote generic homework.
+            if subject=='math': kind='math_homework' if role=='homework' else 'math_classwork'
+            elif subject=='reading': kind='reading_homework' if role=='homework' else 'reading_classwork'
+        group=policy.default_group(kind)
+        course=course_by_subject.get(subject)
+        if kind=='spelling_test':
+            number=None
+            import re as _re
+            m=_re.search(r'(\d+)', title)
+            if m: number=int(m.group(1))
+            if number:
+                targets=policy.spelling_targets(number)
+                rs=dict(spec); rs['title']=targets['readingSpelling']['assessment']['title']; rs['subject']='reading'; rs['row']=dict(spec.get('row') or {}, subject='reading')
+                la=dict(spec); la['title']=targets['languageArts']['assessment']['title']; la['subject']='language-arts'; la['row']=dict(spec.get('row') or {}, subject='language-arts')
+                filtered.extend([rs,la])
+            continue
+        if policy.auto_prepare_allowed(kind, course=course, group=group):
+            filtered.append(spec)
+    return filtered
 def instructional_grade_count(specs,subject):
     return sum(1 for s in specs if compact(s.get('subject')).lower()==subject and (s.get('payload') or {}).get('metadata',{}).get('gradeCategory')=='instructional')
 def resolve_math_lesson(n:int,homework_override=None):
@@ -1655,6 +1694,10 @@ def command_browser_proof(a):
         '--disable-gpu',
         '--no-first-run',
         '--no-default-browser-check',
+        '--use-mock-keychain',
+        '--password-store=basic',
+        '--disable-sync',
+        '--disable-extensions',
         f'--user-data-dir={profile}',
         f'--remote-debugging-port={debug_port}',
         f'http://127.0.0.1:{port}/'
@@ -1866,9 +1909,9 @@ def command_browser_proof(a):
             (() => {
               const drafts=(document.querySelector('#draft-list')||{}).textContent||'';
               const deployment=(document.querySelector('#deployment-list')||{}).textContent||'';
-              return drafts.includes('SM5: Monday Homework \u2014 Lesson 18')
-                && drafts.includes('SM5: Wednesday Homework \u2014 Lesson 20')
-                && drafts.includes('SM5: Tuesday Classwork \u2014 Lesson 19')
+              return drafts.includes('SM5: Lesson 18 Homework')
+                && drafts.includes('SM5: Lesson 20 Homework')
+                && drafts.includes('SM5: Lesson 19 Classwork')
                 && drafts.includes('SM5: Written Assessment 7')
                 && drafts.includes('SM5: Fact Assessment 7')
                 && !drafts.includes('Study Guide')

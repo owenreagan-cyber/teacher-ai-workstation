@@ -1,0 +1,694 @@
+#!/usr/bin/env python3
+"""Chief of Staff — read-only Canvas announcement monitor.
+
+Reuses the canonical lifecycle (`scheduling.py`), content verification
+(`announcement_verification.py`), and write ledger (`write_ledger.py`).
+No Canvas writes and no scheduler installation.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from scripts.canvas_llm_intake import announcement_verification as verify  # noqa: E402
+from scripts.canvas_llm_intake import scheduling  # noqa: E402
+from scripts.canvas_llm_intake.canvas_readonly import (  # noqa: E402
+    CanvasReadOnly,
+    CanvasTransportError,
+)
+
+MONITOR_ROOT = REPO / ".local" / "canvas-llm" / "announcement-monitor"
+RECORDS_PATH = MONITOR_ROOT / "records.json"
+SNAPSHOT_DIR = MONITOR_ROOT / "snapshots"
+Q2W6_SNAPSHOT = REPO / ".local" / "canvas-llm" / "q2w6-deployment" / "monitor" / "latest.json"
+PKG = REPO / ".local" / "canvas-llm" / "q2w6-deployment-preview"
+
+COOLDOWN_MINUTES = 15
+POST_RELEASE_COOLDOWN_MINUTES = 60
+UPCOMING_HORIZON_HOURS = 24
+MAX_RETRIES = 2
+
+
+def _parse(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def default_records() -> list[dict[str, Any]]:
+    seed = [
+        ("Q2W6-READING-REMINDER", 26442, 168496,
+         "Reading Assessment Reminder — November 18",
+         "announcements/reading-assessment-reminder.html",
+         "2026-11-15T16:19:40Z"),
+        ("Q2W6-MATH-REMINDER", 26404, 168497,
+         "Math Assessment Reminder — November 19",
+         "announcements/math-assessment-reminder.html",
+         "2026-11-15T16:19:41Z"),
+    ]
+    records = []
+    for rid, cid, aid, title, rel, created in seed:
+        content = (PKG / rel).read_text()
+        records.append({
+            "record_id": rid,
+            "course_id": cid,
+            "announcement_id": aid,
+            "title": title,
+            "content_path": str(PKG / rel),
+            "content_hash": verify.semantic_hash(content, cid),
+            "created_at": created,
+            "intended_delayed_post_at": "2026-11-15T21:00:00Z",
+            "timezone": "America/New_York",
+            "last_verified_at": None,
+            "lifecycle_state": scheduling.SCHEDULED_PENDING,
+            "last_observed": {},
+            "verification_outcome": "NOT_YET_CHECKED",
+            "evidence_limitations": [],
+            "alert": None,
+        })
+    return records
+
+
+def load_records() -> list[dict[str, Any]]:
+    if RECORDS_PATH.exists():
+        return json.loads(RECORDS_PATH.read_text())
+    records = default_records()
+    save_records(records)
+    return records
+
+
+def save_records(records: list[dict[str, Any]]) -> None:
+    MONITOR_ROOT.mkdir(parents=True, exist_ok=True)
+    RECORDS_PATH.write_text(json.dumps(records, indent=2) + "\n")
+
+
+RETRYABLE_CLIENT_STATUSES = frozenset({408, 429})
+
+
+def _is_retryable(exc: BaseException) -> bool:
+    """Retry transport failures, server errors, 408 and 429 only.
+
+    Permanent client errors (401/403/400/422 ...) are not retried. Unknown
+    exception types keep the existing bounded retry behavior so injected
+    fakes and unexpected faults still fail closed with a bounded count.
+    """
+    if isinstance(exc, CanvasTransportError):
+        if exc.status is None:
+            return True
+        return exc.status in RETRYABLE_CLIENT_STATUSES or exc.status >= 500
+    return True
+
+
+def _fetch_with_retries(fetch, course_id: int, announcement_id: int | str,
+                        retries: int = MAX_RETRIES) -> tuple[Any, list[str], int]:
+    """Fetch with bounded retries, counting every attempted GET.
+
+    A 404 is a completed GET that returns ``None``: it counts as one attempt.
+    """
+    errors: list[str] = []
+    attempts = 0
+    for _ in range(retries + 1):
+        attempts += 1
+        try:
+            return fetch(course_id, announcement_id), errors, attempts
+        except Exception as exc:  # noqa: BLE001 - read-only monitor
+            errors.append(f"{type(exc).__name__}: {exc}")
+            if not _is_retryable(exc):
+                break
+    return None, errors, attempts
+
+
+def _duplicate_check(
+    record: dict[str, Any],
+    list_announcements: Callable[[int], list[dict[str, Any]]] | None,
+) -> dict[str, Any]:
+    """Verify the intended announcement identity in the course inventory.
+
+    Identity passes only when the inventory contains exactly one row with the
+    expected title and exactly one row with the expected announcement id, they
+    are the same row, and all rows are in the expected course. A successful
+    empty list means zero duplicates but does **not** verify identity.
+    Malformed rows or transport failures are UNAVAILABLE, never a PASS.
+    """
+    base = {"status": "SKIPPED", "count": None, "id_matches": None,
+            "identity_ok": False, "course_ok": None, "error": None,
+            "get_attempts": 0}
+    if list_announcements is None:
+        return {**base, "detail": "duplicate listing not requested"}
+
+    items = None
+    error = None
+    attempts = 0
+    for _ in range(MAX_RETRIES + 1):
+        attempts += 1
+        try:
+            items = list_announcements(int(record["course_id"]))
+            error = None
+            break
+        except Exception as exc:  # noqa: BLE001 - read-only monitor
+            items = None
+            error = f"duplicate_check_unavailable: {type(exc).__name__}: {exc}"
+            if not _is_retryable(exc):
+                break
+    if error is not None:
+        return {**base, "status": "UNAVAILABLE", "error": error,
+                "get_attempts": attempts}
+    if not isinstance(items, list):
+        return {**base, "status": "UNAVAILABLE",
+                "error": "duplicate_check_unavailable: non-list payload",
+                "get_attempts": attempts}
+    for item in items:
+        if not isinstance(item, dict) or "id" not in item or "title" not in item:
+            return {**base, "status": "UNAVAILABLE",
+                    "error": "duplicate_check_unavailable: malformed announcement entry",
+                    "get_attempts": attempts}
+        if not isinstance(item.get("title"), str):
+            return {**base, "status": "UNAVAILABLE",
+                    "error": "duplicate_check_unavailable: non-string announcement title",
+                    "get_attempts": attempts}
+        try:
+            int(item.get("id"))
+        except (TypeError, ValueError):
+            return {**base, "status": "UNAVAILABLE",
+                    "error": "duplicate_check_unavailable: non-numeric announcement id",
+                    "get_attempts": attempts}
+
+    expected_id = int(record["announcement_id"])
+    expected_course = int(record["course_id"])
+    title_matches = [a for a in items
+                     if (a.get("title") or "").strip() == record["title"]]
+    id_matches = [a for a in items if str(a.get("id")) == str(expected_id)]
+    course_ok = True
+    for item in items:
+        course_id = item.get("course_id")
+        context_code = item.get("context_code")
+        if course_id is not None and str(course_id) != str(expected_course):
+            course_ok = False
+        if context_code is not None and context_code != f"course_{expected_course}":
+            course_ok = False
+
+    identity_ok = bool(
+        course_ok
+        and len(title_matches) == 1
+        and len(id_matches) == 1
+        and str(title_matches[0].get("id")) == str(expected_id)
+    )
+    return {
+        "status": "OK",
+        "count": len(title_matches),
+        "id_matches": len(id_matches),
+        "identity_ok": identity_ok,
+        "course_ok": course_ok,
+        "error": None,
+        "get_attempts": attempts,
+        "detail": ("verified exactly one intended identity" if identity_ok
+                   else f"inventory title_matches={len(title_matches)} "
+                        f"id_matches={len(id_matches)} course_ok={course_ok}"),
+    }
+
+
+def verify_record(
+    record: dict[str, Any],
+    *,
+    fetch: Callable[[int, int | str], dict[str, Any] | None],
+    list_announcements: Callable[[int], list[dict[str, Any]]] | None = None,
+    now: datetime | None = None,
+    authoritative_release_evidence: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    now = now or datetime.now(timezone.utc)
+    live, errors, attempts = _fetch_with_retries(fetch, int(record["course_id"]),
+                                                record["announcement_id"])
+    record = dict(record)
+    record["last_verified_at"] = now.isoformat()
+    # Count every Canvas GET this record actually performs. Detail attempts
+    # include successes, 404s, failures, and retries; the duplicate listing
+    # below adds one more when it is attempted.
+    record["get_requests"] = attempts
+    detail_not_found = 1 if (live is None and not errors) else 0
+    record["get_breakdown"] = {
+        "detail_attempts": attempts,
+        "detail_successes": attempts - len(errors) - detail_not_found,
+        "detail_not_found": detail_not_found,
+        "detail_failures": len(errors),
+        "duplicate_listing_attempts": 0,
+    }
+    record["evidence_limitations"] = [
+        "Teacher/admin Canvas credentials cannot establish student visibility."
+    ]
+    if live is None:
+        record.update({
+            "lifecycle_state": scheduling.FAILED,
+            "verification_outcome": "MISSING_OR_UNREACHABLE",
+            "alert": "Announcement missing or GET failed after bounded retries.",
+            "last_observed": {},
+            "fetch_errors": errors,
+        })
+        return record
+
+    record["last_observed"] = {
+        k: live.get(k) for k in ("title", "published", "delayed_post_at",
+                                 "posted_at", "created_at")
+    }
+    title_ok = (live.get("title") or "") == record["title"]
+    delayed_ok = (live.get("delayed_post_at") or "") == record["intended_delayed_post_at"]
+    content = verify.compare_announcement_html(
+        Path(record["content_path"]).read_text(),
+        live.get("message") or "",
+        course_id=int(record["course_id"]),
+        required_file_ids=[r["file_id"] for r in verify.extract_file_refs(
+            Path(record["content_path"]).read_text())],
+    )
+
+    duplicate_check = _duplicate_check(record, list_announcements)
+    listing_attempts = int(duplicate_check.get("get_attempts") or 0)
+    record["get_requests"] += listing_attempts
+    record["get_breakdown"]["duplicate_listing_attempts"] = listing_attempts
+    duplicates = duplicate_check["count"]
+    identity_verified = bool(title_ok and duplicate_check.get("identity_ok"))
+    if duplicate_check["error"]:
+        verification_errors = [duplicate_check["error"]]
+    elif duplicate_check["status"] == "OK" and not duplicate_check.get("identity_ok"):
+        verification_errors = [
+            "identity_unverified: intended announcement not present exactly "
+            "once in course inventory"]
+    else:
+        verification_errors = []
+
+    if not title_ok or not delayed_ok or not content["ok"] or (duplicates or 0) > 1:
+        reasons = []
+        if not title_ok:
+            reasons.append("title drift")
+        if not delayed_ok:
+            reasons.append("scheduled timestamp drift")
+        if not content["ok"]:
+            reasons.extend(content["reasons"])
+        if (duplicates or 0) > 1:
+            reasons.append("duplicate identity")
+        record.update({
+            "lifecycle_state": scheduling.FAILED,
+            "verification_outcome": "FAILED_VERIFICATION",
+            "alert": "; ".join(reasons),
+            "content_check": content,
+            "duplicate_count": duplicates,
+            "duplicate_check": duplicate_check,
+            "verification_errors": verification_errors,
+            "fetch_errors": errors,
+        })
+        return record
+
+    result = scheduling.evaluate_announcement_lifecycle(
+        now=now,
+        exists=True,
+        published=live.get("published"),
+        delayed_post_at=live.get("delayed_post_at"),
+        posted_at=live.get("posted_at"),
+        created_at=live.get("created_at"),
+        intended_release_at=record["intended_delayed_post_at"],
+        fresh_readback=True,
+        content_matches=bool(content["ok"]),
+        duplicate_identity=bool((duplicates or 0) > 1),
+        identity_verified=identity_verified,
+        authoritative_release_evidence=authoritative_release_evidence,
+    )
+    record.update({
+        "lifecycle_state": result["state"],
+        "verification_outcome": ("SCHEDULED_OK"
+                                 if result["state"] == scheduling.SCHEDULED_PENDING
+                                 else result["state"]),
+        "alert": None,
+        "content_check": content,
+        "duplicate_count": duplicates,
+        "duplicate_check": duplicate_check,
+        "verification_errors": verification_errors,
+        "fetch_errors": errors,
+        "lifecycle_evidence": result["evidence"],
+        "publication_evidence": result["evidence"].get("release_observation"),
+    })
+    if result["state"] == scheduling.DELIVERY_UNVERIFIED:
+        record["evidence_limitations"] = [
+            "Release time has elapsed.",
+            "Canvas teacher/admin API fields cannot conclusively establish student visibility.",
+        ]
+    return record
+
+
+def _needs_check(record: dict[str, Any], now: datetime) -> bool:
+    release = _parse(record.get("intended_delayed_post_at"))
+    last = _parse(record.get("last_verified_at"))
+    if release is None:
+        return True
+    if now < release:
+        if now < release - timedelta(hours=UPCOMING_HORIZON_HOURS):
+            return False
+        if last and now - last < timedelta(minutes=COOLDOWN_MINUTES):
+            return False
+        return True
+    if last and last >= release and now - last < timedelta(minutes=POST_RELEASE_COOLDOWN_MINUTES):
+        return False
+    return True
+
+
+def run_monitor(
+    records: list[dict[str, Any]],
+    *,
+    fetch: Callable[[int, int | str], dict[str, Any] | None],
+    list_announcements: Callable[[int], list[dict[str, Any]]] | None = None,
+    now: datetime | None = None,
+    authoritative_release_evidence: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    now = now or datetime.now(timezone.utc)
+    updated = []
+    get_count = 0
+    skipped = 0
+    errors: list[str] = []
+    for record in records:
+        if not _needs_check(record, now):
+            skipped += 1
+            updated.append(record)
+            continue
+        checked = verify_record(
+            record, fetch=fetch, list_announcements=list_announcements,
+            now=now, authoritative_release_evidence=authoritative_release_evidence)
+        get_count += int(checked.get("get_requests", 1))
+        errors.extend(checked.get("fetch_errors") or [])
+        errors.extend(checked.get("verification_errors") or [])
+        updated.append(checked)
+    return {
+        "generated_at": now.isoformat(),
+        "records": updated,
+        "get_count": get_count,
+        "skipped_due_to_cooldown_or_horizon": skipped,
+        "errors": errors,
+    }
+
+
+def _release_observation(record: dict[str, Any]) -> dict[str, Any] | None:
+    """Return release evidence, deriving it from the last snapshot when needed.
+
+    Historical evidence without explicit identity proof fails closed: a missing
+    ``duplicate_check`` / ``duplicate_count`` is not treated as verified.
+    """
+    obs = record.get("publication_evidence")
+    if isinstance(obs, dict) and "release_observed" in obs:
+        return obs
+    ev = record.get("lifecycle_evidence") or {}
+    if not ev:
+        return None
+    observed_at = _parse(record.get("last_verified_at")) or datetime.now(timezone.utc)
+
+    duplicate_check = record.get("duplicate_check")
+    if isinstance(duplicate_check, dict) and duplicate_check.get("status"):
+        identity_verified = bool(duplicate_check.get("identity_ok"))
+    else:
+        count = record.get("duplicate_count")
+        duplicate_identity = ev.get("duplicate_identity")
+        identity_verified = bool(
+            isinstance(count, int) and count == 1 and duplicate_identity is False
+        )
+
+    return scheduling.observe_release(
+        fresh_readback=bool(ev.get("fresh_readback")),
+        exists=bool(ev.get("exists")),
+        published=ev.get("published"),
+        delayed_post_at=ev.get("delayed_post_at"),
+        posted_at=ev.get("posted_at"),
+        created_at=ev.get("created_at"),
+        intended_release_at=ev.get("intended_release_at"),
+        content_matches=bool(ev.get("content_matches")),
+        identity_verified=identity_verified,
+        now=observed_at,
+    )
+
+
+def _publication_status(record: dict[str, Any],
+                        observation: dict[str, Any] | None) -> str:
+    state = record.get("lifecycle_state")
+    if state == scheduling.CANCELLED:
+        return "CANCELLED"
+    if observation and observation.get("release_observed"):
+        return "CONFIRMED"
+    if state == scheduling.SCHEDULED_PENDING:
+        return "NOT DUE"
+    if state in (scheduling.DRAFT, scheduling.TEACHER_APPROVED):
+        return "NOT PUBLISHED"
+    if state in (scheduling.RELEASE_TIME_ELAPSED, scheduling.DELIVERY_UNVERIFIED):
+        reasons = (observation or {}).get("reasons") or []
+        if reasons:
+            return f"NOT CONFIRMED ({reasons[0]})"
+        return "NOT CONFIRMED"
+    return "UNCONFIRMED"
+
+
+def _visibility_status(record: dict[str, Any]) -> str:
+    ev = record.get("lifecycle_evidence") or {}
+    if record.get("lifecycle_state") == scheduling.POSTED_VERIFIED or \
+            ev.get("student_visibility_verified"):
+        return "INDEPENDENTLY VERIFIED"
+    return "NOT INDEPENDENTLY VERIFIED"
+
+
+def _content_status(record: dict[str, Any]) -> str:
+    content = record.get("content_check")
+    if not isinstance(content, dict):
+        return "NOT CHECKED"
+    if content.get("ok"):
+        return "PASS"
+    return "FAIL — " + "; ".join(content.get("reasons") or ["content drift"])
+
+
+def _release_observed_detail(observation: dict[str, Any] | None) -> str:
+    if not observation:
+        return "NO — not checked"
+    if not observation.get("release_observed"):
+        reasons = observation.get("reasons") or ["release not observed"]
+        return "NO — " + reasons[0]
+    delta = observation.get("delta_seconds")
+    delta_text = f"{delta:+.1f}s" if isinstance(delta, (int, float)) else "n/a"
+    posted = str(observation.get("actual_posted_at") or "").replace("+00:00", "Z")
+    intended = str(observation.get("intended_release_at") or "").replace("+00:00", "Z")
+    return (f"YES — posted_at {posted} "
+            f"({delta_text} vs intended {intended})")
+
+
+def _duplicate_status(record: dict[str, Any]) -> str:
+    check = record.get("duplicate_check")
+    if isinstance(check, dict) and check.get("status"):
+        return str(check["status"])
+    if isinstance(record.get("duplicate_count"), int):
+        return "OK"
+    return "NOT CHECKED"
+
+
+def render_status(snapshot: dict[str, Any]) -> str:
+    records = snapshot["records"]
+    groups = {state: [] for state in scheduling.LIFECYCLE_STATES}
+    upcoming = []
+    for record in records:
+        groups.setdefault(record.get("lifecycle_state"), []).append(record)
+        release = _parse(record.get("intended_delayed_post_at"))
+        if release and release > datetime.now(timezone.utc) and \
+                record.get("lifecycle_state") == scheduling.SCHEDULED_PENDING:
+            upcoming.append(record)
+
+    lines = ["CHIEF OF STAFF — CANVAS ANNOUNCEMENT STATUS", ""]
+    lines.append("UPCOMING")
+    if upcoming:
+        lines.extend(f"  {r['title']}" for r in upcoming)
+    else:
+        lines.append("  None")
+    lines.append("")
+    lines.append("SCHEDULED PENDING")
+    if groups.get(scheduling.SCHEDULED_PENDING):
+        for r in groups[scheduling.SCHEDULED_PENDING]:
+            local = _parse(r.get("intended_delayed_post_at"))
+            stamp = local.astimezone(ZoneInfo("America/New_York")).strftime(
+                "%b %d, %-I:%M %p ET")
+            lines.append(f"  {r['title']} — {stamp}")
+    else:
+        lines.append("  None")
+    for state, label in [
+        (scheduling.RELEASE_TIME_ELAPSED, "RELEASE TIME ELAPSED"),
+        (scheduling.POSTED_VERIFIED, "POSTED VERIFIED"),
+        (scheduling.DELIVERY_UNVERIFIED, "DELIVERY UNVERIFIED"),
+        (scheduling.FAILED, "FAILED"),
+        (scheduling.CANCELLED, "CANCELLED"),
+    ]:
+        lines.append("")
+        lines.append(label)
+        if groups.get(state):
+            for r in groups[state]:
+                detail = f" — {r['alert']}" if r.get("alert") else ""
+                lines.append(f"  {r['title']}{detail}")
+        else:
+            lines.append("  None")
+    lines.append("")
+    lines.append("PUBLICATION vs STUDENT VISIBILITY")
+    for record in records:
+        observation = _release_observation(record)
+        lines.append(f"  {record['title']}")
+        lines.append(f"    Canvas publication: "
+                     f"{_publication_status(record, observation)}")
+        lines.append(f"    Release observed: {_release_observed_detail(observation)}")
+        lines.append(f"    Student visibility: {_visibility_status(record)}")
+        lines.append(f"    Content integrity: {_content_status(record)}")
+        lines.append(f"    Duplicate check: {_duplicate_status(record)}")
+        lines.append(f"    Lifecycle: {record.get('lifecycle_state')}")
+        lines.append(f"    Observed at: {record.get('last_verified_at') or 'never'}")
+    last = max((r.get("last_verified_at") for r in records
+                if r.get("last_verified_at")), default=None)
+    lines.extend([
+        "",
+        "LAST VERIFICATION",
+        f"  Timestamp: {last or 'never'}",
+        f"  Canvas GET requests: {snapshot['get_count']}",
+        f"  Verification errors: {', '.join(snapshot['errors']) or 'none'}",
+        "",
+        "CANVAS WRITES: 0",
+    ])
+    return "\n".join(lines)
+
+
+def save_snapshot(snapshot: dict[str, Any]) -> None:
+    SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = snapshot["generated_at"].replace(":", "").replace("-", "")[:15]
+    (SNAPSHOT_DIR / f"status-{stamp}.json").write_text(
+        json.dumps(snapshot, indent=2) + "\n")
+    if any(str(r.get("record_id", "")).startswith("Q2W6-") for r in snapshot["records"]):
+        Q2W6_SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
+        Q2W6_SNAPSHOT.write_text(json.dumps(snapshot, indent=2) + "\n")
+
+
+def offline_status() -> dict[str, Any]:
+    records = load_records()
+    return {"generated_at": datetime.now(timezone.utc).isoformat(),
+            "records": records, "get_count": 0,
+            "skipped_due_to_cooldown_or_horizon": len(records), "errors": []}
+
+
+def command_self_test() -> int:
+    now = datetime(2026, 11, 15, 16, 0, tzinfo=timezone.utc)
+    rec = default_records()[0]
+    local = Path(rec["content_path"]).read_text()
+
+    def ok_fetch(cid, aid):
+        return {"title": rec["title"], "message": local, "published": True,
+                "delayed_post_at": "2026-11-15T21:00:00Z",
+                "posted_at": "2026-11-15T16:19:40Z",
+                "created_at": "2026-11-15T16:19:40Z"}
+
+    snap = run_monitor([rec], fetch=ok_fetch, now=now)
+    assert snap["records"][0]["lifecycle_state"] == scheduling.SCHEDULED_PENDING
+    assert snap["get_count"] == 1
+
+    # Distant future is not polled.
+    distant = dict(rec, intended_delayed_post_at="2026-12-15T21:00:00Z")
+    def fail_fetch(cid, aid):
+        raise AssertionError("should not fetch")
+    snap = run_monitor([distant], fetch=fail_fetch, now=now)
+    assert snap["get_count"] == 0
+
+    # Release elapsed without authoritative evidence.
+    after = datetime(2026, 11, 15, 23, 0, tzinfo=timezone.utc)
+    def released(cid, aid):
+        return {"title": rec["title"], "message": local, "published": True,
+                "delayed_post_at": "2026-11-15T21:00:00Z",
+                "posted_at": "2026-11-15T16:19:40Z",
+                "created_at": "2026-11-15T16:19:40Z"}
+    snap = run_monitor([dict(rec, lifecycle_state=scheduling.SCHEDULED_PENDING)],
+                       fetch=released, now=after)
+    assert snap["records"][0]["lifecycle_state"] == scheduling.DELIVERY_UNVERIFIED
+    # posted_at still equals created_at: publication not confirmed.
+    assert snap["records"][0]["lifecycle_evidence"]["release_observed"] is False
+
+    # Q2W6 post-release transition: release observed, visibility still unverified.
+    def released_posted(cid, aid):
+        return {"title": rec["title"], "message": local, "published": True,
+                "delayed_post_at": "2026-11-15T21:00:00Z",
+                "posted_at": "2026-11-15T21:00:01Z",
+                "created_at": "2026-11-15T16:19:40Z"}
+    snap = run_monitor([dict(rec, lifecycle_state=scheduling.SCHEDULED_PENDING)],
+                       fetch=released_posted, now=after,
+                       list_announcements=lambda cid: [
+                           {"id": rec["announcement_id"], "title": rec["title"]}])
+    checked = snap["records"][0]
+    assert checked["lifecycle_state"] == scheduling.DELIVERY_UNVERIFIED
+    assert checked["duplicate_check"]["identity_ok"] is True
+    assert checked["lifecycle_evidence"]["release_observed"] is True
+    assert checked["publication_evidence"]["delta_seconds"] == 1.0
+    assert checked["lifecycle_evidence"]["student_visibility_verified"] is False
+    rendered = render_status(snap)
+    assert "Canvas publication: CONFIRMED" in rendered
+    assert "Release observed: YES" in rendered
+    assert "Student visibility: NOT INDEPENDENTLY VERIFIED" in rendered
+    assert "Content integrity: PASS" in rendered
+
+    # Duplicate listing failure is surfaced, never a silent PASS.
+    def broken_listing(cid):
+        raise RuntimeError("HTTP 500 from listing")
+    snap = run_monitor([dict(rec, lifecycle_state=scheduling.SCHEDULED_PENDING)],
+                       fetch=released_posted, now=after,
+                       list_announcements=broken_listing)
+    checked = snap["records"][0]
+    assert checked["duplicate_check"]["status"] == "UNAVAILABLE"
+    assert checked["duplicate_count"] is None
+    assert checked["lifecycle_evidence"]["release_observed"] is False
+    assert any("duplicate_check_unavailable" in e for e in snap["errors"])
+    assert "Verification errors: none" not in render_status(snap)
+
+    # Successful empty listing means zero duplicates but does NOT verify identity.
+    snap = run_monitor([dict(rec, lifecycle_state=scheduling.SCHEDULED_PENDING)],
+                       fetch=released_posted, now=after,
+                       list_announcements=lambda cid: [])
+    checked = snap["records"][0]
+    assert checked["duplicate_count"] == 0
+    assert checked["duplicate_check"]["status"] == "OK"
+    assert checked["duplicate_check"]["identity_ok"] is False
+    assert checked["lifecycle_evidence"]["release_observed"] is False
+
+    # Bounded retries then failed.
+    attempts = {"n": 0}
+    def broken(cid, aid):
+        attempts["n"] += 1
+        raise RuntimeError("boom")
+    snap = run_monitor([dict(rec, intended_delayed_post_at="2026-11-15T21:00:00Z")],
+                       fetch=broken, now=now)
+    assert snap["records"][0]["lifecycle_state"] == scheduling.FAILED
+    assert attempts["n"] == MAX_RETRIES + 1
+    assert snap["get_count"] == MAX_RETRIES + 1
+
+    print("PASS announcement monitor self-test")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = argv if argv is not None else sys.argv[1:]
+    if "--self-test" in argv:
+        return command_self_test()
+    if "--offline" in argv:
+        snapshot = offline_status()
+    else:
+        client = CanvasReadOnly.from_env()
+        snapshot = run_monitor(
+            load_records(),
+            fetch=lambda cid, aid: client.get_announcement(cid, aid),
+            list_announcements=lambda cid: client.list_announcements(cid),
+        )
+        save_records(snapshot["records"])
+        save_snapshot(snapshot)
+    print(render_status(snapshot))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

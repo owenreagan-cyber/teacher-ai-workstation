@@ -186,8 +186,8 @@ checks.extend(
             "2026-2027 Homeroom resolves to course 26429",
         ),
         (
-            current["homeroom"]["newsletterCadence"] == "monthly",
-            "Homeroom newsletter cadence is monthly",
+            current["homeroom"]["newsletterCadence"] == "weekly",
+            "Homeroom newsletter cadence is weekly",
         ),
         (
             current["homeroom"]["schoolAndEventLinksAllowed"] is True,

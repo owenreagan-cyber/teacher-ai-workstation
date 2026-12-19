@@ -110,7 +110,7 @@
         "canonicalName": "Homeroom",
         "assignmentPolicy": "disabled",
         "newsletterTarget": true,
-        "newsletterCadence": "monthly",
+        "newsletterCadence": "weekly",
         "schoolAndEventLinksAllowed": true
       }
     ]

@@ -71,7 +71,7 @@ SUBJECT_LABELS = {
 # "Already exists" vs "Create" distinction without touching Canvas. The real
 # existence check lives in ``canvas_launcher.run_preflight`` / the live audit.
 MOCK_EXISTING_ASSIGNMENT_TITLES = {
-    "SM5: Monday Homework — Lesson 18",
+    "SM5: Lesson 18 Homework",
     "RM4: Monday Workbook Classwork — Lesson 50",
     "RM4: Tuesday Comprehension Questions — Lesson 51",
 }

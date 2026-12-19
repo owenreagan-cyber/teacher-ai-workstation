@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "preview_only": true,
+  "canvas_writes": 0,
+  "hard_blockers": [],
+  "owner_decisions_required": [
+    {
+      "id": "UD-Q2W6-READING-REMINDER",
+      "object": "Reading assessment reminder",
+      "status": "PROPOSED_NOT_SCHEDULED"
+    },
+    {
+      "id": "UD-Q2W6-MATH-REMINDER",
+      "object": "Math assessment reminder",
+      "status": "PROPOSED_NOT_SCHEDULED"
+    }
+  ]
+}

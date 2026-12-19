@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from scripts.canvas_llm_phase3 import assignment_policy as policy
+
 
 def calculate_readiness(subjects: list[dict[str, Any]], resource_resolution: dict[str, Any], production_packet: dict[str, Any], approval_panel: dict[str, Any], *, due_time_unresolved: bool = False) -> dict[str, Any]:
     required_subjects = [subject for subject in subjects if subject.get("assignmentPolicy", "enabled") != "disabled"]
@@ -10,7 +12,18 @@ def calculate_readiness(subjects: list[dict[str, Any]], resource_resolution: dic
     unresolved_resources = len([item for item in resource_resolution.get("resolvedResources", []) if item.get("reviewState") in {"missing", "needs_review"}])
     blocked_resources = len([item for item in resource_resolution.get("resolvedResources", []) if item.get("reviewState") == "blocked"])
     pages_ready = len(production_packet.get("pages", []))
-    assignments_previewed = len(production_packet.get("assignments", []))
+    assignment_items = production_packet.get("assignments", []) or []
+    assignments_previewed = sum(
+        1 for item in assignment_items
+        if policy.auto_prepare_allowed(
+            policy.classify_assignment(
+                title=item.get("title") or "",
+                group=item.get("group") or item.get("assignment_group"),
+            ),
+            course=item.get("course_id"),
+            group=item.get("group") or item.get("assignment_group"),
+        )
+    )
     approved_subjects = len([item for item in approval_panel.get("subjectApprovals", []) if item.get("status") == "approved" and item.get("active")])
     due_time_blocker = 1 if due_time_unresolved else 0
 

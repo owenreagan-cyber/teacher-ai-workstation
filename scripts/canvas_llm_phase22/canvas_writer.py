@@ -446,8 +446,37 @@ def create_assignment_live(
     audit_log: audit.DeploymentAuditLog | None = None,
     client: transport.MockPhase22CanvasClient | transport.Phase22LiveCanvasClient | None = None,
     test_mode: bool = False,
+    assignment_kind: str | None = None,
+    owner_approval: dict | None = None,
 ) -> CanvasWriteResult:
     """Create a Canvas assignment through live API transport (ASSIGNMENT_CREATE)."""
+    from scripts.canvas_llm_phase3 import assignment_policy as policy
+    kind = assignment_kind or policy.classify_assignment(title=title, group=assignment_group)
+    proposed = {'course': course_id, 'kind': kind, 'title': title}
+    allowed = policy.auto_prepare_allowed(kind, course=course_id, group=assignment_group,
+                                          approval=owner_approval, proposed=proposed)
+    settings = {
+        'points_possible': points,
+        'grading_type': grading_type,
+        'submission_types': submission_type,
+        'omit_from_final_grade': not bool(counts_toward_final_grade),
+        'due_time': '23:59',
+        'timezone': 'America/New_York',
+    }
+    if due_at:
+        settings['due_date'] = due_at
+    settings_violations = policy.validate_assignment_settings(settings)
+    if not allowed or settings_violations:
+        return CanvasWriteResult(
+            target_type='assignment',
+            target_id=p22.stable_id('assignment', course_id, title),
+            course_id=course_id,
+            title=title,
+            body_hash=body_hash(title, description),
+            write_status='BLOCKED',
+            gate_state='BLOCKED',
+            blockers=['assignment_policy'] + [f'settings:{v}' for v in settings_violations],
+        )
     cfg = _live_connection_config()
     log = audit_log or audit.DeploymentAuditLog()
     target_id = p22.stable_id('assignment', course_id, title)

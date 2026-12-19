@@ -49,18 +49,20 @@
       "displayName": "History",
       "routing": {
         "chapter_test": {"group": "Assignments", "aliases": ["Chapter Test"]},
+        "unit_test": {"group": "Assignments", "aliases": ["Unit Test"]},
         "quiz": {"group": "Assignments", "aliases": ["Quiz"]}
       },
-      "autoCreateOnlyFor": ["chapter_test", "quiz"]
+      "autoCreateOnlyFor": ["chapter_test", "unit_test"]
     },
     "science": {
       "courseId": 28166,
       "displayName": "Science",
       "routing": {
         "chapter_test": {"group": "Assignments", "aliases": ["Chapter Test"]},
+        "unit_test": {"group": "Assignments", "aliases": ["Unit Test"]},
         "quiz": {"group": "Assignments", "aliases": ["Quiz"]}
       },
-      "autoCreateOnlyFor": ["chapter_test", "quiz"]
+      "autoCreateOnlyFor": ["chapter_test", "unit_test"]
     }
   },
   "universalSettings": {
@@ -102,6 +104,8 @@
     "authority": "OWNER_POLICY",
     "approvedBy": "Owen Reagan",
     "source": "explicit teacher instruction",
-    "approvedAt": "2026-10-11"
+    "approvedAt": "2026-10-11",
+    "reconciledAt": "2026-11-17",
+    "reconciliation": "Added unit_test routing for History/Science. Added explicit reading_classwork/reading_homework and math_homework/math_classwork routing keys under the 2026-11-17 owner policy. History/Science autoCreateOnlyFor remains tests only; History stays inactive in Q2. Historical Canvas objects unchanged."
   }
 }

@@ -36,6 +36,7 @@ import sys
 from datetime import datetime
 from typing import Any
 
+from . import assignment_policy as policy
 from . import constants as C
 
 # --------------------------------------------------------------------------- #
@@ -107,11 +108,13 @@ def _shurley_assignment(kind: str, number: Any, day_date: str, config: dict[str,
         extra = {}
     result = {
         "kind": kind,
+        "course": 28171,
         "title": title,
         "assignment_group": group,
         "points_possible": points,
         "grading_type": grading,
         "submission_types": submission,
+        "omit_from_final_grade": not bool(counts),
         "counts_toward_final_grade": counts,
         "due_date": day_date,
         "due_date_display": format_due_date(day_date),
@@ -556,6 +559,10 @@ def translate_subject_week(
             classroom_practice_assignment(cp, due_date, config)
         )
 
+    assignments = policy.plan_gradebook_assignments(assignments)
+    for day in (res.get("days") or {}).values() if isinstance(res, dict) else []:
+        if isinstance(day, dict):
+            day["assignments"] = policy.plan_gradebook_assignments(day.get("assignments") or [])
     return {
         "subject": subject,
         "deterministic": True,
@@ -680,14 +687,8 @@ def command_self_test() -> int:
         if a["title"] == "Classroom Practice 27"
     ]
 
-    assert len(cp27) == 1, cp27
-    assert cp27[0]["due_date"] == "2026-11-04", cp27
-    assert cp27[0]["points_possible"] == 100
-    assert cp27[0]["grading_type"] == "percent"
-    assert cp27[0]["submission_types"] == "on_paper"
-    assert cp27[0]["counts_toward_final_grade"] is True
-    assert cp27[0]["assignment_group"] == "Classwork"
-    assert cp27[0]["metadata_owner"] == "language_arts.classroomPractice.assignment"
+    # Classroom Practice is agenda-only under the 2026-11-17 policy.
+    assert cp27 == [], cp27
 
     # CP26 (Monday only) is due Monday, November 2.
     cp26_week = {
@@ -699,7 +700,7 @@ def command_self_test() -> int:
     }
     cp26_report = translate_subject_week(cp26_week, "language_arts", config)
     cp26 = [a for a in cp26_report["assignments"] if a["title"] == "Classroom Practice 26"]
-    assert len(cp26) == 1 and cp26[0]["due_date"] == "2026-11-02", cp26
+    assert cp26 == [], cp26
 
     # Configuration ownership: CP metadata lives only under
     # language_arts.classroomPractice.assignment; Chapter Test has none of it.
@@ -777,9 +778,8 @@ def command_self_test() -> int:
     la = translate_subject_week(week, "language_arts", config)
     assert la["deterministic"] is True
     assert la["days"]["Thursday"]["lines"] == ["Chapter 5, Lesson 2", "Classroom Practice 19"]
-    assert len(la["assignments"]) == 1, la["assignments"]
-    assert la["assignments"][0]["title"] == "Classroom Practice 19"
-    assert la["assignments"][0]["due_date"] == "2026-10-15"
+    # Classroom Practice is agenda-only under the 2026-11-17 policy.
+    assert la["assignments"] == [], la["assignments"]
     assert la["unresolved"] == []
 
     sci = translate_subject_week(week, "science", config)

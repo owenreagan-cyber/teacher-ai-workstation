@@ -1098,12 +1098,21 @@ def build_pages(week: InstructionalWeek, entries: list[PacingEntry]) -> tuple[li
 
 
 def build_assignments(week: InstructionalWeek, entries: list[PacingEntry]) -> list[AssignmentDraft]:
+    from scripts.canvas_llm_phase3 import assignment_policy as policy
     assignments: list[AssignmentDraft] = []
+    course_by_subject = {"math": 26404, "reading": 26442, "spelling": 26442,
+                         "language-arts": 28171, "history": 28165, "science": 28166}
     for spec in assignment_specs_for_week(week, entries):
         if spec.get("kind") != "assignment":
             continue
         entry = entry_from_row(spec["row"])
         title = spec["title"]
+        kind = policy.classify_assignment(title=title)
+        course = course_by_subject.get(entry.subject)
+        group = policy.default_group(kind)
+        # Defense in depth: canonical policy gate even if a caller passes raw specs.
+        if not policy.auto_prepare_allowed(kind, course=course, group=group):
+            continue
         body_text = spec["text"] or title
         meta = (spec.get("payload") or {}).get("metadata") or {}
         assignment_id = stable_id("assignment", entry.date, entry.subject, title)
@@ -1115,7 +1124,11 @@ def build_assignments(week: InstructionalWeek, entries: list[PacingEntry]) -> li
             body_text = f"Practice Lessons {practice_start} through {int(entry.test or 1) - 1}."
         due_fields = same_day_due_fields(entry.date)
         group_name = "Tests/Assessments" if meta.get("gradeCategory") == "assessment" else "Assignments"
-        if entry.subject in {"math", "reading"} and meta.get("gradeCategory") == "assessment":
+        if policy.is_scoped_kind(kind):
+            group_name = policy.default_group(kind) or group_name
+        elif title.startswith(("RM4: Spelling Test", "ELA4A Spelling Test")):
+            group_name = "Assessments"
+        elif entry.subject in {"math", "reading"} and meta.get("gradeCategory") == "assessment":
             group_name = "Tests/Assessments"
         elif entry.subject == "spelling":
             group_name = "Assessments"
@@ -2081,10 +2094,11 @@ def command_self_test(args: argparse.Namespace) -> int:
     assert sqlite_packet["validation"]["failCount"] == 0
     assert len(sqlite_packet["pages"]) == 1
     assert sqlite_packet["pages"][0]["subject_group"] == "math"
+    # 2026-11-17 policy: pacing-derived Math homework/classwork auto-prepare.
     assert sqlite_titles == {
-        phase22.math_homework_assignment_title("Monday", 18),
-        phase22.math_classwork_assignment_title("Tuesday", 19),
-        phase22.math_homework_assignment_title("Wednesday", 20),
+        "SM5: Lesson 18 Homework",
+        "SM5: Lesson 19 Classwork",
+        "SM5: Lesson 20 Homework",
         "SM5: Written Assessment 4",
         "SM5: Fact Assessment 4",
     }

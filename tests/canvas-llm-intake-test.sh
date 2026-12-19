@@ -104,11 +104,94 @@ assert math_report["deterministic"] is True
 assert any(a.get("title", "").startswith("SM5") or "Written Assessment" in a.get("title", "") for a in math_report["assignments"]), math_report["assignments"]
 
 la_report = pt.translate_subject_week(week, "language_arts")
-assert any(a.get("title") == "Classroom Practice 22" for a in la_report["assignments"]), la_report["assignments"]
+# Tests-only policy: Classroom Practice is agenda-only, not a gradebook draft.
+assert la_report["assignments"] == [], la_report["assignments"]
 
 sci_report = pt.translate_subject_week(week, "science")
 assert sci_report["assignments"] == [], "Science must not auto-propose assignments for Check/Review"
 print("PASS subject translation + assignment proposals")
+
+# ---------------------------------------------------------------------------
+# 3b. Q2W6 end-to-end intake: exactly two Math, three standard Reading, and
+#     two Reading assessment drafts. No Canvas writes; unresolved tokens stay
+#     questions; RM4 Lesson 60 is not guessed into a second object.
+# ---------------------------------------------------------------------------
+from datetime import datetime, timezone
+
+q2w6 = {
+    "week": {"code": "Q2W6", "startDate": "2026-11-16", "endDate": "2026-11-20"},
+    "days": {
+        "Monday": {"date": "2026-11-16", "subjects": {
+            "math": {"raw": "49"}, "reading": {"raw": "L59"},
+            "spelling": {"raw": "56"}, "language_arts": {"raw": ""},
+            "history": {"raw": ""}, "science": {"raw": "Ch3"}}},
+        "Tuesday": {"date": "2026-11-17", "subjects": {
+            "math": {"raw": "50"}, "reading": {"raw": "L60"},
+            "spelling": {"raw": "56"}, "language_arts": {"raw": ""},
+            "history": {"raw": ""}, "science": {"raw": "Ch4"}}},
+        "Wednesday": {"date": "2026-11-18", "subjects": {
+            "math": {"raw": "inv 5"}, "reading": {"raw": "RMT 6+CO 6"},
+            "spelling": {"raw": "review"}, "language_arts": {"raw": ""},
+            "history": {"raw": ""}, "science": {"raw": "Ch4"}}},
+        "Thursday": {"date": "2026-11-19", "subjects": {
+            "math": {"raw": "test 9"}, "reading": {"raw": "L61"},
+            "spelling": {"raw": "57"}, "language_arts": {"raw": ""},
+            "history": {"raw": ""}, "science": {"raw": "Ch5"}}},
+        "Friday": {"date": "2026-11-20", "subjects": {
+            "math": {"raw": "MATH THNK"}, "reading": {"raw": "THNK READING"},
+            "spelling": {"raw": "Craft"}, "language_arts": {"raw": "THNK ROCKS"},
+            "history": {"raw": ""}, "science": {"raw": "Ch5"}}},
+    },
+}
+_orig_staging = mf.staging_dir
+try:
+    _q2w6_tmp = tempfile.mkdtemp()
+    mf.staging_dir = lambda q, w: Path(_q2w6_tmp) / f"q{q}w{w}"
+    intake_mod = intake
+    summary = intake_mod.build_intake(
+        quarter=2, week=6,
+        normalized_override=q2w6,
+        source_meta_override={"readTimestampUtc": "2026-11-17T22:14:17+00:00"},
+        page_lookup_override={
+            "math": {"status": "FOUND", "course_id": 26404, "page_id": 798077, "url": "q2w6"},
+            "reading_spelling": {"status": "FOUND", "course_id": 26442, "page_id": 797996, "url": "q2w6"},
+            "language_arts": {"status": "FOUND", "course_id": 28171, "page_id": 876758, "url": "q2w6"},
+            "science": {"status": "FOUND", "course_id": 28166, "page_id": 876781, "url": "q2w6"},
+        },
+        assignment_classifications={},
+        decisions_override=[],
+        now=datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc),
+    )
+    staged = Path(_q2w6_tmp) / "q2w6"
+    drafts = json.loads((staged / "drafts" / "assignments.json").read_text())
+    titles = [item["title"] for item in drafts]
+    math_titles = [t for t in titles if t.startswith("SM5: Lesson")]
+    reading_standard = [t for t in titles if t.startswith("RM4: Lesson ")]
+    reading_assessments = [t for t in titles if "Mastery Test" in t or "Fluency Checkout" in t]
+    assert math_titles == ["SM5: Lesson 49 Homework", "SM5: Lesson 50 Classwork"], titles
+    assert sorted(reading_standard) == sorted([
+        "RM4: Lesson 59 Workbook",
+        "RM4: Lesson 60 Workbook and Comprehension",
+        "RM4: Lesson 61 Workbook and Comprehension",
+    ]), titles
+    assert sorted(reading_assessments) == [
+        "RM4: Fluency Checkout 6", "RM4: Mastery Test 6"
+    ], titles
+    assert len(drafts) == 7, titles
+    assert not any("Assessment 9" in t for t in titles), titles
+    assert not any("THNK" in t or "Craft" in t for t in titles), titles
+    assert all(item["points_possible"] == 100 for item in drafts)
+    assert all(item["grading_type"] == "percent" for item in drafts)
+    assert all("on_paper" in item["submission_types"] for item in drafts)
+    assert all(item["omit_from_final_grade"] is False for item in drafts)
+    assert all(item["requires_teacher_approval"] is True for item in drafts)
+    questions = json.loads((staged / "questions" / "questions.json").read_text())
+    assert any(q["source_text"] == "test 9" for q in questions), questions
+    assert any(q["source_text"] == "THNK READING" for q in questions), questions
+    assert summary["canvas_writes"] == 0
+    print("PASS Q2W6 intake: 2 Math, 3 standard Reading, 2 Reading assessments, zero writes")
+finally:
+    mf.staging_dir = _orig_staging
 
 # ---------------------------------------------------------------------------
 # 4. Questions: blank History -> no History questions (History inactive Q2);
@@ -393,9 +476,10 @@ assert sched2.classify_announcement(delayed_post_at=_future, posted_at="2026-10-
 # posted_at == created_at is NOT early publication.
 assert sched2.classify_announcement(delayed_post_at=_future, posted_at="2026-10-16T01:09:48Z",
                                     published=True, in_active_feed=False, now=_now) == sched2.HELD_SCHEDULED
-# B. future delayed + active -> PREMATURE (FAIL).
+# B. future delayed + admin feed membership -> still scheduled; admin feed is not
+# student-visibility proof (Q2W6 evidence).
 assert sched2.classify_announcement(delayed_post_at=_future, posted_at=None,
-                                    published=True, in_active_feed=True, now=_now) == sched2.PREMATURE_LIVE
+                                    published=True, in_active_feed=True, now=_now) == sched2.HELD_SCHEDULED
 # C. past delayed + active -> POSTED (PASS).
 assert sched2.classify_announcement(delayed_post_at=_past, posted_at=_past,
                                     published=True, in_active_feed=True, now=_now) == sched2.POSTED

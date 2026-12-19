@@ -60,6 +60,7 @@ MIN_APPROVAL_NONCE_LENGTH = 16
 APPROVED_COURSE_IDS = frozenset({26429, 26404, 26442, 28171, 28166})
 
 PAGE_BODY_UPDATE = "PAGE_BODY_UPDATE"
+FRONT_PAGE_BODY_UPDATE = "FRONT_PAGE_BODY_UPDATE"
 FRONT_PAGE_SELECTION = "FRONT_PAGE_SELECTION"
 FRONT_PAGE_RESTORE = "FRONT_PAGE_RESTORE"
 COURSE_FOLDER_CREATE = "COURSE_FOLDER_CREATE"
@@ -71,6 +72,7 @@ ANNOUNCEMENT_SCHEDULE = "ANNOUNCEMENT_SCHEDULE"
 
 SCOPE_OPERATIONS = {
     PAGE_BODY_UPDATE: "UPDATE_PAGE_BODY",
+    FRONT_PAGE_BODY_UPDATE: "UPDATE_FRONT_PAGE_BODY",
     FRONT_PAGE_SELECTION: "SELECT_FRONT_PAGE",
     FRONT_PAGE_RESTORE: "RESTORE_FRONT_PAGE",
     COURSE_FOLDER_CREATE: "CREATE_COURSE_FOLDER",
@@ -88,6 +90,9 @@ REPLAY_IDENTITY_VERSION = 1
 
 REQUIRED_TARGET_FIELDS = {
     PAGE_BODY_UPDATE: ("pageId", "slug", "title", "published", "frontPage"),
+    FRONT_PAGE_BODY_UPDATE: (
+        "pageId", "slug", "title", "published", "frontPage", "beforeSha256", "afterSha256",
+    ),
     FRONT_PAGE_SELECTION: ("pageId", "slug", "title", "previousFrontPageId"),
     FRONT_PAGE_RESTORE: ("pageId", "slug", "title", "currentFrontPageId"),
     COURSE_FOLDER_CREATE: ("folderPath",),
@@ -235,7 +240,7 @@ def _validate_target_shape(scope: str, target: dict[str, Any]) -> list[str]:
     for field in STRICT_BOOL_FIELDS:
         if field in target and not isinstance(target[field], bool):
             reasons.append(f"target {field} must be a boolean")
-    if scope in (PAGE_BODY_UPDATE, FRONT_PAGE_SELECTION, FRONT_PAGE_RESTORE):
+    if scope in (PAGE_BODY_UPDATE, FRONT_PAGE_BODY_UPDATE, FRONT_PAGE_SELECTION, FRONT_PAGE_RESTORE):
         page_id = str(target.get("pageId") or "")
         if not page_id.isdigit():
             reasons.append("target pageId must be numeric")
@@ -244,6 +249,17 @@ def _validate_target_shape(scope: str, target: dict[str, Any]) -> list[str]:
             reasons.append("PAGE_BODY_UPDATE cannot target the current front page")
         if target.get("published") is not True:
             reasons.append("PAGE_BODY_UPDATE target must be published")
+    if scope == FRONT_PAGE_BODY_UPDATE:
+        if target.get("frontPage") is not True:
+            reasons.append("FRONT_PAGE_BODY_UPDATE target must be the current front page")
+        if target.get("published") is not True:
+            reasons.append("FRONT_PAGE_BODY_UPDATE target must be published")
+        slug = str(target.get("slug") or "")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
+            reasons.append("target slug is malformed")
+        for field in ("beforeSha256", "afterSha256"):
+            if not _HEX64_RE.fullmatch(str(target.get(field) or "")):
+                reasons.append(f"target {field} must be a 64-character lowercase SHA-256")
     if scope == COURSE_FILE_UPLOAD:
         if str(target.get("mime")) != "image/png":
             reasons.append("upload MIME must be image/png")
@@ -318,6 +334,11 @@ def issue_capability(
         )
     except week9_artifact.ActivationError as exc:
         raise Week9AuthorityError(str(exc), code=exc.code) from exc
+    if str(artifact_identity or "") != str(active_activation.get("artifactIdentity") or ""):
+        raise Week9AuthorityError(
+            "artifact identity does not match the certified activation record",
+            code="ARTIFACT_MISMATCH",
+        )
     if active_activation.get("releaseStage") == "assets":
         from scripts.newsletter_studio.publishing import week9_stage_a
 
@@ -363,9 +384,14 @@ def issue_capability(
     shape = _validate_target_shape(canonical_scope, target)
     if shape:
         raise Week9AuthorityError("; ".join(shape), code="TARGET_INVALID")
-    if canonical_scope in (PAGE_BODY_UPDATE, FRONT_PAGE_SELECTION, FRONT_PAGE_RESTORE, ANNOUNCEMENT_UPDATE):
+    if canonical_scope in (PAGE_BODY_UPDATE, FRONT_PAGE_BODY_UPDATE, FRONT_PAGE_SELECTION, FRONT_PAGE_RESTORE, ANNOUNCEMENT_UPDATE):
         if not re.fullmatch(r"[a-f0-9]{64}", str(before_state_sha256 or "")):
             raise Week9AuthorityError("before-state SHA-256 is required by this scope", code="BEFORE_STATE_REQUIRED")
+    if canonical_scope == FRONT_PAGE_BODY_UPDATE:
+        if str(before_state_sha256) != str(target.get("beforeSha256")):
+            raise Week9AuthorityError("before-state SHA-256 does not match the signed target", code="BEFORE_STATE_MISMATCH")
+        if str(payload_sha256) != str(target.get("afterSha256")):
+            raise Week9AuthorityError("payload SHA-256 does not match the signed target after-state", code="PAYLOAD_MISMATCH")
     if canonical_scope == ANNOUNCEMENT_SCHEDULE:
         schedule_utc = schedule_utc or target.get("scheduleUtc")
         if _parse(schedule_utc) is None:
@@ -605,9 +631,14 @@ def verify_capability(
         reasons.append("capability has no production artifact identity")
     if not re.fullmatch(r"[a-f0-9]{64}", str(record.get("approvalNonceSha256") or "")):
         reasons.append("capability has no approval nonce binding")
-    if scope in (PAGE_BODY_UPDATE, FRONT_PAGE_SELECTION, FRONT_PAGE_RESTORE, ANNOUNCEMENT_UPDATE):
+    if scope in (PAGE_BODY_UPDATE, FRONT_PAGE_BODY_UPDATE, FRONT_PAGE_SELECTION, FRONT_PAGE_RESTORE, ANNOUNCEMENT_UPDATE):
         if not re.fullmatch(r"[a-f0-9]{64}", str(record.get("beforeStateSha256") or "")):
             reasons.append("capability before-state SHA-256 is missing or malformed")
+    if scope == FRONT_PAGE_BODY_UPDATE and isinstance(target, dict):
+        if str(record.get("beforeStateSha256") or "") != str(target.get("beforeSha256") or ""):
+            reasons.append("capability before-state SHA-256 does not match the signed target")
+        if str(record.get("payloadSha256") or "") != str(target.get("afterSha256") or ""):
+            reasons.append("capability payload SHA-256 does not match the signed target after-state")
     issued = _parse(record.get("issuedAt"))
     expiry = _parse(record.get("expiresAt"))
     if issued is None:

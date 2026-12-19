@@ -15,7 +15,10 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-ORCHESTRATOR_FILES = ("weekly_runner.py", "weekly_plan.py", "keychain_claims.py", "weekly_build.py")
+ORCHESTRATOR_FILES = (
+    "weekly_runner.py", "weekly_plan.py", "keychain_claims.py", "weekly_build.py",
+    "front_page_release.py",
+)
 
 
 def orchestrator_sha256(directory: str | Path | None = None) -> str:

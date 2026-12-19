@@ -379,6 +379,8 @@ def preflight(canvas: live.Week9LiveCanvas, operations: list[release.Operation])
                     "slug": page.get("url"),
                     "title": page.get("title"),
                     "published": page.get("published"),
+                    "frontPage": page.get("front_page"),
+                    "lockedForUser": page.get("locked_for_user"),
                     "bodySha256": sha_text(body),
                 }
                 if str(page.get("url")) != str(target.get("slug")) or \
@@ -389,6 +391,9 @@ def preflight(canvas: live.Week9LiveCanvas, operations: list[release.Operation])
                 if sha_text(body) == op.payloadSha256 or live.semantic_page_match(body, op.payload):
                     state = release.ALREADY_SATISFIED
                 else:
+                    if bool(page.get("front_page")) is not bool(target.get("frontPage")):
+                        conflicts.append({"descriptorId": op.descriptorId, "reason": "PAGE_FRONT_PAGE_MISMATCH"})
+                        continue
                     frozen_before = target.get("beforeSha256")
                     if frozen_before and sha_text(body) != str(frozen_before):
                         conflicts.append({"descriptorId": op.descriptorId, "reason": "PAGE_BEFORE_STATE_CHANGED"})
@@ -492,6 +497,7 @@ def backup_pages(canvas: live.Week9LiveCanvas, operations: list[release.Operatio
                         "slug": page.get("url"),
                         "title": page.get("title"),
                         "published": page.get("published"),
+                        "frontPage": page.get("front_page"),
                         "bodySha256": body_sha,
                         "backupFile": candidate.name,
                     }

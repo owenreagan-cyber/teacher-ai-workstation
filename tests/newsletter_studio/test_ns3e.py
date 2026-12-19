@@ -1083,7 +1083,11 @@ def test_service_readiness_and_scope_flow() -> None:
     for key in ("weeklyPreparation", "designCertification", "canvasTarget", "approval", "release", "audit"):
         ok(key in state, f"readiness includes {key}")
     ok(state["audit"]["health"]["ok"], "audit health is reported")
-    ok(len(state["approval"]["scopes"]) == 6, "all six scopes are exposed")
+    ok(len(state["approval"]["scopes"]) == 7, "all seven scopes are exposed")
+    ok(
+        any(scope.get("scope") == scopes.FRONT_PAGE_BODY_UPDATE for scope in state["approval"]["scopes"]),
+        "dedicated Front Page body-update scope is exposed",
+    )
 
     frozen = service.freeze_publication_candidate(WEEK)
     candidate_id = frozen["candidate"]["candidateId"]

@@ -70,13 +70,25 @@ class TestQuarantine(unittest.TestCase):
 
 
 class TestQ2W9StillCertified(unittest.TestCase):
-    def test_signed_activation_still_verifies(self) -> None:
-        self.assertEqual(week9_artifact.verify_activation(), [])
+    def test_historical_activation_is_preserved_and_fails_closed(self) -> None:
+        record = json.loads(week9_artifact.ACTIVATION_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(record["releaseStage"], "assets")
+        self.assertEqual(record["status"], "CERTIFIED")
+        reasons = week9_artifact.verify_activation()
+        self.assertTrue(reasons)
+        self.assertTrue(any("does not match the certified artifact" in reason for reason in reasons))
+        self.assertFalse(any("signature" in reason.lower() for reason in reasons))
 
-    def test_covered_files_are_unmodified(self) -> None:
+    def test_covered_files_record_a_deliberate_runtime_change(self) -> None:
         hashes = week9_artifact.component_hashes()
         record = json.loads(week9_artifact.ACTIVATION_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(hashes, record["componentSha256"])
+        # The historical activation file was not overwritten; current runtime
+        # component hashes differ so it fails closed until re-certification.
+        self.assertTrue(set(record["componentSha256"]) <= set(hashes))
+        self.assertNotEqual(hashes, record["componentSha256"])
+        self.assertIn(
+            "scripts/newsletter_studio/publishing/front_page_release.py", hashes,
+        )
 
 
 class TestCli(unittest.TestCase):

@@ -299,6 +299,28 @@ def approve_operation(
         })
     if canonical == scopes.PAGE_BODY_UPDATE and target.get("frontPage") is True:
         raise PublishingError("Front-page selection requires FRONT_PAGE_SELECTION approval.", code="FRONT_PAGE_SCOPE", status=409)
+    if canonical == scopes.FRONT_PAGE_BODY_UPDATE:
+        if target.get("frontPage") is not True:
+            raise PublishingError(
+                "FRONT_PAGE_BODY_UPDATE requires a page currently designated as the Front Page.",
+                code="FRONT_PAGE_TARGET_REQUIRED",
+                status=409,
+            )
+        if target.get("published") is not True:
+            raise PublishingError(
+                "FRONT_PAGE_BODY_UPDATE requires a published Front Page.",
+                code="FRONT_PAGE_NOT_PUBLISHED",
+                status=409,
+            )
+        if not record.get("expectedBeforeStateSha256"):
+            raise PublishingError(
+                "FRONT_PAGE_BODY_UPDATE requires a before-state binding.",
+                code="BEFORE_STATE_REQUIRED",
+                status=409,
+            )
+        record["expectedFrontPage"] = True
+        record["expectedPublished"] = True
+        record["preserveFrontPage"] = True
     if canonical == scopes.FRONT_PAGE_SELECTION:
         if not front_page_request:
             raise PublishingError("Front-page selection must be requested explicitly.", code="FRONT_PAGE_NOT_REQUESTED", status=409)
@@ -420,8 +442,18 @@ def validate_operation_approval(
         expected_before = record.get("expectedBeforeStateSha256")
         if expected_before and before_state_sha256 and expected_before != before_state_sha256:
             reasons.append("the live before-state changed after approval")
-        if not expected_before and canonical in (scopes.PAGE_BODY_UPDATE, scopes.ROLLBACK_EXECUTE):
+        if not expected_before and canonical in (
+            scopes.PAGE_BODY_UPDATE, scopes.FRONT_PAGE_BODY_UPDATE, scopes.ROLLBACK_EXECUTE,
+        ):
             reasons.append("approval has no before-state binding")
+    if canonical == scopes.FRONT_PAGE_BODY_UPDATE:
+        live_target = target or candidate.get("target") or {}
+        if record.get("expectedFrontPage") is not True:
+            reasons.append("approval does not preserve the Front Page designation")
+        if live_target.get("frontPage") is not True:
+            reasons.append("the target is not currently the Front Page")
+        if record.get("expectedPublished") is not True or live_target.get("published") is not True:
+            reasons.append("the Front Page published state changed or is not bound")
     if canonical == scopes.FRONT_PAGE_SELECTION:
         if not record.get("frontPageRequest"):
             reasons.append("front-page selection was not explicitly requested")

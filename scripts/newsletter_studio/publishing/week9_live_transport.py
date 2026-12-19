@@ -69,6 +69,7 @@ BLOCKED_PATH_MARKERS = (
 )
 
 PAGE_BODY_UPDATE = authority.PAGE_BODY_UPDATE
+FRONT_PAGE_BODY_UPDATE = authority.FRONT_PAGE_BODY_UPDATE
 FRONT_PAGE_SELECTION = authority.FRONT_PAGE_SELECTION
 FRONT_PAGE_RESTORE = authority.FRONT_PAGE_RESTORE
 COURSE_FOLDER_CREATE = authority.COURSE_FOLDER_CREATE
@@ -80,8 +81,27 @@ ANNOUNCEMENT_SCHEDULE = authority.ANNOUNCEMENT_SCHEDULE
 
 
 class Week9LiveError(PublishingError):
-    def __init__(self, message: str, *, code: str = "WEEK9_LIVE_ERROR", status: int = 409) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "WEEK9_LIVE_ERROR",
+        status: int = 409,
+        http_status: int | None = None,
+    ) -> None:
         super().__init__(message, code=code, status=status)
+        self.http_status = http_status
+
+
+class PostWriteVerificationError(Week9LiveError):
+    """A write request was transmitted and the readback definitely disagreed.
+
+    Unlike an ambiguous transport failure (HTTP error, timeout), this is a
+    definitive post-write invariant failure and must be reported as FAILED,
+    never silently retried or auto-repaired.
+    """
+
+    definitive_post_write = True
 
 
 @dataclass(frozen=True)
@@ -99,6 +119,12 @@ def _rule(method: str, pattern: str, *, mutating: bool) -> PathRule:
 SCOPE_PATH_RULES: dict[str, tuple[PathRule, ...]] = {
     PAGE_BODY_UPDATE: (
         _rule("GET", r"^/api/v1/courses/(?P<cid>\d+)/pages/page_id:(?P<pid>\d+)$", mutating=False),
+        _rule("GET", r"^/api/v1/courses/(?P<cid>\d+)/front_page$", mutating=False),
+        _rule("PUT", r"^/api/v1/courses/(?P<cid>\d+)/pages/page_id:(?P<pid>\d+)$", mutating=True),
+    ),
+    FRONT_PAGE_BODY_UPDATE: (
+        _rule("GET", r"^/api/v1/courses/(?P<cid>\d+)/pages/page_id:(?P<pid>\d+)$", mutating=False),
+        _rule("GET", r"^/api/v1/courses/(?P<cid>\d+)/front_page$", mutating=False),
         _rule("PUT", r"^/api/v1/courses/(?P<cid>\d+)/pages/page_id:(?P<pid>\d+)$", mutating=True),
     ),
     FRONT_PAGE_SELECTION: (
@@ -671,6 +697,7 @@ class Week9LiveCanvas:
                 f"{safe_http.redact_secret(detail or exc.reason, self.token)}",
                 code="CANVAS_HTTP_ERROR",
                 status=502,
+                http_status=exc.code,
             ) from exc
         except urllib.error.URLError as exc:
             safe_http.sanitize_exception(exc, self.token)
@@ -805,6 +832,14 @@ class Week9LiveCanvas:
 
     def get_front_page(self, course_id: int) -> dict[str, Any]:
         return self._api_json(FRONT_PAGE_SELECTION, "GET", f"/api/v1/courses/{course_id}/front_page")
+
+    def _get_front_page_optional(self, course_id: int, scope: str) -> dict[str, Any] | None:
+        try:
+            return self._api_json(scope, "GET", f"/api/v1/courses/{course_id}/front_page")
+        except Week9LiveError as exc:
+            if exc.code == "CANVAS_HTTP_ERROR" and exc.http_status == 404:
+                return None
+            raise
 
     def get_assignment(self, course_id: int, assignment_id: str) -> dict[str, Any]:
         return self._api_json(ASSIGNMENT_CREATE, "GET", f"/api/v1/courses/{course_id}/assignments/{assignment_id}")
@@ -1257,6 +1292,23 @@ class Week9LiveCanvas:
             raise Week9LiveError("page identity changed after authorization", code="PAGE_MISMATCH", status=409)
         if before.get("published") is not bool(target.get("published")):
             raise Week9LiveError("page published state changed after authorization", code="PAGE_STATE_MISMATCH", status=409)
+        # Generic PAGE_BODY_UPDATE is permanently forbidden from touching a
+        # Front Page. Independently read the Front Page endpoint so a page that
+        # became Front Page after authorization can never be mutated here.
+        if bool(before.get("front_page")) is not bool(target.get("frontPage")) or bool(before.get("front_page")):
+            raise Week9LiveError(
+                "PAGE_BODY_UPDATE cannot target the current front page",
+                code="FRONT_PAGE_FORBIDDEN",
+                status=409,
+            )
+        front_before = self._get_front_page_optional(course_id, PAGE_BODY_UPDATE)
+        front_before_id = str((front_before or {}).get("page_id") or (front_before or {}).get("id") or "")
+        if front_before_id == str(page_id):
+            raise Week9LiveError(
+                "PAGE_BODY_UPDATE cannot target the current front page",
+                code="FRONT_PAGE_FORBIDDEN",
+                status=409,
+            )
         if _body_hash(before.get("body")) != str(armed.beforeStateSha256):
             raise Week9LiveError("page before-state changed after authorization", code="BEFORE_STATE_CHANGED", status=409)
         self._write_attempted = True
@@ -1274,11 +1326,17 @@ class Week9LiveCanvas:
             # headings, links, image ids and sections are unchanged.
             readback_mode = "semantic"
         else:
-            raise Week9LiveError("page readback body hash does not match the write", code="READBACK_MISMATCH", status=409)
+            raise PostWriteVerificationError("page readback body hash does not match the write", code="READBACK_MISMATCH", status=409)
         if str(after.get("title")) != str(target.get("title")):
-            raise Week9LiveError("page readback title changed unexpectedly", code="READBACK_TITLE_CHANGED", status=409)
+            raise PostWriteVerificationError("page readback title changed unexpectedly", code="READBACK_TITLE_CHANGED", status=409)
         if str(after.get("url")) != str(target.get("slug")):
-            raise Week9LiveError("page readback slug changed unexpectedly", code="READBACK_SLUG_CHANGED", status=409)
+            raise PostWriteVerificationError("page readback slug changed unexpectedly", code="READBACK_SLUG_CHANGED", status=409)
+        if bool(after.get("front_page")):
+            raise PostWriteVerificationError("page readback unexpectedly became the front page", code="FRONT_PAGE_CHANGED", status=409)
+        front_after = self._get_front_page_optional(course_id, PAGE_BODY_UPDATE)
+        front_after_id = str((front_after or {}).get("page_id") or (front_after or {}).get("id") or "")
+        if front_before_id != front_after_id or front_after_id == str(page_id):
+            raise PostWriteVerificationError("front page selection changed during page update", code="FRONT_PAGE_CHANGED", status=409)
         receipt = {
             "operation": "UPDATE_PAGE_BODY",
             "courseId": course_id,
@@ -1286,8 +1344,195 @@ class Week9LiveCanvas:
             "slug": after.get("url"),
             "title": after.get("title"),
             "published": after.get("published"),
+            "frontPage": bool(after.get("front_page")),
+            "frontPageId": front_after_id or None,
+            "frontPagePreserved": True,
             "bodySha256": _body_hash(after.get("body")),
             "readbackMode": readback_mode,
+        }
+        self._record(receipt)
+        return receipt
+
+    # ------------------------------------------------------------------
+    # FRONT_PAGE_BODY_UPDATE
+    # ------------------------------------------------------------------
+    def _front_page_identity(
+        self,
+        course_id: int,
+        page_id: str,
+        target: dict[str, Any],
+        *,
+        stage: str,
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """GET both the exact page and the course Front Page independently."""
+        error_cls = PostWriteVerificationError if stage == "after" else Week9LiveError
+        page = self._api_json(
+            FRONT_PAGE_BODY_UPDATE, "GET",
+            f"/api/v1/courses/{course_id}/pages/page_id:{page_id}",
+        )
+        front = self._get_front_page_optional(course_id, FRONT_PAGE_BODY_UPDATE)
+        page_id_value = str(page.get("page_id") or page.get("id") or "")
+        front_id = str((front or {}).get("page_id") or (front or {}).get("id") or "")
+        code_prefix = "BEFORE" if stage == "before" else "READBACK"
+        if page_id_value != str(target.get("pageId")):
+            raise error_cls(
+                "page endpoint did not identify the authorized page",
+                code=f"{code_prefix}_PAGE_MISMATCH",
+                status=409,
+            )
+        if front is None or front_id != str(target.get("pageId")):
+            raise error_cls(
+                "course front page endpoint does not identify the authorized front page",
+                code=(
+                    "FRONT_PAGE_BEFORE_STATE_MISMATCH" if stage == "before"
+                    else "FRONT_PAGE_CHANGED"
+                ),
+                status=409,
+            )
+        if str(page.get("url") or "") != str(target.get("slug")) or str(page.get("title") or "") != str(target.get("title")):
+            raise error_cls(
+                "page identity changed after authorization",
+                code=f"{code_prefix}_PAGE_IDENTITY_MISMATCH",
+                status=409,
+            )
+        if page.get("published") is not bool(target.get("published")):
+            raise error_cls(
+                "page published state changed after authorization",
+                code=f"{code_prefix}_PUBLISHED_STATE_MISMATCH",
+                status=409,
+            )
+        if page.get("front_page") is not bool(target.get("frontPage")):
+            raise error_cls(
+                "page front-page state changed after authorization",
+                code=(
+                    "FRONT_PAGE_BEFORE_STATE_MISMATCH" if stage == "before"
+                    else "FRONT_PAGE_CHANGED"
+                ),
+                status=409,
+            )
+        if page.get("locked_for_user") is True:
+            raise error_cls(
+                "front page is locked for editing",
+                code="PAGE_LOCKED",
+                status=409,
+            )
+        # The independent Front Page endpoint must also carry the same identity.
+        if str(front.get("url") or "") != str(target.get("slug")) or str(front.get("title") or "") != str(target.get("title")):
+            raise error_cls(
+                "course front page endpoint identity changed after authorization",
+                code=(
+                    "FRONT_PAGE_BEFORE_STATE_MISMATCH" if stage == "before"
+                    else "FRONT_PAGE_CHANGED"
+                ),
+                status=409,
+            )
+        if bool(front.get("published")) is not bool(target.get("published")):
+            raise error_cls(
+                "course front page published state changed after authorization",
+                code=(
+                    "FRONT_PAGE_BEFORE_STATE_MISMATCH" if stage == "before"
+                    else "FRONT_PAGE_CHANGED"
+                ),
+                status=409,
+            )
+        return page, front
+
+    def update_front_page_body(self, course_id: int, page_id: str, body: str) -> dict[str, Any]:
+        """Body-only update of the exact approved current Front Page.
+
+        Security invariants:
+        * The armed capability is the dedicated FRONT_PAGE_BODY_UPDATE scope.
+        * Before the mutation the page and the course Front Page endpoint are
+          read independently and must both identify the exact approved page,
+          title, slug, published state, Front Page state and before-state hash.
+        * The only form field sent is ``wiki_page[body]``.
+        * After the mutation both endpoints are read again and must still
+          identify the same Front Page with the approved body and a newer
+          updated timestamp. A moved Front Page is reported FAIL and never
+          automatically restored.
+        """
+        armed = self._require(FRONT_PAGE_BODY_UPDATE)
+        target = armed.target
+        if int(course_id) != armed.courseId or str(page_id) != str(target.get("pageId")):
+            raise Week9LiveError("front-page update target does not match the capability", code="TARGET_MISMATCH", status=403)
+        approved_after = str(target.get("afterSha256") or "")
+        approved_before = str(target.get("beforeSha256") or "")
+        if armed.payloadSha256 != approved_after or sha_text(body) != approved_after:
+            raise Week9LiveError("page body does not match the authorized payload", code="PAYLOAD_MISMATCH", status=409)
+        if str(armed.beforeStateSha256 or "") != approved_before:
+            raise Week9LiveError("capability before-state binding does not match the target", code="BEFORE_STATE_MISMATCH", status=409)
+        before, _front_before = self._front_page_identity(course_id, page_id, target, stage="before")
+        before_body_hash = _body_hash(before.get("body"))
+        if before_body_hash == approved_after:
+            # Reconcile an already-applied write without issuing another PUT.
+            raise Week9LiveError(
+                "page body already matches the approved after-state; no write issued",
+                code="ALREADY_SATISFIED",
+                status=409,
+            )
+        if before_body_hash != approved_before:
+            raise Week9LiveError("page before-state changed after authorization", code="BEFORE_STATE_CHANGED", status=409)
+        before_ts = _parse_ts(before.get("updated_at"))
+        if before_ts is None:
+            raise Week9LiveError(
+                "page has no valid before-update updated timestamp",
+                code="BEFORE_TIMESTAMP_INVALID",
+                status=409,
+            )
+        # Body only. Never send title, url, published or front_page fields.
+        self._write_attempted = True
+        self._api_json(
+            FRONT_PAGE_BODY_UPDATE, "PUT",
+            f"/api/v1/courses/{course_id}/pages/page_id:{page_id}",
+            {"wiki_page[body]": body},
+        )
+        after, front_after = self._front_page_identity(course_id, page_id, target, stage="after")
+        after_body = str(after.get("body") or "")
+        if sha_text(after_body) == approved_after:
+            readback_mode = "exact"
+        elif semantic_page_match(after_body, body):
+            # Canvas injects its account global stylesheet and normalizes
+            # stored CSS. Visible content, links, headings and sections must
+            # still match exactly.
+            readback_mode = "semantic"
+        else:
+            raise PostWriteVerificationError(
+                "page readback body does not match the approved after-state",
+                code="READBACK_MISMATCH",
+                status=409,
+            )
+        after_ts = _parse_ts(after.get("updated_at"))
+        if after_ts is None:
+            raise PostWriteVerificationError(
+                "page readback has no valid updated timestamp",
+                code="READBACK_TIMESTAMP_INVALID",
+                status=409,
+            )
+        if after_ts < before_ts:
+            raise PostWriteVerificationError(
+                "page readback updated timestamp moved backwards",
+                code="READBACK_TIMESTAMP_INVALID",
+                status=409,
+            )
+        receipt = {
+            "operation": "UPDATE_FRONT_PAGE_BODY",
+            "courseId": course_id,
+            "pageId": str(after.get("page_id") or page_id),
+            "slug": after.get("url"),
+            "title": after.get("title"),
+            "published": after.get("published"),
+            "frontPage": bool(after.get("front_page")),
+            "frontPageId": str((front_after or {}).get("page_id") or (front_after or {}).get("id") or ""),
+            "frontPagePreserved": True,
+            "lockedForUser": after.get("locked_for_user"),
+            "bodySha256": _body_hash(after.get("body")),
+            "approvedAfterSha256": approved_after,
+            "beforeStateSha256": approved_before,
+            "readbackMode": readback_mode,
+            "bodyExact": readback_mode == "exact",
+            "updatedAtBefore": before.get("updated_at"),
+            "updatedAtAfter": after.get("updated_at"),
+            "updatedAtChanged": after_ts != before_ts,
         }
         self._record(receipt)
         return receipt

@@ -153,6 +153,7 @@ Class Pass Early Build Archive (→ ClassPass) · AI Coupon Factory aliases (→
 | Widget / Shortcut Builder | widget-shortcut-builder docs | Mac install blocked |
 | Teacher Workstation Health Monitor | health monitor status | ops docs; not classroom app |
 | Presentation Engine renderer | `docs/presentation-engine-renderer-foundation.md` | planning complete; runtime blocked |
+| Classroom Home | `docs/programs/classroom-home/`; `--classroom-home-status`; application in `~/Projects/classroom-home` | native macOS app foundation (M1-02 complete); runtime **not** approved; outside the 52-concept matrix by design |
 
 ## Recommended Next App Planning Missions (Owen Chooses)
 

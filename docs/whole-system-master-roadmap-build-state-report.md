@@ -1,6 +1,6 @@
 # Whole-System Master Roadmap Build-State Report
 
-Last updated: 2026-07-03
+Last updated: 2026-12-20
 
 Agent quick-start: `AGENTS.md`
 
@@ -43,6 +43,7 @@ A4–A7 fixture enrichment closure: complete_a4_a7_fixture_optional_field_enrich
 Classroom Utility templates closure: complete_classroom_utility_per_app_mission_templates
 Gemini intake closure: complete_gemini_discovery_classification_intake
 Frontmatter planning closure: complete_curriculum_manual_metadata_frontmatter_planning
+Canvas announcement and assignment integration closure: canvas_announcement_assignment_integration_pr507_merged
 ```
 
 **Status key:** `[x]` Built/merged · `[~]` Currently being built · `[>]` Ready for safe planning/build · `[!]` Blocked pending Owen/safety gate · `[ ]` Future / not started · `[?]` Insufficient repo evidence
@@ -266,10 +267,13 @@ Cross-references: `docs/build-queue.md`, `docs/master-build-roadmap.md`, `docs/p
 
 | Marker | Item | Evidence |
 | --- | --- | --- |
-| [x] | Integration planning v0 (inactive); Canvas LLM frozen; Canvas frozen banner in health output | repo-backed |
+| [x] | PR #507 Canvas announcement and assignment infrastructure **INTEGRATED / MERGED** (software only) — merge commit `ba6445f697077135a9bca53894b74aef34d7381c`, certified head `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`, merged `2026-12-20T16:12:28Z`; independent DeepSeek certification passed | repo-backed — `docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md` |
+| [x] | Assignment policy and course routing integrated; Phase 22/23/26 pipeline alignment completed; announcement monitoring, scheduling, lifecycle verification, and write-ledger protections integrated; historical-clock production transport isolation completed; mandatory safety tests integrated into CI; Phase 23/26 generated artifacts reconciled | repo-backed — CI runs `50642828078` and `50648664175` PASS; focused 4/4 and Canvas safety 21/21 PASS |
+| [x] | Integration planning v0 (inactive); legacy frozen foundation planning retained | repo-backed |
 | [x] | Item 9 governance affirmation: integrations remain blocked in v1 | repo-backed |
-| [!] | Drive/Canvas API, OAuth, NAS/iCloud connectors, Canvas unfreeze | blocked gate |
-| **Proof** | `--integration-planning-foundation-status`, `--teacher-app-designer-canvas-llm-status` | |
+| [!] | Actual Canvas production publishing — live production validation and delivery of real announcements or assignments; Phase 27/28/29 completion | blocked gate — PR #507 release performed 0 live Canvas calls, 0 Canvas mutations, and published no real announcements or assignments |
+| [!] | Drive / production Canvas API OAuth access, NAS/iCloud connectors, live production unfreeze | blocked gate |
+| **Proof** | `--whole-system-master-roadmap-status`, `--canvas-llm-phase-26-unified-weekly-production-workstation-status`, `--integration-planning-foundation-status`, `--teacher-app-designer-canvas-llm-status` | |
 
 ---
 
@@ -334,6 +338,7 @@ Cross-references: `docs/build-queue.md`, `docs/master-build-roadmap.md`, `docs/p
 
 | Surface | State |
 | --- | --- |
+| Canvas announcement/assignment infrastructure (PR #507) | **INTEGRATED / MERGED** software only — merge `ba6445f697077135a9bca53894b74aef34d7381c`; certified `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`; independent DeepSeek certification passed; CI `50642828078` and `50648664175` PASS; no live Canvas production publishing performed |
 | Dashboard | 159 / 0 / 0 PASS |
 | Validate-all | 78 / 0 / 0 PASS |
 | Whole-system roadmap status | 102 / 0 / 0 PASS |
@@ -378,6 +383,8 @@ Cross-references: `docs/build-queue.md`, `docs/master-build-roadmap.md`, `docs/p
 | Phase-1 | 920 / 0 / 0 PASS |
 | Active mission | None |
 | Next step | Curriculum Library setup foundation complete; next Owen-approved local folder creation script mission; Timer remains only runtime app; registry parked (Option D) |
+
+**Canvas production distinction:** PR #507 merged and validated Canvas announcement/assignment software on `main`. It is not a production publishing event: no live Canvas calls or mutations occurred and no real Canvas announcements or assignments were published. Actual Canvas production publishing and operational validation remain separately approval-gated; see `docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md`.
 
 **Safety gates preserved:** First governed production registry record exists (`records` count exactly 1; ID `resource-math-lesson-108-presentation`); `BLOCKED-NO-WRITES.sentinel` intact; no `--write`; no writer scripts; no second production record; real curriculum file access blocked; copied curriculum content blocked; source auto-resolution blocked; integration and runtime gates blocked.
 

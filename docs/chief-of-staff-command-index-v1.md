@@ -39,7 +39,7 @@ These flags exist in `bin/chief-of-staff` and work as read-only local status sur
 | `bin/chief-of-staff --cursor-operating-modes-status` | Cursor operating modes, approval gates, and proposal governance |
 | `bin/chief-of-staff --autonomous-build-engine-status` | Autonomous Build Engine governance, continuation loop, exhaustion rules |
 | `bin/chief-of-staff --governance-lane-status` | Aggregate governance lane status (operating modes + ABE + proposal folders) |
-| `bin/chief-of-staff --whole-system-master-roadmap-status` | Whole-system master roadmap build-state report and next safe lane selector proof |
+| `bin/chief-of-staff --whole-system-master-roadmap-status` | Whole-system master roadmap build-state report and next safe lane selector proof; includes PR #507 Canvas announcement/assignment integration status (software only; production publishing not performed) |
 | `bin/chief-of-staff --whole-system-coherence-status` | Whole-system coherence maintenance audit and cross-link proof |
 | `bin/chief-of-staff --agent-builder-compatibility-governance-status` | Agent builder compatibility and external tool governance (no agent launch) |
 | `bin/chief-of-staff --agents-governance-status` | Repo-wide AGENTS.md governance quick-start proof (not implementation approval) |
@@ -65,7 +65,7 @@ These flags exist in `bin/chief-of-staff` and work as read-only local status sur
 | `bin/chief-of-staff --canvas-llm-phase-23-weekly-content-production-engine-status` | Canvas LLM Phase 23 weekly content production engine status |
 | `bin/chief-of-staff --canvas-llm-phase-24-predictive-teacher-brain-status` | Canvas LLM Phase 24 predictive teacher brain status |
 | `bin/chief-of-staff --canvas-llm-phase-25-curriculum-source-intelligence-status` | Canvas LLM Phase 25 curriculum source intelligence status |
-| `bin/chief-of-staff --canvas-llm-phase-26-unified-weekly-production-workstation-status` | Canvas LLM Phase 26 unified weekly production workstation status |
+| `bin/chief-of-staff --canvas-llm-phase-26-unified-weekly-production-workstation-status` | Canvas LLM Phase 26 unified weekly production workstation status; includes PR #507 integration evidence and production-publishing distinction |
 | `bin/chief-of-staff --canvas-llm-phase-27-canvas-readiness-and-safety-diff-status` | Canvas LLM Phase 27 canvas readiness and safety diff status |
 | `bin/chief-of-staff --canvas-llm-canonical-context-pack-status` | Canvas LLM canonical context pack integrity and safety status |
 | `bin/chief-of-staff --canvas-llm-artifact-health-status` | Read-only Canvas LLM artifact readiness and safety summary |

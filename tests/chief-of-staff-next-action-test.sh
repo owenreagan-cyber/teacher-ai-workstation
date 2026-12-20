@@ -32,6 +32,12 @@ grep -q 'frozen' /tmp/chief-of-staff-next-action.out || {
   exit 1
 }
 
+grep -q 'Canvas announcement/assignment infrastructure: INTEGRATED / MERGED (software only); production publishing NOT PERFORMED' /tmp/chief-of-staff-next-action.out || {
+  echo "FAIL: next-action missing PR #507 integrated software distinction"
+  cat /tmp/chief-of-staff-next-action.out
+  exit 1
+}
+
 grep -q '^FAIL: 0$' /tmp/chief-of-staff-next-action.out || {
   echo "FAIL: next-action reported failures"
   cat /tmp/chief-of-staff-next-action.out

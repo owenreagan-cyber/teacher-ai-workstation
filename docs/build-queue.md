@@ -1,12 +1,24 @@
 # Build Queue
 
-Last updated: 2026-11-23
+Last updated: 2026-12-20
 
 Agent quick-start: `AGENTS.md`
 
 ## Current Completed Phase
 
 Phase 0E Vibe Engine.
+
+## Canvas Announcement and Assignment Infrastructure Status (PR #507)
+
+**Status: INTEGRATED / MERGED (software only).**
+
+PR #507 is merged on `main` at merge commit `ba6445f697077135a9bca53894b74aef34d7381c` (certified feature head `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`, merged `2026-12-20T16:12:28Z`). Independent DeepSeek certification passed (SECURITY, CORRECTNESS, TEST COVERAGE, REGRESSION SAFETY, CI ENFORCEMENT: PASS; MERGE READINESS: APPROVE). CI run `50642828078` PASS on the certified PR head and post-merge `main` CI run `50648664175` PASS on the merge commit. Local `main` and `origin/main` are synchronized at the merge commit.
+
+Integrated software scope: assignment policy and course routing; Phase 22/23/26 pipeline alignment; announcement monitoring, scheduling, lifecycle verification, and write-ledger protections; historical-clock production transport isolation; mandatory safety tests integrated into CI; Phase 23/26 generated artifacts reconciled.
+
+**Important distinction:** no real Canvas announcements or assignments were published during the release mission; live Canvas calls and Canvas mutations were 0, and credentials/signing keys were not accessed. Actual Canvas production publishing remains a separate owner-approved operational workflow and is not marked complete. Phase 27/28/29 remain separate and are not marked complete by PR #507.
+
+Canonical record: `docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md`. Status proof: `bin/chief-of-staff --whole-system-master-roadmap-status` and `bin/chief-of-staff --canvas-llm-phase-26-unified-weekly-production-workstation-status`.
 
 ## Current Focus
 
@@ -20,6 +32,7 @@ Handoff and status clarity. Start from `docs/phase-1-chief-of-staff-status-audit
 
 ## Recently Completed
 
+- **PR #507 Canvas announcement and assignment infrastructure — INTEGRATED / MERGED (2026-12-20):** merge commit `ba6445f697077135a9bca53894b74aef34d7381c`, certified head `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`; independent DeepSeek certification passed; PR CI run `50642828078` PASS; post-merge `main` CI run `50648664175` PASS; local `main` and `origin/main` synchronized; feature branch deleted. Assignment policy/course routing integrated, Phase 22/23/26 pipeline aligned, announcement monitoring/scheduling/lifecycle verification/write-ledger protections integrated, historical-clock production transport isolation completed, mandatory safety tests in CI, Phase 23/26 generated artifacts reconciled. **Software only:** no live Canvas calls/mutations and no real Canvas announcements or assignments published; production publishing remains separately approval-gated. Release record: `docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md`.
 - **NS3 GOLD 2.1 — permanent Keychain remediation and one canonical weekly publisher (2026-12-13)**: `scripts/newsletter_studio/publishing/{keychain_cf,legacy_paths,weekly_assets,assignment_updates}.py` plus updates to `keychain_claims`, `weekly_runner`, `weekly_plan` and `production_release`. The prompt-free claim authority now reads attributes in-process through `SecItemCopyMatching` (never `kSecReturnData`), so a consume spawns only the two atomic writes: a 16-operation fake release drops from 97 Keychain CLI invocations to **32** and from 1.92 s to ~1.15 s (median) of execute time, with **zero** secret reads. The frozen Q2W9 claim service is still consulted through the attribute channel, so historical claims block replay and fail closed; incomplete claim comments are rejected. `legacy_paths` registers the four frozen modules that still contain a `-w` call site as `QUARANTINED` and refuses an injected legacy authority. Generic manifest-driven asset hosting (course/folder/parent/name/MIME/size/SHA-256 binding, duplicate and ancestry detection, read-then-retry recovery) and assignment update reconciliation (closed field set, before-state hash, stale-local-data refusal, field diff, independent verify) are implemented and fail closed on live mutation until an owner re-signs an activation that adds the new scopes to covered code. Operator commands add `--prepare`, `--gold` and `--legacy-status`; the GOLD packet now carries per-stage and per-operation timings, capability-issuance time and claim counters, and `docs/programs/weekly-publisher-gold-21-production-validation.md` is the bounded owner procedure for the production popup check. Also fixes a time-bomb in `test_ns3v3_content_runner.py` whose hard-coded near-future schedule had just expired. `tests/newsletter_studio/test_ns3gold21_{keychain,assets,assignments,publisher}.py` (15 + 24 + 22 + 19 tests); `scripts/weekly-publisher-status.sh` (57 PASS); `docs/programs/weekly-publisher-gold-21.md`. Q2W9 covered components are byte-identical and the signed activation still verifies. Engineering GOLD; production popup verification NOT performed (owner-mediated); no live Canvas write in this mission.
 
 - **NS3 GOLD 2.0 — reusable weekly publisher and prompt-free Keychain (2026-12-12)**: new `scripts/newsletter_studio/publishing/{weekly_runner,weekly_plan,keychain_claims}.py`. `weekly_runner` provides `--status`, `--preflight`, `--preview`, `--publish`, `--verify` and `--reconcile-unknown` for any week in the canonical calendar, with read-only defaults and gates for canonical week, owner-approved plan fingerprint, signed activation, conflict-free preflight, backups, one-use Ed25519 capabilities and independent live verification. `keychain_claims` replaces ACL-gated `security … -w` replay reads with the Keychain attribute channel (claim state in the item comment), so normal-path publishing issues **zero secret reads** and cannot raise a Keychain prompt; the claim token is never stored or passed in argv. Q2W9-covered files are byte-identical and the signed Q2W9 activation still verifies (verified `AUTHORITATIVE CONVERGENCE`). Engineering GOLD; live school publication NOT performed and no live Canvas write in this mission. `tests/newsletter_studio/{test_ns3gold2_keychain.py,test_ns3gold2_weekly.py}` (16 + 21 tests); `scripts/weekly-publisher-status.sh`; `docs/programs/weekly-publisher-gold-2.md`. Note: `Q2W10` does not exist in the canonical calendar (Quarter 2 ends at Q2W9).

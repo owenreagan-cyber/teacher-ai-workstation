@@ -26,7 +26,7 @@ FIXTURE_PATH = REPO_ROOT / "fixtures/canvas-llm/phase-23/synthetic-weekly-conten
 ALLOWED_APPROVAL_STATES = {"draft", "reviewed", "approved"}
 
 sys.path.insert(0, str(REPO_ROOT))
-from scripts.canvas_planner.state_root import validate_explicit_state_root  # noqa: E402
+from scripts.canvas_planner.state_root import StateRootError, validate_explicit_state_root  # noqa: E402
 from scripts.canvas_llm_phase22 import phase22_workstation as phase22  # noqa: E402
 from scripts import local_http_guard  # noqa: E402
 
@@ -41,11 +41,18 @@ def resolve_phase23_local_root() -> Path:
         return validate_explicit_state_root(os.environ["PHASE23_LOCAL_ROOT"], "PHASE23_LOCAL_ROOT")
     if "TAW_STATE_ROOT" in os.environ:
         base = validate_explicit_state_root(os.environ["TAW_STATE_ROOT"], "TAW_STATE_ROOT")
-        return base / "canvas-llm" / "phase-23-weekly-content-production"
+        derived = base / "canvas-llm" / "phase-23-weekly-content-production"
+        return validate_explicit_state_root(str(derived), "TAW_STATE_ROOT")
     return REPO_ROOT / ".local/canvas-llm/phase-23-weekly-content-production"
 
 
-LOCAL_ROOT = resolve_phase23_local_root()
+try:
+    LOCAL_ROOT = resolve_phase23_local_root()
+except StateRootError as exc:
+    if __name__ != "__main__":
+        raise
+    print(f"FAIL: {exc}", file=sys.stderr)
+    raise SystemExit(2)
 LOCAL_PACKET_STORE = LOCAL_ROOT / "packet-store.json"
 LOCAL_STATE_DIR = LOCAL_ROOT / "state"
 LOCAL_STATE_QUARANTINE_DIR = LOCAL_ROOT / "quarantine" / "state"
@@ -2222,4 +2229,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except StateRootError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        raise SystemExit(2)

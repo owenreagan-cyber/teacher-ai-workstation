@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sqlite3
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -35,11 +36,28 @@ def resolve_local_root() -> Path:
         root = DEFAULT_LOCAL_ROOT
     try:
         root.mkdir(parents=True, exist_ok=True)
+        root = root.resolve(strict=True)
         if not os.access(root, os.W_OK | os.X_OK):
             raise OSError("directory is not writable")
-        probe = root / ".write-check"
-        probe.write_text("ok", encoding="utf-8")
-        probe.unlink()
+        try:
+            fd, probe_name = tempfile.mkstemp(prefix=".write-check.", dir=str(root))
+        except OSError as exc:
+            raise OSError(f"cannot create write probe: {exc}") from exc
+        try:
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write("ok")
+            except Exception:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                raise
+        finally:
+            try:
+                os.unlink(probe_name)
+            except FileNotFoundError:
+                pass
         return root
     except OSError as exc:
         raise StateRootError(f"Phase 26 state root is not writable: {root}: {exc}") from exc

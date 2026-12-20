@@ -79,6 +79,18 @@ else
   fail "PR #507 production publishing distinction missing"
 fi
 
+T=$(mktemp -d "${TMPDIR:-/tmp}/phase26-status.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+OUT="$T/phase26-demo.json"
+if [[ -n "${PHASE26_LOCAL_ROOT+x}" ]]; then
+  export PHASE26_LOCAL_ROOT
+elif [[ -n "${TAW_STATE_ROOT+x}" ]]; then
+  # Do not shadow the canonical TAW_STATE_ROOT; storage derives the Phase 26 root.
+  :
+else
+  export PHASE26_LOCAL_ROOT="$T/local-root"
+fi
+
 PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/teacher-ai-workstation-pycache" python3 -m py_compile \
   "$M" \
   "$V" \
@@ -89,18 +101,9 @@ PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/teacher-ai-workstation-pycache" python3 -m 
   scripts/canvas_llm_phase26/revisions.py \
   scripts/canvas_llm_phase26/readiness.py \
   scripts/canvas_llm_phase26/export_package.py \
-  scripts/canvas_llm_phase26/deployment_manifest.py >/tmp/p26py.txt 2>&1 && pass "Python syntax passes" || { cat /tmp/p26py.txt; fail "Python syntax fails"; }
+  scripts/canvas_llm_phase26/deployment_manifest.py >"$T/p26py.txt" 2>&1 && pass "Python syntax passes" || { cat "$T/p26py.txt"; fail "Python syntax fails"; }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/phase26-status.XXXXXX")
-trap 'rm -rf "$T"' EXIT
-OUT="$T/phase26-demo.json"
-if [[ -n "${PHASE26_LOCAL_ROOT+x}" ]]; then
-  export PHASE26_LOCAL_ROOT
-else
-  export PHASE26_LOCAL_ROOT="$T/local-root"
-fi
-
-python3 "$M" build-demo --week Q1W5 --output "$OUT" >/tmp/p26build.txt 2>&1 && pass "workstation packet builds" || { cat /tmp/p26build.txt; fail "workstation packet build fails"; }
+python3 "$M" build-demo --week Q1W5 --output "$OUT" >"$T/p26build.txt" 2>&1 && pass "workstation packet builds" || { cat "$T/p26build.txt"; fail "workstation packet build fails"; }
 python3 "$V" "$OUT" >"$T/validate.txt" 2>&1 && pass "workstation packet validates" || { cat "$T/validate.txt"; fail "workstation packet validation fails"; }
 
 grep -q '^PASS: due-time.resolved Canvas assignment due-time resolved by owner policy (same-day 11:59 p.m. local)$' "$T/validate.txt" && pass "due-time resolved by owner policy" || fail "due-time resolved PASS missing"

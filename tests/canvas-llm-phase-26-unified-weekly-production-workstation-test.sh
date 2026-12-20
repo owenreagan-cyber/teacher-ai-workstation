@@ -6,7 +6,17 @@ cd "${repo_root}"
 
 local_manifest() {
   if [[ -d .local ]]; then
-    find .local -type f -print0 | sort -z | while IFS= read -r -d '' f; do shasum -a 256 "${f}"; done
+    python3 - <<'PY'
+import hashlib
+from pathlib import Path
+root = Path(".local")
+entries = [root, *sorted(root.rglob("*"), key=lambda p: str(p))]
+for path in entries:
+    st = path.lstat()
+    kind = "d" if path.is_dir() and not path.is_symlink() else "f" if path.is_file() and not path.is_symlink() else "l"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest() if kind == "f" else ""
+    print(kind, int(st.st_mtime_ns), str(path), digest)
+PY
   fi
 }
 local_before="$(local_manifest)"
@@ -17,8 +27,13 @@ V=scripts/canvas_llm_phase26/validate_phase26_state.py
 T=$(mktemp -d "${TMPDIR:-/tmp}/phase26.XXXXXX")
 if [[ -n "${PHASE26_LOCAL_ROOT+x}" ]]; then
   export PHASE26_LOCAL_ROOT
+  LOCAL_ROOT="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve())' "${PHASE26_LOCAL_ROOT}")"
+elif [[ -n "${TAW_STATE_ROOT+x}" ]]; then
+  # Do not shadow the canonical TAW_STATE_ROOT; storage derives the Phase 26 root.
+  LOCAL_ROOT="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve())' "${TAW_STATE_ROOT}/canvas-llm/phase-26-unified-weekly-production")"
 else
   export PHASE26_LOCAL_ROOT="$T/local-root"
+  LOCAL_ROOT="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve())' "${PHASE26_LOCAL_ROOT}")"
 fi
 trap 'rm -rf "$T"' EXIT
 
@@ -100,7 +115,6 @@ fi
 python3 "$V" "$DEMO" | grep -q '^PASS: manifest.preview Deployment manifest preview is available$'
 python3 "$V" "$DEMO" | grep -q '^FAIL: 0$'
 
-LOCAL_ROOT="${PHASE26_LOCAL_ROOT}"
 cleanup() {
   rm -rf "$T"
 }

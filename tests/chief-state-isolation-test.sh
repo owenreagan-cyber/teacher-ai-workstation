@@ -24,7 +24,17 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
 local_manifest() {
   if [[ -d .local ]]; then
-    find .local -type f -print0 | sort -z | while IFS= read -r -d '' f; do shasum -a 256 "${f}"; done
+    python3 - <<'PY'
+import hashlib
+from pathlib import Path
+root = Path(".local")
+entries = [root, *sorted(root.rglob("*"), key=lambda p: str(p))]
+for path in entries:
+    st = path.lstat()
+    kind = "d" if path.is_dir() and not path.is_symlink() else "f" if path.is_file() and not path.is_symlink() else "l"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest() if kind == "f" else ""
+    print(kind, int(st.st_mtime_ns), str(path), digest)
+PY
   fi
 }
 
@@ -96,8 +106,13 @@ p23_default="$(env -u PHASE23_LOCAL_ROOT -u TAW_STATE_ROOT python3 -c 'from scri
 [[ "${p23_default}" == "${repo_root}/.local/canvas-llm/phase-23-weekly-content-production" ]] || fail "Phase 23 default changed: ${p23_default}"
 p23_taw="$(env -u PHASE23_LOCAL_ROOT TAW_STATE_ROOT="${T}/p23-taw" python3 -c 'from scripts.canvas_llm_phase23 import phase23_content_engine as p; print(p.LOCAL_ROOT)')"
 [[ "${p23_taw}" == "${T}/p23-taw/canvas-llm/phase-23-weekly-content-production" ]] || fail "Phase 23 TAW override mismatch: ${p23_taw}"
-p26_default="$(env -u PHASE26_LOCAL_ROOT -u TAW_STATE_ROOT python3 -c 'from scripts.canvas_llm_phase26 import storage; print(storage.resolve_local_root())')"
+# Import storage with an isolated root first so module import never probes repo .local;
+# the default literal is checked here and unset-env resolution is covered by the
+# Python contract tests with a patched DEFAULT_LOCAL_ROOT.
+p26_default="$(env -u TAW_STATE_ROOT PHASE26_LOCAL_ROOT="${T}/p26-import-default" python3 -c 'from scripts.canvas_llm_phase26 import storage; print(storage.DEFAULT_LOCAL_ROOT)')"
 [[ "${p26_default}" == "${repo_root}/.local/canvas-llm/phase-26-unified-weekly-production" ]] || fail "Phase 26 default changed: ${p26_default}"
+p26_taw="$(env -u PHASE26_LOCAL_ROOT TAW_STATE_ROOT="${T}/p26-taw-resolve" python3 -c 'from scripts.canvas_llm_phase26 import storage; print(storage.resolve_local_root())')"
+[[ "${p26_taw}" == "$(cd "${T}" && pwd -P)/p26-taw-resolve/canvas-llm/phase-26-unified-weekly-production" ]] || fail "Phase 26 TAW override mismatch: ${p26_taw}"
 pass "Phase 23/26 defaults unchanged; TAW_STATE_ROOT overrides resolve correctly"
 
 # --- 4. Phase 26 CLI honors canonical TAW_STATE_ROOT only ------------------
@@ -174,12 +189,67 @@ if ! find "${T}/p26-root/quarantine" -name '*corrupt-db*.sqlite3' | grep -q .; t
 fi
 pass "full Phase 26 test quarantines inside temporary root and leaves .local unchanged"
 
-if ! env TAW_STATE_ROOT="${T}/p26-status" bash scripts/canvas-llm-phase-26-unified-weekly-production-workstation-status.sh >"${T}/p26-status.out" 2>&1; then
+if ! env -u PHASE26_LOCAL_ROOT TAW_STATE_ROOT="${T}/p26-status" bash scripts/canvas-llm-phase-26-unified-weekly-production-workstation-status.sh >"${T}/p26-status.out" 2>&1; then
   cat "${T}/p26-status.out" >&2
   fail "Phase 26 status failed"
 fi
 grep -q '^FAIL: 0$' "${T}/p26-status.out" || fail "Phase 26 status reported FAIL"
-pass "Phase 26 status passes with temporary state root"
+[[ -f "${T}/p26-status/canvas-llm/phase-26-unified-weekly-production/workstation.db" ]] || fail "Phase 26 status did not write beneath TAW_STATE_ROOT"
+pass "Phase 26 status passes and writes under temporary TAW_STATE_ROOT"
+
+# F-07: Phase 26 test/status override precedence (each case independent).
+if ! env -u PHASE26_LOCAL_ROOT TAW_STATE_ROOT="${T}/p26-taw-only-test" \
+    bash tests/canvas-llm-phase-26-unified-weekly-production-workstation-test.sh >"${T}/p26-taw-only.out" 2>&1; then
+  tail -40 "${T}/p26-taw-only.out" >&2
+  fail "Phase 26 test failed with TAW_STATE_ROOT only"
+fi
+[[ -n "$(find "${T}/p26-taw-only-test" -mindepth 1 -print -quit)" ]] || fail "Phase 26 TAW_STATE_ROOT-only test wrote nothing beneath TAW_STATE_ROOT"
+[[ -f "${T}/p26-taw-only-test/canvas-llm/phase-26-unified-weekly-production/workstation.db" ]] || fail "Phase 26 TAW_STATE_ROOT-only test missing workstation.db"
+pass "Phase 26 test honors TAW_STATE_ROOT when PHASE26_LOCAL_ROOT is unset"
+
+if ! env TAW_STATE_ROOT="${T}/p26-shadow-taw" PHASE26_LOCAL_ROOT="${T}/p26-explicit" \
+    bash tests/canvas-llm-phase-26-unified-weekly-production-workstation-test.sh >"${T}/p26-explicit.out" 2>&1; then
+  tail -40 "${T}/p26-explicit.out" >&2
+  fail "Phase 26 test failed with explicit PHASE26_LOCAL_ROOT"
+fi
+[[ -f "${T}/p26-explicit/workstation.db" ]] || fail "Phase 26 explicit PHASE26_LOCAL_ROOT not used"
+[[ ! -e "${T}/p26-shadow-taw/canvas-llm/phase-26-unified-weekly-production" ]] || fail "Phase 26 explicit PHASE26_LOCAL_ROOT let TAW_STATE_ROOT shadow it"
+if find "${T}/p26-shadow-taw" -name 'workstation.db' 2>/dev/null | grep -q .; then
+  fail "Phase 26 explicit PHASE26_LOCAL_ROOT wrote Phase 26 state under TAW_STATE_ROOT"
+fi
+pass "Phase 26 test gives explicit PHASE26_LOCAL_ROOT precedence over TAW_STATE_ROOT"
+
+if ! env -u PHASE26_LOCAL_ROOT -u TAW_STATE_ROOT \
+    bash tests/canvas-llm-phase-26-unified-weekly-production-workstation-test.sh >"${T}/p26-default.out" 2>&1; then
+  tail -40 "${T}/p26-default.out" >&2
+  fail "Phase 26 test failed with no state-root overrides"
+fi
+grep -q 'PASS: repository .local unchanged during Phase 26 test' "${T}/p26-default.out" || fail "Phase 26 no-env default run did not prove .local isolation"
+pass "Phase 26 test without overrides keeps isolated historical default"
+
+if ! env -u PHASE26_LOCAL_ROOT TAW_STATE_ROOT="${T}/p26-status-taw-only" \
+    bash scripts/canvas-llm-phase-26-unified-weekly-production-workstation-status.sh >"${T}/p26-status-taw-only.out" 2>&1; then
+  tail -40 "${T}/p26-status-taw-only.out" >&2
+  fail "Phase 26 status failed with TAW_STATE_ROOT only"
+fi
+[[ -f "${T}/p26-status-taw-only/canvas-llm/phase-26-unified-weekly-production/workstation.db" ]] || fail "Phase 26 status TAW_STATE_ROOT-only did not write beneath TAW_STATE_ROOT"
+if ! env TAW_STATE_ROOT="${T}/p26-status-shadow-taw" PHASE26_LOCAL_ROOT="${T}/p26-status-explicit" \
+    bash scripts/canvas-llm-phase-26-unified-weekly-production-workstation-status.sh >"${T}/p26-status-explicit.out" 2>&1; then
+  tail -40 "${T}/p26-status-explicit.out" >&2
+  fail "Phase 26 status failed with explicit PHASE26_LOCAL_ROOT"
+fi
+[[ -f "${T}/p26-status-explicit/workstation.db" ]] || fail "Phase 26 status explicit PHASE26_LOCAL_ROOT not used"
+[[ ! -e "${T}/p26-status-shadow-taw/canvas-llm/phase-26-unified-weekly-production" ]] || fail "Phase 26 status explicit PHASE26_LOCAL_ROOT let TAW_STATE_ROOT shadow it"
+if find "${T}/p26-status-shadow-taw" -name 'workstation.db' 2>/dev/null | grep -q .; then
+  fail "Phase 26 status explicit PHASE26_LOCAL_ROOT wrote Phase 26 state under TAW_STATE_ROOT"
+fi
+if ! env -u PHASE26_LOCAL_ROOT -u TAW_STATE_ROOT \
+    bash scripts/canvas-llm-phase-26-unified-weekly-production-workstation-status.sh >"${T}/p26-status-default.out" 2>&1; then
+  tail -40 "${T}/p26-status-default.out" >&2
+  fail "Phase 26 status failed with no state-root overrides"
+fi
+grep -q '^FAIL: 0$' "${T}/p26-status-default.out" || fail "Phase 26 no-env status reported FAIL"
+pass "Phase 26 status honors explicit PHASE26_LOCAL_ROOT, TAW_STATE_ROOT-only, and default precedence"
 
 if ! env -u PHASE23_LOCAL_ROOT TAW_STATE_ROOT="${T}/p23-status" bash scripts/canvas-llm-phase-23-weekly-content-production-engine-status.sh >"${T}/p23-status.out" 2>&1; then
   cat "${T}/p23-status.out" >&2

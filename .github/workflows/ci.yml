@@ -76,6 +76,9 @@ jobs:
           bash -n tests/canvas-llm-weekly-guardrails-test.sh
           bash -n scripts/weekly-publisher-status.sh
           bash -n tests/weekly-publisher-status-test.sh
+          bash -n scripts/state-root.sh
+          bash -n tests/chief-state-isolation-test.sh
+          bash -n tests/tkv-state-root-injection-test.sh
 
       - name: Whitespace and patch check
         run: |
@@ -169,6 +172,17 @@ jobs:
           bash tests/newsletter-studio-status-test.sh
           bash tests/weekly-publisher-status-test.sh
           bash scripts/homeroom-newsletter-status.sh
+
+      - name: State root contract, canonicalization, and concurrency
+        run: |
+          set -euo pipefail
+          python3 tests/state_root_contract_test.py
+          python3 tests/state_root_concurrency_test.py
+
+      - name: TKV state-root injection regression
+        run: |
+          set -euo pipefail
+          bash tests/tkv-state-root-injection-test.sh
 
       - name: Canvas planner
         run: python3 -m unittest discover -s tests/canvas_planner

@@ -76,6 +76,7 @@ These flags exist in `bin/chief-of-staff` and work as read-only local status sur
 | `bin/chief-of-staff --canvas-write-gate-status` | Read-only Canvas write gate blocked-state summary |
 | `bin/chief-of-staff --canvas-deployment-plan-status` | Read-only deployment plan readiness summary |
 | `bin/chief-of-staff --canvas-audit-status` | Read-only deployment audit event summary |
+| `bin/chief-of-staff --announcement-status` | Read-only Canvas announcement monitor: publication vs. student visibility, release observation, content integrity, lifecycle (`DELIVERY_UNVERIFIED` until visibility is independently verified) |
 | `bin/chief-of-staff --canvas-duplicate-scan` | Canvas duplicate scan with risk classification (no automatic deletion) |
 | `bin/chief-of-staff --canvas-cleanup-preview` | Canvas cleanup preview with teacher approval gate |
 | `bin/chief-of-staff --newsletter-studio-status` | Newsletter Studio 3.0 (NS3-A/B/C/D + NS3-E) status (`docs/programs/newsletter-studio-3a.md`, `newsletter-studio-3b.md`, `newsletter-studio-3c.md`, `newsletter-studio-3d.md`, `newsletter-studio-3e.md`): assets, routes, layout presets, custom themes, calendar/event verification, print certification, content fingerprints, immutable candidates, six operation-specific approval scopes, read-only Canvas target verification, fake-transport release evidence, append-only audit ledger, recovery boundary, weekly preparation automation, boundary checks |

@@ -287,7 +287,7 @@
       "subject": "spelling",
       "target_week_code": "Q1W5",
       "teacher_approval_required": true,
-      "title": "RM4: Spelling Test 6",
+      "title": "RM4: Spelling Test 6 - Announcement",
       "warnings": [
         "Teacher-entered coverage is required before approval"
       ]
@@ -507,7 +507,8 @@
       "display_date": "Wednesday",
       "linked_assignment_ids": [
         "p23-c0d34d1195a555d20b",
-        "p23-a2274f0daa5ac0c157"
+        "p23-a2274f0daa5ac0c157",
+        "p23-1178e1d5a6e88f3ae5"
       ],
       "provenance": [
         {
@@ -530,9 +531,7 @@
       "body_text": "Spelling Test 6 on Wednesday.",
       "date": "2026-08-19",
       "display_date": "Wednesday",
-      "linked_assignment_ids": [
-        "p23-5ca78fb5b25f9fe779"
-      ],
+      "linked_assignment_ids": [],
       "provenance": [
         {
           "details": "RM4: Spelling Test 6",
@@ -573,9 +572,7 @@
       "body_text": "HIST4: Assessment 1 on Friday.",
       "date": "2026-08-21",
       "display_date": "Friday",
-      "linked_assignment_ids": [
-        "p23-6c92c62488b266a815"
-      ],
+      "linked_assignment_ids": [],
       "provenance": [
         {
           "details": "HIST4: Assessment 1",
@@ -597,9 +594,7 @@
       "body_text": "ELA4: Assessment 1 on Friday.",
       "date": "2026-08-21",
       "display_date": "Friday",
-      "linked_assignment_ids": [
-        "p23-71036af8378345a87c"
-      ],
+      "linked_assignment_ids": [],
       "provenance": [
         {
           "details": "ELA4: Assessment 1",
@@ -619,13 +614,14 @@
   ],
   "assignments": [
     {
-      "assignment_id": "p23-aaaf4102779c89e400",
+      "assignment_id": "p23-7d4b46a46f68dd4de9",
       "audience": "All Students",
       "body_html": "<p>Classwork: #1-10\nHomework: #12-30 evens</p>",
       "body_text": "Classwork: #1-10\nHomework: #12-30 evens",
+      "course_id": 26404,
       "display_date": "Monday",
       "grade_display": "Percentage",
-      "group": "Assignments",
+      "group": "Homework/Class Work",
       "linked_page_id": "p23-3d7341f76241f3fbcc",
       "linked_resource_ids": [],
       "machine_date": "2026-08-17",
@@ -659,18 +655,19 @@
       },
       "subject": "math",
       "submission_type": "On Paper",
-      "title": "SM5: Monday Homework — Lesson 18",
+      "title": "SM5: Lesson 18 Homework",
       "verified_assignment_url": null,
       "warnings": []
     },
     {
-      "assignment_id": "p23-c3469ae1ef8d9b2573",
+      "assignment_id": "p23-17be54dee04d9bad48",
       "audience": "All Students",
       "body_html": "<p>Classwork: #1-10\nHomework: #11-29 odds</p>",
       "body_text": "Classwork: #1-10\nHomework: #11-29 odds",
+      "course_id": 26404,
       "display_date": "Wednesday",
       "grade_display": "Percentage",
-      "group": "Assignments",
+      "group": "Homework/Class Work",
       "linked_page_id": "p23-3d7341f76241f3fbcc",
       "linked_resource_ids": [],
       "machine_date": "2026-08-19",
@@ -704,18 +701,19 @@
       },
       "subject": "math",
       "submission_type": "On Paper",
-      "title": "SM5: Wednesday Homework — Lesson 19",
+      "title": "SM5: Lesson 19 Homework",
       "verified_assignment_url": null,
       "warnings": []
     },
     {
-      "assignment_id": "p23-b6808bc61ad731aa79",
+      "assignment_id": "p23-c82bd98e9a307845fb",
       "audience": "All Students",
       "body_html": "<p>Classwork: #1-10</p>",
       "body_text": "Classwork: #1-10",
+      "course_id": 26404,
       "display_date": "Thursday",
       "grade_display": "Percentage",
-      "group": "Assignments",
+      "group": "Homework/Class Work",
       "linked_page_id": "p23-3d7341f76241f3fbcc",
       "linked_resource_ids": [],
       "machine_date": "2026-08-20",
@@ -749,7 +747,7 @@
       },
       "subject": "math",
       "submission_type": "On Paper",
-      "title": "SM5: Thursday Classwork — Lesson 20",
+      "title": "SM5: Lesson 20 Classwork",
       "verified_assignment_url": null,
       "warnings": []
     },
@@ -758,9 +756,10 @@
       "audience": "All Students",
       "body_html": "<p>Homework: Comprehension Questions</p>",
       "body_text": "Homework: Comprehension Questions",
+      "course_id": 26442,
       "display_date": "Tuesday",
       "grade_display": "Percentage",
-      "group": "Assignments",
+      "group": "Homework",
       "linked_page_id": "p23-a8b887a34247681d59",
       "linked_resource_ids": [],
       "machine_date": "2026-08-18",
@@ -803,9 +802,10 @@
       "audience": "All Students",
       "body_html": "<p>Homework: Comprehension Questions</p>",
       "body_text": "Homework: Comprehension Questions",
+      "course_id": 26442,
       "display_date": "Thursday",
       "grade_display": "Percentage",
-      "group": "Assignments",
+      "group": "Homework",
       "linked_page_id": "p23-a8b887a34247681d59",
       "linked_resource_ids": [],
       "machine_date": "2026-08-20",
@@ -848,9 +848,10 @@
       "audience": "All Students",
       "body_html": "<p>Classwork: Workbook</p>",
       "body_text": "Classwork: Workbook",
+      "course_id": 26442,
       "display_date": "Monday",
       "grade_display": "Percentage",
-      "group": "Assignments",
+      "group": "Homework",
       "linked_page_id": "p23-a8b887a34247681d59",
       "linked_resource_ids": [],
       "machine_date": "2026-08-17",
@@ -893,9 +894,10 @@
       "audience": "All Students",
       "body_html": "<p>Local editable written assessment draft.</p>",
       "body_text": "Local editable written assessment draft.",
+      "course_id": 26404,
       "display_date": "Tuesday",
       "grade_display": "Percentage",
-      "group": "Tests/Assessments",
+      "group": "Written Assessments",
       "linked_page_id": "p23-3d7341f76241f3fbcc",
       "linked_resource_ids": [],
       "machine_date": "2026-08-18",
@@ -938,9 +940,10 @@
       "audience": "All Students",
       "body_html": "<p>Division with remainders starting with 7/2, 16/3</p>",
       "body_text": "Division with remainders starting with 7/2, 16/3",
+      "course_id": 26404,
       "display_date": "Tuesday",
       "grade_display": "Percentage",
-      "group": "Tests/Assessments",
+      "group": "Fact Assessments",
       "linked_page_id": "p23-3d7341f76241f3fbcc",
       "linked_resource_ids": [],
       "machine_date": "2026-08-18",
@@ -983,9 +986,10 @@
       "audience": "All Students",
       "body_html": "<p>Review Lessons 121-130, including vocabulary and story details.</p>",
       "body_text": "Review Lessons 121-130, including vocabulary and story details.",
+      "course_id": 26442,
       "display_date": "Wednesday",
       "grade_display": "Percentage",
-      "group": "Tests/Assessments",
+      "group": "Assessments",
       "linked_page_id": "p23-a8b887a34247681d59",
       "linked_resource_ids": [],
       "machine_date": "2026-08-19",
@@ -1028,9 +1032,10 @@
       "audience": "All Students",
       "body_html": "<p>Have your child continue to practice fluency by reading a short paragraph of about 100 words aloud in less than one minute. They should make no more than 2 errors.</p>",
       "body_text": "Have your child continue to practice fluency by reading a short paragraph of about 100 words aloud in less than one minute. They should make no more than 2 errors.",
+      "course_id": 26442,
       "display_date": "Wednesday",
       "grade_display": "Percentage",
-      "group": "Tests/Assessments",
+      "group": "Check Out",
       "linked_page_id": "p23-a8b887a34247681d59",
       "linked_resource_ids": [],
       "machine_date": "2026-08-19",
@@ -1069,10 +1074,11 @@
       "warnings": []
     },
     {
-      "assignment_id": "p23-5ca78fb5b25f9fe779",
+      "assignment_id": "p23-1178e1d5a6e88f3ae5",
       "audience": "All Students",
       "body_html": "<p>Practice Lessons 2 through 5.</p>",
       "body_text": "Practice Lessons 2 through 5.",
+      "course_id": 26442,
       "display_date": "Wednesday",
       "grade_display": "Percentage",
       "group": "Assessments",
@@ -1088,7 +1094,7 @@
         },
         {
           "details": "scheduled-spelling-test",
-          "sourceRef": "spelling",
+          "sourceRef": "reading",
           "sourceType": "phase22-rule"
         },
         {
@@ -1107,9 +1113,55 @@
         "selectionSource": "pacing",
         "teacherOverrideApplied": false
       },
-      "subject": "spelling",
+      "subject": "reading",
       "submission_type": "On Paper",
-      "title": "RM4: Spelling Test 6",
+      "title": "RM4: Spelling Test 6 - Assessment",
+      "verified_assignment_url": null,
+      "warnings": []
+    },
+    {
+      "assignment_id": "p23-f6eac3a5aa1381656b",
+      "audience": "All Students",
+      "body_html": "<p>Practice Lessons 2 through 5.</p>",
+      "body_text": "Practice Lessons 2 through 5.",
+      "course_id": 28171,
+      "display_date": "Wednesday",
+      "grade_display": "Percentage",
+      "group": "Assessments",
+      "linked_page_id": "p23-9eeefd2e992e979caf",
+      "linked_resource_ids": [],
+      "machine_date": "2026-08-19",
+      "points": 100,
+      "provenance": [
+        {
+          "details": "RM4: Spelling Test 6",
+          "sourceRef": "fixtures/canvas-llm/phase-23/synthetic-weekly-content.json",
+          "sourceType": "fixture"
+        },
+        {
+          "details": "scheduled-spelling-test",
+          "sourceRef": "language-arts",
+          "sourceType": "phase22-rule"
+        },
+        {
+          "details": "11:59 PM America/New_York",
+          "sourceRef": "2026-08-19",
+          "sourceType": "due-time"
+        }
+      ],
+      "selection_metadata": {
+        "defaultSelection": false,
+        "gradeCategory": "assessment",
+        "gradeRole": "assessment",
+        "graded": true,
+        "selectedDay": "Wednesday",
+        "selectionReason": "scheduled-spelling-test",
+        "selectionSource": "pacing",
+        "teacherOverrideApplied": false
+      },
+      "subject": "language-arts",
+      "submission_type": "On Paper",
+      "title": "ELA4A Spelling Test 6 - Assessment",
       "verified_assignment_url": null,
       "warnings": []
     },
@@ -1118,9 +1170,10 @@
       "audience": "All Students",
       "body_html": "<p>Review Lessons 131-140, including vocabulary and story details.</p>",
       "body_text": "Review Lessons 131-140, including vocabulary and story details.",
+      "course_id": 26442,
       "display_date": "Thursday",
       "grade_display": "Percentage",
-      "group": "Tests/Assessments",
+      "group": "Assessments",
       "linked_page_id": "p23-a8b887a34247681d59",
       "linked_resource_ids": [],
       "machine_date": "2026-08-20",
@@ -1155,96 +1208,6 @@
       "subject": "reading",
       "submission_type": "On Paper",
       "title": "RM4: Mastery Test 14",
-      "verified_assignment_url": null,
-      "warnings": []
-    },
-    {
-      "assignment_id": "p23-6c92c62488b266a815",
-      "audience": "All Students",
-      "body_html": "<p>Local History assessment draft.</p>",
-      "body_text": "Local History assessment draft.",
-      "display_date": "Friday",
-      "grade_display": "Percentage",
-      "group": "Tests/Assessments",
-      "linked_page_id": "p23-c28c71515c4f7ca308",
-      "linked_resource_ids": [],
-      "machine_date": "2026-08-21",
-      "points": 100,
-      "provenance": [
-        {
-          "details": "HIST4: Assessment 1",
-          "sourceRef": "fixtures/canvas-llm/phase-23/synthetic-weekly-content.json",
-          "sourceType": "fixture"
-        },
-        {
-          "details": "scheduled-history-assessment",
-          "sourceRef": "history",
-          "sourceType": "phase22-rule"
-        },
-        {
-          "details": "11:59 PM America/New_York",
-          "sourceRef": "2026-08-21",
-          "sourceType": "due-time"
-        }
-      ],
-      "selection_metadata": {
-        "defaultSelection": false,
-        "gradeCategory": "assessment",
-        "gradeRole": "assessment",
-        "graded": true,
-        "selectedDay": "Friday",
-        "selectionReason": "scheduled-history-assessment",
-        "selectionSource": "pacing",
-        "teacherOverrideApplied": false
-      },
-      "subject": "history",
-      "submission_type": "On Paper",
-      "title": "HIST4: Assessment 1",
-      "verified_assignment_url": null,
-      "warnings": []
-    },
-    {
-      "assignment_id": "p23-71036af8378345a87c",
-      "audience": "All Students",
-      "body_html": "<p>Local Language Arts assessment draft.</p>",
-      "body_text": "Local Language Arts assessment draft.",
-      "display_date": "Friday",
-      "grade_display": "Percentage",
-      "group": "Tests/Assessments",
-      "linked_page_id": "p23-9eeefd2e992e979caf",
-      "linked_resource_ids": [],
-      "machine_date": "2026-08-21",
-      "points": 100,
-      "provenance": [
-        {
-          "details": "ELA4: Assessment 1",
-          "sourceRef": "fixtures/canvas-llm/phase-23/synthetic-weekly-content.json",
-          "sourceType": "fixture"
-        },
-        {
-          "details": "scheduled-language-arts-assessment",
-          "sourceRef": "language-arts",
-          "sourceType": "phase22-rule"
-        },
-        {
-          "details": "11:59 PM America/New_York",
-          "sourceRef": "2026-08-21",
-          "sourceType": "due-time"
-        }
-      ],
-      "selection_metadata": {
-        "defaultSelection": false,
-        "gradeCategory": "assessment",
-        "gradeRole": "assessment",
-        "graded": true,
-        "selectedDay": "Friday",
-        "selectionReason": "scheduled-language-arts-assessment",
-        "selectionSource": "pacing",
-        "teacherOverrideApplied": false
-      },
-      "subject": "language-arts",
-      "submission_type": "On Paper",
-      "title": "ELA4: Assessment 1",
       "verified_assignment_url": null,
       "warnings": []
     }
@@ -1478,12 +1441,12 @@
       "approved": false,
       "artifact_kind": "daily_brief",
       "audience": "teacher-only",
-      "body_html": "<h1>Daily Teacher Brief — Wednesday, August 19, 2026</h1><h2>Today at a Glance</h2><ul><li>Date: 2026-08-19</li><li>Weekday: Wednesday</li><li>Instructional week: Q1W5</li><li>Quarter: 1</li><li>Active subjects: math, reading, spelling, language-arts, history</li><li>Status: instructional school day</li></ul><h2>Lessons and Activities</h2><ul><li>Math: Lesson 19 #1-10</li><li>Reading: Mastery Test 13</li><li>Spelling: Spelling Test 6</li></ul><h2>Tests and Checkouts</h2><ul><li>RM4: Mastery Test 13</li><li>RM4: Fluency Checkout 13</li><li>RM4: Spelling Test 6</li></ul><h2>Materials to Prepare</h2><ul><li>None entered</li></ul><h2>Planning Alerts</h2><ul><li>Language-Arts has no planning entry for today.</li><li>History has no planning entry for today.</li></ul><h2>Scheduled Events</h2><ul><li>No scheduled events entered</li></ul><h2>Weather</h2><ul><li>Weather not provided</li></ul><h2>Classroom-Safe Joke</h2><ul><li>Why did the clock visit the office? It tocked too much.</li></ul>",
-      "body_text": "Daily Teacher Brief — Wednesday, August 19, 2026\n\nToday at a Glance\n- Date: 2026-08-19\n- Weekday: Wednesday\n- Instructional week: Q1W5\n- Quarter: 1\n- Active subjects: math, reading, spelling, language-arts, history\n- Status: instructional school day\n\nLessons and Activities\n- Math: Lesson 19 #1-10\n- Reading: Mastery Test 13\n- Spelling: Spelling Test 6\n\nTests and Checkouts\n- RM4: Mastery Test 13\n- RM4: Fluency Checkout 13\n- RM4: Spelling Test 6\n\nMaterials to Prepare\n- None entered\n\nPlanning Alerts\n- Language-Arts has no planning entry for today.\n- History has no planning entry for today.\n\nScheduled Events\n- No scheduled events entered\n\nWeather\n- Weather not provided\n\nClassroom-Safe Joke\n- Why did the clock visit the office? It tocked too much.",
+      "body_html": "<h1>Daily Teacher Brief — Wednesday, August 19, 2026</h1><h2>Today at a Glance</h2><ul><li>Date: 2026-08-19</li><li>Weekday: Wednesday</li><li>Instructional week: Q1W5</li><li>Quarter: 1</li><li>Active subjects: math, reading, spelling, language-arts, history</li><li>Status: instructional school day</li></ul><h2>Lessons and Activities</h2><ul><li>Math: Lesson 19 #1-10</li><li>Reading: Mastery Test 13</li><li>Spelling: Spelling Test 6</li></ul><h2>Tests and Checkouts</h2><ul><li>RM4: Mastery Test 13</li><li>RM4: Fluency Checkout 13</li><li>RM4: Spelling Test 6 - Announcement</li></ul><h2>Materials to Prepare</h2><ul><li>None entered</li></ul><h2>Planning Alerts</h2><ul><li>Language-Arts has no planning entry for today.</li><li>History has no planning entry for today.</li></ul><h2>Scheduled Events</h2><ul><li>No scheduled events entered</li></ul><h2>Weather</h2><ul><li>Weather not provided</li></ul><h2>Classroom-Safe Joke</h2><ul><li>Why did the clock visit the office? It tocked too much.</li></ul>",
+      "body_text": "Daily Teacher Brief — Wednesday, August 19, 2026\n\nToday at a Glance\n- Date: 2026-08-19\n- Weekday: Wednesday\n- Instructional week: Q1W5\n- Quarter: 1\n- Active subjects: math, reading, spelling, language-arts, history\n- Status: instructional school day\n\nLessons and Activities\n- Math: Lesson 19 #1-10\n- Reading: Mastery Test 13\n- Spelling: Spelling Test 6\n\nTests and Checkouts\n- RM4: Mastery Test 13\n- RM4: Fluency Checkout 13\n- RM4: Spelling Test 6 - Announcement\n\nMaterials to Prepare\n- None entered\n\nPlanning Alerts\n- Language-Arts has no planning entry for today.\n- History has no planning entry for today.\n\nScheduled Events\n- No scheduled events entered\n\nWeather\n- Weather not provided\n\nClassroom-Safe Joke\n- Why did the clock visit the office? It tocked too much.",
       "canvas_writes_allowed": false,
       "channel": "local_preview",
       "contains_student_data": false,
-      "content_hash": "850794422d6e0f18",
+      "content_hash": "7eb1014d4aebffdf",
       "delivery_authorized": false,
       "delivery_status": "blocked_preview",
       "email_sends_allowed": false,
@@ -1544,7 +1507,7 @@
           "items": [
             "RM4: Mastery Test 13",
             "RM4: Fluency Checkout 13",
-            "RM4: Spelling Test 6"
+            "RM4: Spelling Test 6 - Announcement"
           ],
           "name": "Tests and Checkouts"
         },
@@ -1811,7 +1774,7 @@
     }
   ],
   "deploymentState": "preview-only",
-  "generatedAt": "2026-08-19T00:55:40Z",
+  "generatedAt": "2026-12-20T15:11:40Z",
   "newsletter": {
     "approval_revision": 0,
     "approval_state": "Draft",
@@ -1945,9 +1908,9 @@
       "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"><ul><li>SM5: Written Assessment 18 and SM5: Fact Assessment 18 on Tuesday</li></ul></div><div id=\"kl_activities2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Monday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 18</li><li>#1-10</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>#12-30 evens</li></ul></div></div></div><div id=\"kl_custom_block_4\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Tuesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Written Assessment 18</li><li>Fact Assessment 18</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div><div id=\"kl_custom_block_3\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Wednesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 19</li><li>#1-10</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>#11-29 odds</li></ul></div></div></div><div id=\"kl_custom_block_2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Thursday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 20</li><li>#1-10</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div></div></div>",
       "body_text": "Monday: Lesson 18; #1-10; #12-30 evens\nTuesday: Written Assessment 18; Fact Assessment 18; No Homework\nWednesday: Lesson 19; #1-10; #11-29 odds\nThursday: Lesson 20; #1-10; No Homework",
       "linked_assignment_ids": [
-        "p23-aaaf4102779c89e400",
-        "p23-b6808bc61ad731aa79",
-        "p23-c3469ae1ef8d9b2573",
+        "p23-17be54dee04d9bad48",
+        "p23-7d4b46a46f68dd4de9",
+        "p23-c82bd98e9a307845fb",
         "p23-dcdbe9cdacf31e3247",
         "p23-f4c66acc4d1dbb5f7a"
       ],
@@ -1972,9 +1935,9 @@
       "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"><ul><li>RM4: Mastery Test 13 and RM4: Fluency Checkout 13 on Wednesday</li><li>RM4: Spelling Test 6 on Wednesday</li><li>RM4: Mastery Test 14 on Thursday</li></ul></div><div id=\"kl_activities2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Monday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 50</li><li>Workbook</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div><div id=\"kl_custom_block_4\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Tuesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 51</li><li>Workbook</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>Comprehension Questions</li></ul></div></div></div><div id=\"kl_custom_block_3\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Wednesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>RM4: Mastery Test 13</li><li>Spelling Test 6</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li><li>No Homework</li></ul></div></div></div><div id=\"kl_custom_block_2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Thursday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 52</li><li>Workbook</li><li>RM4: Mastery Test 14</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>Comprehension Questions</li><li>No Homework</li></ul></div></div></div></div></div>",
       "body_text": "Monday: Lesson 50; Workbook; No Homework\nTuesday: Lesson 51; Workbook; Comprehension Questions\nWednesday: RM4: Mastery Test 13; No Homework; Spelling Test 6; No Homework\nThursday: Lesson 52; Workbook; Comprehension Questions; RM4: Mastery Test 14; No Homework",
       "linked_assignment_ids": [
+        "p23-1178e1d5a6e88f3ae5",
         "p23-549607f33e6396bf42",
         "p23-54a4c1703adebae30d",
-        "p23-5ca78fb5b25f9fe779",
         "p23-6bbe60dea7994461a4",
         "p23-a2274f0daa5ac0c157",
         "p23-c0d34d1195a555d20b",
@@ -2000,9 +1963,7 @@
     {
       "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"><ul><li>This week we will continue working in Chapter 3.</li></ul></div><div id=\"kl_custom_block_2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Thursday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>ELA4: Chapter 3 Practice</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>Comprehension Questions</li></ul></div></div></div><div id=\"kl_custom_block_1\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Friday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>ELA4: Assessment 1</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div></div></div>",
       "body_text": "Thursday: ELA4: Chapter 3 Practice; Comprehension Questions\nFriday: ELA4: Assessment 1; No Homework",
-      "linked_assignment_ids": [
-        "p23-71036af8378345a87c"
-      ],
+      "linked_assignment_ids": [],
       "page_id": "p23-9eeefd2e992e979caf",
       "provenance": [
         {
@@ -2023,9 +1984,7 @@
     {
       "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"><ul><li>This week we will continue our Mountains chapters.</li></ul></div><div id=\"kl_custom_block_4\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Tuesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>History Lesson 5</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div><div id=\"kl_custom_block_1\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Friday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>HIST4: Assessment 1</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div></div></div>",
       "body_text": "Tuesday: History Lesson 5; No Homework\nFriday: HIST4: Assessment 1; No Homework",
-      "linked_assignment_ids": [
-        "p23-6c92c62488b266a815"
-      ],
+      "linked_assignment_ids": [],
       "page_id": "p23-c28c71515c4f7ca308",
       "provenance": [
         {
@@ -2079,13 +2038,13 @@
       "subjectGroup": "reading-spelling"
     },
     {
-      "assignmentCount": 1,
+      "assignmentCount": 0,
       "entryCount": 2,
       "pageId": "p23-9eeefd2e992e979caf",
       "subjectGroup": "language-arts"
     },
     {
-      "assignmentCount": 1,
+      "assignmentCount": 0,
       "entryCount": 2,
       "pageId": "p23-c28c71515c4f7ca308",
       "subjectGroup": "history"
@@ -2156,7 +2115,7 @@
       },
       {
         "code": "announcement.preview-safe",
-        "message": "Announcement draft RM4: Spelling Test 6 is preview-safe",
+        "message": "Announcement draft RM4: Spelling Test 6 - Announcement is preview-safe",
         "severity": "pass",
         "target": "p22-44058c2acda72126"
       },

@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "week": "Q2W6",
+  "week_dates": "2026-11-16/2026-11-20",
+  "generated_at": "2026-11-15T00:16:34.161060+00:00",
+  "mode": "LOCAL PREVIEW \u2014 NO CANVAS WRITES",
+  "authority": "OWNER_APPROVED_POLICY",
+  "announcements": [
+    {
+      "family": "weekly_update",
+      "intended_title": "Math Canvas Weekly Update",
+      "scheduling": {
+        "authority": "OWNER_APPROVED_POLICY",
+        "mode": "ASAP_AFTER_MISSED_FRIDAY_DEADLINE",
+        "timezone": "America/New_York",
+        "action": "PUBLISH_IMMEDIATELY",
+        "scheduled_for": "2026-11-14T19:16:34.161060-05:00",
+        "immediate": true,
+        "recompute_at_deployment": true,
+        "execution_requires_deployment_authorization": true,
+        "approval_status": "PENDING_DEPLOYMENT_AUTHORIZATION",
+        "object": "Math Canvas Weekly Update"
+      }
+    },
+    {
+      "family": "weekly_update",
+      "intended_title": "Reading/Spelling Canvas Weekly Update",
+      "scheduling": {
+        "authority": "OWNER_APPROVED_POLICY",
+        "mode": "ASAP_AFTER_MISSED_FRIDAY_DEADLINE",
+        "timezone": "America/New_York",
+        "action": "PUBLISH_IMMEDIATELY",
+        "scheduled_for": "2026-11-14T19:16:34.161060-05:00",
+        "immediate": true,
+        "recompute_at_deployment": true,
+        "execution_requires_deployment_authorization": true,
+        "approval_status": "PENDING_DEPLOYMENT_AUTHORIZATION",
+        "object": "Reading/Spelling Canvas Weekly Update"
+      }
+    },
+    {
+      "family": "weekly_update",
+      "intended_title": "Science Canvas Weekly Update",
+      "scheduling": {
+        "authority": "OWNER_APPROVED_POLICY",
+        "mode": "ASAP_AFTER_MISSED_FRIDAY_DEADLINE",
+        "timezone": "America/New_York",
+        "action": "PUBLISH_IMMEDIATELY",
+        "scheduled_for": "2026-11-14T19:16:34.161060-05:00",
+        "immediate": true,
+        "recompute_at_deployment": true,
+        "execution_requires_deployment_authorization": true,
+        "approval_status": "PENDING_DEPLOYMENT_AUTHORIZATION",
+        "object": "Science Canvas Weekly Update"
+      }
+    },
+    {
+      "family": "homeroom_newsletter",
+      "intended_title": "4th Grade Happenings - Week 6",
+      "scheduling": {
+        "authority": "OWNER_APPROVED_POLICY",
+        "mode": "ASAP_AFTER_MISSED_FRIDAY_DEADLINE",
+        "timezone": "America/New_York",
+        "action": "PUBLISH_IMMEDIATELY",
+        "scheduled_for": "2026-11-14T19:16:34.161060-05:00",
+        "immediate": true,
+        "recompute_at_deployment": true,
+        "execution_requires_deployment_authorization": true,
+        "approval_status": "PENDING_DEPLOYMENT_AUTHORIZATION",
+        "object": "4th Grade Happenings - Week 6"
+      }
+    },
+    {
+      "family": "math_assessment",
+      "intended_title": "Math Assessments \u2014 Thursday, November 19",
+      "scheduling": "PROPOSED \u2014 NOT SCHEDULED"
+    },
+    {
+      "family": "reading_assessment",
+      "intended_title": "Reading Mastery Test 6 & Fluency Checkout 6 \u2014 Wednesday, November 18",
+      "scheduling": "PROPOSED \u2014 NOT SCHEDULED"
+    },
+    {
+      "family": "math_assessment",
+      "intended_title": "Math Assessment Reminder \u2014 November 19",
+      "scheduling": "PROPOSED \u2014 NOT SCHEDULED"
+    },
+    {
+      "family": "reading_assessment",
+      "intended_title": "Reading Assessment Reminder \u2014 November 18",
+      "scheduling": "PROPOSED \u2014 NOT SCHEDULED"
+    }
+  ]
+}

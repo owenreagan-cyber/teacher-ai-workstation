@@ -71,18 +71,9 @@ def main() -> int:
     check("translation: 5.3 -> Chapter 5, Lesson 3", la["days"]["Friday"]["lines"] == ["Chapter 5, Lesson 3"])
     check("translation: 5.2, CP19 -> both tokens", la["days"]["Thursday"]["lines"] == ["Chapter 5, Lesson 2", "Classroom Practice 19"])
 
-    # --- Classroom Practice assignment preview ---
-    check("cp: exactly one Classroom Practice assignment", len(la["assignments"]) == 1, )
-    a = la["assignments"][0]
-    check("cp: title = Classroom Practice 19", a["title"] == "Classroom Practice 19")
-    check("cp: points = 100", a["points_possible"] == 100)
-    check("cp: grading type = percent", a["grading_type"] == "percent")
-    check("cp: submission on_paper", a["submission_types"] == "on_paper")
-    check("cp: counts toward final grade", a["counts_toward_final_grade"] is True)
-    check("cp: due date same calendar day", a["due_date"] == "2026-10-15")
-    check("cp: due time 11:59 PM America/New_York", a["due_time"] == "11:59 PM" and a["timezone"] == "America/New_York")
-    check("cp: assignment group Classwork", a["assignment_group"] == "Classwork")
-    check("cp: preview-only (no Canvas write)", a["preview_only"] is True)
+    # --- Classroom Practice is agenda-only under the 2026-11-17 policy ---
+    check("cp: no Classroom Practice gradebook assignment", la["assignments"] == [])
+    check("cp: still appears on the agenda", la["days"]["Thursday"]["lines"] == ["Chapter 5, Lesson 2", "Classroom Practice 19"])
 
     # CP absence creates no assignment.
     week_no_cp = pe.extract_week(

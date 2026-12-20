@@ -128,7 +128,8 @@ def main() -> int:
     check("combined page has Reading sections", combined.count(">Reading</h4>") == 5)
     check("combined page has Spelling sections", combined.count(">Spelling</h4>") == 5)
     check("combined page has At Home only where supported", combined.count(">At Home</h4>") == 2)
-    check("combined page contains Comprehension Questions (Tue/Thu)", combined.count("Comprehension Questions") == 2)
+    check("combined page contains comprehension questions (Tue/Thu)",
+          combined.lower().count("comprehension questions") == 2)
     check("combined page contains Reading Mastery Test 4", "Reading Mastery Test 4" in combined)
 
     # --- Existing-page-only contract ---

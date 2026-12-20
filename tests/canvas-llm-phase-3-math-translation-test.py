@@ -66,7 +66,9 @@ def main() -> int:
     check("Wednesday At Home = #11-29 odds", wed["at_home"] == "#11-29 odds")
 
     tue = pm.math_day_plan("L32", "Tuesday", "2026-10-13", False, config)
-    check("Tuesday no homework", tue["at_home_status"] == "no_homework" and tue["at_home"] is None)
+    check("Tuesday unfinished-classwork wording (no ordinary homework)",
+          tue["at_home_status"] == "unfinished_classwork"
+          and tue["at_home"] == config["unfinishedClassworkAtHome"]["wording"])
     check("Tuesday classwork accuracy grade (title resolved)", tue["assignments"][0]["kind"] == "classwork_accuracy_grade" and tue["assignments"][0]["title"] == "SM5: Lesson 32 Classwork" and tue["assignments"][0]["title_authority"] == "OWNER_POLICY")
 
     thu = pm.math_day_plan("L34", "Thursday", "2026-10-15", False, config)
@@ -109,11 +111,14 @@ def main() -> int:
     check("Tuesday assessment -> no Tuesday classwork grade", all(a["kind"] != "classwork_accuracy_grade" for a in pm.math_day_plan("WA6/ FA6", "Tuesday", "2026-10-13", True, config)["assignments"]))
     check("Tuesday assessment -> Thursday classwork grade", any(a["kind"] == "classwork_accuracy_grade" for a in pm.math_day_plan("L34", "Thursday", "2026-10-15", True, config)["assignments"]))
 
-    # --- Unfinished-classwork is NOT promoted to OWNER_POLICY ---
-    not_promoted = {r["rule"] for r in config["notPromoted"]}
-    check("unfinished-classwork wording not owner policy", "unfinished-classwork wording" in not_promoted)
-    npr = next(r for r in config["notPromoted"] if r["rule"] == "unfinished-classwork wording")
-    check("unfinished-classwork marked LIVE_CANVAS_PRECEDENT + requires approval", npr["authority"] == "LIVE_CANVAS_PRECEDENT" and npr["requiresTeacherApproval"] is True)
+    # --- Unfinished-classwork wording is owner-approved (2026-10-30) ---
+    unfinished = config["unfinishedClassworkAtHome"]
+    check("unfinished-classwork authority is OWNER_POLICY",
+          unfinished["authority"] == "OWNER_POLICY")
+    check("unfinished-classwork approved by Owen",
+          unfinished["approvedBy"] == "Owen Reagan")
+    check("unfinished-classwork is classwork-day only",
+          unfinished["note"].startswith("Show At Home on the designated classwork day only"))
 
     # --- Owner policy outranks live precedent / model ---
     report = pm.translate_math_week(q2w1_week(), config)

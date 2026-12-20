@@ -263,6 +263,7 @@
         {"flag": "--canvas-deployment-plan-status", "status": "implemented", "purpose": "Read-only deployment plan readiness summary"},
         {"flag": "--canvas-audit-status", "status": "implemented", "purpose": "Read-only deployment audit event summary"},
         {"flag": "--canvas-operation-status", "status": "implemented", "purpose": "Canvas operations readiness summary (announcements, pages, assignments)"},
+        {"flag": "--announcement-status", "status": "implemented", "purpose": "Read-only Canvas announcement monitor reporting Canvas publication, release observation, student visibility, content integrity, and lifecycle"},
         {"flag": "--canvas-repair-status", "status": "implemented", "purpose": "Canvas repair drift detection summary"},
         {"flag": "--canvas-operations-dashboard", "status": "implemented", "purpose": "Teacher-facing Canvas operations dashboard"},
         {"flag": "--canvas-repair-center", "status": "implemented", "purpose": "Canvas repair center recommendations (no auto-repair)"},

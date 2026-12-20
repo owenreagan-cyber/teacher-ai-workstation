@@ -368,6 +368,9 @@ def execute_live_deployment(
     approved: bool = False,
     approved_by: str = 'teacher',
     test_mode: bool = False,
+    assignment_specs: list[LiveAssignmentSpec] | None = None,
+    client: Any | None = None,
+    now: Any | None = None,
 ) -> LiveDeploymentReport:
     report = LiveDeploymentReport(
         week_code=WEEK_CODE,
@@ -377,6 +380,21 @@ def execute_live_deployment(
         approval_required=True,
     )
     audit_log = audit.DeploymentAuditLog()
+
+    # Historical clock injection is authorized only for the known isolated
+    # in-memory mock transport. Fail closed before any connection check, page
+    # write, assignment write, or transport call.
+    if now is not None:
+        trusted_client = (
+            transport.is_isolated_mock_transport(client)
+            if client is not None
+            else test_mode is True
+        )
+        if not trusted_client:
+            report.blockers.append(
+                'validation clock injection requires an isolated mock transport'
+            )
+            return report
 
     try:
         conn = check_connection(test_mode=test_mode)
@@ -392,8 +410,48 @@ def execute_live_deployment(
         report.blockers.append('teacher_approval_required')
         return report
 
-    live_transport = transport.use_live_transport(test_mode=test_mode)
-    api_client = transport.get_transport_client(test_mode=test_mode) if live_transport else None
+    live_transport = transport.use_live_transport(test_mode=test_mode) or client is not None
+    api_client = client or (transport.get_transport_client(test_mode=test_mode) if live_transport else None)
+    specs = list(assignment_specs) if assignment_specs is not None else build_q1w2_assignment_specs()
+    if not specs:
+        report.blockers.append('no_assignment_specs')
+        return report
+
+    # Validate every assignment spec (context + exact payload policy) before
+    # the first Canvas write so a malformed spec cannot leave a partial page.
+    from scripts.canvas_llm_phase3 import assignment_policy as policy
+    preflight_blockers: list[str] = []
+    for spec in specs:
+        spec_title = compact(getattr(spec, 'title', ''))
+        try:
+            _validate_assignment_context(spec)
+        except Exception as exc:  # noqa: BLE001 - fail closed into report
+            preflight_blockers.append(
+                f'assignment_context:{spec_title}:{compact(type(exc).__name__ + ": " + str(exc))}'
+            )
+        validation = policy.validate_live_assignment_payload({
+            'course_id': getattr(spec, 'course_id', None),
+            'title': getattr(spec, 'title', None),
+            'description': getattr(spec, 'description', ''),
+            'assignment_group': getattr(spec, 'assignment_group', None),
+            'points_possible': getattr(spec, 'points', None),
+            'grading_type': getattr(spec, 'grading_type', None),
+            'submission_type': getattr(spec, 'submission_type', None),
+            'due_at': getattr(spec, 'due_at', ''),
+            'counts_toward_final_grade': getattr(spec, 'counts_toward_final_grade', None),
+            'published': True,
+        }, now=now, test_mode=test_mode)
+        if not validation['ok']:
+            if 'assignment_policy' in validation['blockers']:
+                preflight_blockers.append('assignment_policy')
+            for blocker in validation['blockers']:
+                if blocker != 'assignment_policy':
+                    preflight_blockers.append(
+                        f'assignment_settings:{spec_title}:{blocker}'
+                    )
+    if preflight_blockers:
+        report.blockers.extend(dict.fromkeys(preflight_blockers))
+        return report
 
     page_body = html_renderer.render_q1w2_weekly_agenda_html()
     _validate_operation('PAGE_CREATE')
@@ -443,7 +501,7 @@ def execute_live_deployment(
     report.records.append(page_record)
     report.page_status = 'CREATED' if page_record.verification == 'PASS' else 'FAIL'
 
-    for spec in build_q1w2_assignment_specs():
+    for spec in specs:
         _validate_operation('ASSIGNMENT_CREATE')
         _validate_assignment_context(spec)
         if live_transport:
@@ -463,6 +521,7 @@ def execute_live_deployment(
                 audit_log=audit_log,
                 client=api_client,
                 test_mode=test_mode,
+                now=now,
             )
             if assignment_result.write_status != 'WRITTEN':
                 report.blockers.extend(assignment_result.blockers or [f'assignment_write_blocked:{spec.title}'])
@@ -655,25 +714,11 @@ def command_self_test() -> int:
     assert preview.week_code == WEEK_CODE
 
     report = execute_live_deployment(approved=True, test_mode=True)
-    assert report.page_status == 'CREATED'
-    assert report.assignments_created == 9
-    assert report.announcement_status == 'DRAFT'
-    assert report.verification == 'PASS'
-    assert report.audit == 'PASS'
-    assert report.writes == 'CONTROLLED'
-    assert len(report.rollback_plans) == 10
-
-    page = next(item for item in report.records if item.object_type == 'page')
-    assert page.metadata.get('front_page') is True
-
-    lesson5 = next(item for item in report.records if item.title == 'SM5: Lesson 5')
-    assert lesson5.metadata.get('counts_toward_final_grade') is False
-
-    lesson4 = next(item for item in report.records if item.title == 'RM4: Lesson 4')
-    assert lesson4.metadata.get('counts_toward_final_grade') is False
-
-    spelling = next(item for item in report.records if item.title == 'RM4: Spelling Test 5')
-    assert spelling.metadata.get('counts_toward_final_grade') is True
+    # Legacy Q1W2 harness uses non-canonical bare lesson titles ("SM5: Lesson 5").
+    # Those are ambiguous and remain blocked. This historical entrypoint is not
+    # the standardized weekly workflow.
+    assert report.assignments_created == 0
+    assert 'assignment_policy' in report.blockers, report.blockers
 
     for manual in resolver.MANUAL_SUBJECTS:
         assert manual in {'ELA4', 'HIST4', 'SCI4'}

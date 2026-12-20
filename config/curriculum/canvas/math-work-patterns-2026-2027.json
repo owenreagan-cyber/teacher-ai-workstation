@@ -104,6 +104,7 @@
       "pointsPossible": 100,
       "gradingType": "percent",
       "submissionTypes": "on_paper",
+      "omitFromFinalGrade": false,
       "dueDate": "same calendar day as pacing",
       "dueTime": "23:59",
       "dueTimeDisplay": "11:59 PM",

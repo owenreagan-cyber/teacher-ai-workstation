@@ -106,14 +106,7 @@ def auto_create_allowed(subject: str, kind: str) -> bool:
     policy_kind = _policy_kind(subject, kind)
     scoped = assignment_policy.scoped_kind_spec(policy_kind)
 
-    # Preserve origin/main behavior outside Math and Reading.
-    if subject_key not in ("math", "reading_spelling"):
-        only = course.get("autoCreateOnlyFor")
-        if only is not None:
-            return key in only
-        return key in routing
-
-    # Apply the scoped policy to Math and Reading only.
+    # History/Science keep their explicit autoCreateOnlyFor protection.
     only = course.get("autoCreateOnlyFor")
     if only is not None:
         candidate_keys = {key, policy_kind}
@@ -157,7 +150,7 @@ def command_self_test() -> int:
     # Auto-create gating (OWNER_APPROVED_POLICY, 2026-11-17).
     assert auto_create_allowed("history", "chapter_test") is True
     assert auto_create_allowed("history", "review") is False
-    assert auto_create_allowed("science", "quiz") is True
+    assert auto_create_allowed("science", "quiz") is False
     assert auto_create_allowed("science", "chapter_test") is True
     assert auto_create_allowed("math", "homework") is True
     assert auto_create_allowed("math", "classwork") is True
@@ -170,7 +163,7 @@ def command_self_test() -> int:
     assert auto_create_allowed("reading_spelling", "mastery_test") is True
     assert auto_create_allowed("reading_spelling", "spelling_test") is True
     assert auto_create_allowed("reading_spelling", "quiz") is False
-    assert auto_create_allowed("language_arts", "classroom_practice") is True
+    assert auto_create_allowed("language_arts", "classroom_practice") is False
     assert auto_create_allowed("language_arts", "chapter_test") is True
 
     # Universal settings.

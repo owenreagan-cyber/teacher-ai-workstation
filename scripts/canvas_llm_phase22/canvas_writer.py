@@ -446,8 +446,63 @@ def create_assignment_live(
     audit_log: audit.DeploymentAuditLog | None = None,
     client: transport.MockPhase22CanvasClient | transport.Phase22LiveCanvasClient | None = None,
     test_mode: bool = False,
+    assignment_kind: str | None = None,
+    owner_approval: dict | None = None,
+    now: Any | None = None,
 ) -> CanvasWriteResult:
     """Create a Canvas assignment through live API transport (ASSIGNMENT_CREATE)."""
+    from scripts.canvas_llm_phase3 import assignment_policy as policy
+
+    proposed_payload = {
+        'course_id': course_id,
+        'title': title,
+        'description': description,
+        'assignment_group': assignment_group,
+        'points_possible': points,
+        'grading_type': grading_type,
+        'submission_type': submission_type,
+        'due_at': due_at,
+        'counts_toward_final_grade': counts_toward_final_grade,
+        'published': published,
+    }
+    validation = policy.validate_live_assignment_payload(
+        proposed_payload,
+        assignment_kind=assignment_kind,
+        owner_approval=owner_approval,
+        now=now,
+        test_mode=test_mode,
+    )
+    if not validation["ok"]:
+        return CanvasWriteResult(
+            target_type='assignment',
+            target_id=p22.stable_id('assignment', course_id, title),
+            course_id=course_id,
+            title=title,
+            body_hash=body_hash(title, description),
+            write_status='BLOCKED',
+            gate_state='BLOCKED',
+            blockers=validation["blockers"],
+        )
+    # Historical clock injection is authorized only against the known
+    # isolated in-memory test transport. Reject live/production transports or
+    # unknown caller-supplied clients before any write gate or transport call.
+    if now is not None:
+        effective_client = client
+        if effective_client is None and test_mode is True:
+            effective_client = transport.get_transport_client(test_mode=True)
+        if not transport.is_isolated_mock_transport(effective_client):
+            return CanvasWriteResult(
+                target_type='assignment',
+                target_id=p22.stable_id('assignment', course_id, title),
+                course_id=course_id,
+                title=title,
+                body_hash=body_hash(title, description),
+                write_status='BLOCKED',
+                gate_state='BLOCKED',
+                blockers=['validation clock injection requires an isolated mock transport'],
+            )
+    # Transmit exactly the payload that passed validation.
+    validated = validation["normalized_payload"]
     cfg = _live_connection_config()
     log = audit_log or audit.DeploymentAuditLog()
     target_id = p22.stable_id('assignment', course_id, title)
@@ -498,16 +553,16 @@ def create_assignment_live(
     api = client or transport.get_transport_client(test_mode=test_mode)
     try:
         created = api.create_assignment(
-            course_id,
-            title=title,
-            description=description,
-            assignment_group=assignment_group,
-            points=points,
-            grading_type=grading_type,
-            submission_type=submission_type,
-            due_at=due_at,
-            counts_toward_final_grade=counts_toward_final_grade,
-            published=published,
+            validated['course_id'],
+            title=validated['title'],
+            description=validated['description'],
+            assignment_group=validated['assignment_group'],
+            points=validated['points_possible'],
+            grading_type=validated['grading_type'],
+            submission_type=validated['submission_type'],
+            due_at=validated['due_at'],
+            counts_toward_final_grade=validated['counts_toward_final_grade'],
+            published=validated['published'],
         )
     except transport.CanvasTransportError as exc:
         return _transport_blocked(

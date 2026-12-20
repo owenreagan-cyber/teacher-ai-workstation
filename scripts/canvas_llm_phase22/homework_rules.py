@@ -269,8 +269,8 @@ def apply_rules(plan: pacing.WeeklyInstructionalPlan) -> list[RuleApplication]:
                 RuleApplication(
                     rule_id=rule.rule_id,
                     subject=rule.subject,
-                    title=rule.title_template.format(lesson=lesson),
-                    description=rule.description_template.format(lesson=lesson),
+                    title=rule.title_template.format(lesson=lesson, weekday=compact(rule.weekday or '')),
+                    description=rule.description_template.format(lesson=lesson, weekday=compact(rule.weekday or '')),
                     category=policy.category,
                     points=policy.points,
                     grading_type=policy.grading_type,

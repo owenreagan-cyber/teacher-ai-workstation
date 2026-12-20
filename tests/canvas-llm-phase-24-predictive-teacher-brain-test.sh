@@ -176,8 +176,15 @@ knowledge = load_pacing_knowledge(fixture)
 prediction = predict_week_data('Q1W5', fixture, {'records': []})
 selected = [item for item in prediction.predictions if 'graded.selected' in item.rules_applied]
 non_selected = [item for item in prediction.predictions if 'graded.non-selected-instructional' in item.rules_applied]
-assert any('graded.selected' in item.rules_applied for item in prediction.predictions)
+# 2026-11-17 policy: pacing-derived homework/classwork are selected items.
+assert selected, [item.subject + ' ' + item.weekday for item in prediction.predictions]
+assert any('graded.role.homework' in item.rules_applied or 'graded.role.classwork' in item.rules_applied
+           for item in selected)
+assert not any('Quiz' in (item.in_class_title or '') or 'Investigation' in (item.in_class_title or '')
+               or 'Quiz' in (item.at_home_title or '') or 'Investigation' in (item.at_home_title or '')
+               for item in selected)
 assert any('graded.non-selected-instructional' in item.rules_applied for item in prediction.predictions)
+assert any('graded.assessment-event' in item.rules_applied for item in prediction.predictions)
 assert any('Math test cadence remains owner-unresolved' in warning for warning in prediction.warnings)
 assert not any(item.field == 'homeworkParity' for item in prediction.teacher_overrides)
 assert prediction.announcement_drafts

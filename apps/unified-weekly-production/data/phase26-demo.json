@@ -136,6 +136,7 @@
       }
     ],
     "packetId": "p23-75e8b4e54ff727ca0f",
+    "policyOperations": [],
     "weekCode": "Q1W5"
   },
   "exceptionInbox": [
@@ -1275,11 +1276,11 @@
   ],
   "exportPackagePreview": {
     "mode": "preview-only",
-    "packageHash": "b9f31b1891bced5954f3c7676dceeeef86ef12c9de4a80967e48c431a18ab8be",
-    "savedPath": "/var/folders/kq/7gd03nm11mgfyr483vffg_ph0000gn/T/tmp.XLBWAV6HCn/exports/Q1W5",
+    "packageHash": "4f7c58f4de222e548fcd4a1510ba5cdff76638876957c9e6421b1d88d432076f",
+    "savedPath": "/var/folders/kq/7gd03nm11mgfyr483vffg_ph0000gn/T/p26regen.wgmWA3/exports/Q1W5",
     "weekCode": "Q1W5"
   },
-  "generatedAt": "2026-08-16T02:17:05Z",
+  "generatedAt": "2026-12-20T15:11:40Z",
   "localDiff": [],
   "localState": {
     "approvalCount": 0,
@@ -1289,16 +1290,16 @@
     "selectedWeekCode": "Q1W5",
     "weekCode": "Q1W5",
     "weekState": {
-      "last_generated_at": "2026-08-16T02:17:05Z",
-      "packet_hash": "b9f31b1891bced5954f3c7676dceeeef86ef12c9de4a80967e48c431a18ab8be",
+      "last_generated_at": "2026-12-20T15:11:40Z",
+      "packet_hash": "4f7c58f4de222e548fcd4a1510ba5cdff76638876957c9e6421b1d88d432076f",
       "revision": 1,
-      "selected_at": "2026-08-16T02:17:05Z",
+      "selected_at": "2026-12-20T15:11:40Z",
       "source_mode": "demo",
-      "updated_at": "2026-08-16T02:17:05Z",
+      "updated_at": "2026-12-20T15:11:40Z",
       "week_code": "Q1W5"
     }
   },
-  "packetId": "p26-8f9bb3c80edbf61de8",
+  "packetId": "p26-59ea7e31ca0e70c598",
   "productionPacket": {
     "announcements": [
       {
@@ -1308,8 +1309,8 @@
         "assessment_date": "2026-08-18",
         "assessment_number": 18,
         "assessment_type": "written_assessment",
-        "body_html": "<p>Math Written Assessment 18 is scheduled for Tuesday, August 18. Students should review recent classwork and assigned practice. Coverage: Lessons 16-18 place value and regrouping..</p>",
-        "body_text": "Math Written Assessment 18 is scheduled for Tuesday, August 18.\nStudents should review recent classwork and assigned practice.\nCoverage: Lessons 16-18 place value and regrouping..",
+        "body_html": "<p>Good afternoon, Students will take Math Written Assessment 18 on Tuesday, August 18. We will hold an in-class review before the assessment. Students should look back over recent lesson work, practice problems, and corrections. Lessons 16-18 place value and regrouping. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Math Written Assessment 18 on Tuesday, August 18.\nWe will hold an in-class review before the assessment.\nStudents should look back over recent lesson work, practice problems, and corrections.\nLessons 16-18 place value and regrouping.\nThank you,\nOwen Reagan",
         "coverage": "Lessons 16-18 place value and regrouping.",
         "coverage_status": "provided",
         "display_date": "Tuesday, August 18",
@@ -1339,12 +1340,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-16",
+          "assessmentDate": "2026-08-18",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Sunday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -1365,8 +1367,8 @@
         "assessment_date": "2026-08-18",
         "assessment_number": 18,
         "assessment_type": "fact_assessment",
-        "body_html": "<p>Math Fact Assessment 18 is scheduled for Tuesday, August 18. Division with remainders starting with 7/2, 16/3 Coverage: Lessons 16-18 place value and regrouping..</p>",
-        "body_text": "Math Fact Assessment 18 is scheduled for Tuesday, August 18.\nDivision with remainders starting with 7/2, 16/3\nCoverage: Lessons 16-18 place value and regrouping..",
+        "body_html": "<p>Good afternoon, Students will take Math Fact Assessment 18 on Tuesday, August 18. We will hold an in-class review before the assessment. Students should look back over recent lesson work, practice problems, and corrections. Division with remainders starting with 7/2, 16/3 Lessons 16-18 place value and regrouping. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Math Fact Assessment 18 on Tuesday, August 18.\nWe will hold an in-class review before the assessment.\nStudents should look back over recent lesson work, practice problems, and corrections.\nDivision with remainders starting with 7/2, 16/3\nLessons 16-18 place value and regrouping.\nThank you,\nOwen Reagan",
         "coverage": "Lessons 16-18 place value and regrouping.",
         "coverage_status": "provided",
         "display_date": "Tuesday, August 18",
@@ -1396,12 +1398,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-16",
+          "assessmentDate": "2026-08-18",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Sunday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -1422,8 +1425,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 13,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 13 is scheduled for Wednesday, August 19. Coverage: Lessons 121-130 vocabulary and story details..</p>",
-        "body_text": "Reading Mastery Test 13 is scheduled for Wednesday, August 19.\nCoverage: Lessons 121-130 vocabulary and story details..",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 13 on Wednesday, August 19. Students should look back over recent lesson work, practice problems, and corrections. Lessons 121-130 vocabulary and story details. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 13 on Wednesday, August 19.\nStudents should look back over recent lesson work, practice problems, and corrections.\nLessons 121-130 vocabulary and story details.\nThank you,\nOwen Reagan",
         "coverage": "Lessons 121-130 vocabulary and story details.",
         "coverage_status": "provided",
         "display_date": "Wednesday, August 19",
@@ -1453,12 +1456,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -1479,8 +1483,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 13,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 13 is scheduled for Wednesday, August 19. Students should practice reading approximately 130 words in under one minute with no more than two errors. Coverage: Lessons 121-130 vocabulary and story details..</p>",
-        "body_text": "Reading Fluency Checkout 13 is scheduled for Wednesday, August 19.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.\nCoverage: Lessons 121-130 vocabulary and story details..",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 13 on Wednesday, August 19. Students should practice reading approximately 130 words in under one minute with no more than two errors. Lessons 121-130 vocabulary and story details. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 13 on Wednesday, August 19.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.\nLessons 121-130 vocabulary and story details.\nThank you,\nOwen Reagan",
         "coverage": "Lessons 121-130 vocabulary and story details.",
         "coverage_status": "provided",
         "display_date": "Wednesday, August 19",
@@ -1510,12 +1514,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -1536,8 +1541,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 6,
         "assessment_type": "spelling_test",
-        "body_html": "<p>Spelling Test 6 is scheduled for Wednesday, August 19. For Spelling Test 6, students should practice lessons 2 through 5.</p>",
-        "body_text": "Spelling Test 6 is scheduled for Wednesday, August 19.\nFor Spelling Test 6, students should practice lessons 2 through 5.",
+        "body_html": "<p>Good afternoon, Students will take Spelling Test 6 on Wednesday, August 19. For Spelling Test 6, students should practice lessons 2 through 5. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Spelling Test 6 on Wednesday, August 19.\nFor Spelling Test 6, students should practice lessons 2 through 5.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Wednesday, August 19",
@@ -1567,12 +1572,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -1583,7 +1589,7 @@
         "subject": "spelling",
         "target_week_code": "Q1W5",
         "teacher_approval_required": true,
-        "title": "RM4: Spelling Test 6",
+        "title": "RM4: Spelling Test 6 - Announcement",
         "warnings": [
           "Teacher-entered coverage is required before approval"
         ]
@@ -1595,8 +1601,8 @@
         "assessment_date": "2026-08-20",
         "assessment_number": 14,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 14 is scheduled for Thursday, August 20.</p>",
-        "body_text": "Reading Mastery Test 14 is scheduled for Thursday, August 20.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 14 on Thursday, August 20. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 14 on Thursday, August 20.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Thursday, August 20",
@@ -1626,12 +1632,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-18",
+          "assessmentDate": "2026-08-20",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Tuesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -1655,8 +1662,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 1,
         "assessment_type": "history_assessment",
-        "body_html": "<p>The History assessment is scheduled for Friday, August 21. Coverage: Map skills and ancient Rome unit review..</p>",
-        "body_text": "The History assessment is scheduled for Friday, August 21.\nCoverage: Map skills and ancient Rome unit review..",
+        "body_html": "<p>Good afternoon, Students will take HIST4: Assessment 1 on Friday, August 21. We will hold an in-class review before the assessment. Students should look back over recent lesson work, practice problems, and corrections. Map skills and ancient Rome unit review. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take HIST4: Assessment 1 on Friday, August 21.\nWe will hold an in-class review before the assessment.\nStudents should look back over recent lesson work, practice problems, and corrections.\nMap skills and ancient Rome unit review.\nThank you,\nOwen Reagan",
         "coverage": "Map skills and ancient Rome unit review.",
         "coverage_status": "provided",
         "display_date": "Friday, August 21",
@@ -1686,12 +1693,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -1712,8 +1720,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 1,
         "assessment_type": "shurley_assessment",
-        "body_html": "<p>The Language Arts assessment is scheduled for Friday, August 21.</p>",
-        "body_text": "The Language Arts assessment is scheduled for Friday, August 21.",
+        "body_html": "<p>Good afternoon, Students will take ELA4: Assessment 1 on Friday, August 21. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take ELA4: Assessment 1 on Friday, August 21.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -1743,12 +1751,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -1800,7 +1809,8 @@
         "display_date": "Wednesday",
         "linked_assignment_ids": [
           "p23-c0d34d1195a555d20b",
-          "p23-a2274f0daa5ac0c157"
+          "p23-a2274f0daa5ac0c157",
+          "p23-1178e1d5a6e88f3ae5"
         ],
         "provenance": [
           {
@@ -1823,9 +1833,7 @@
         "body_text": "Spelling Test 6 on Wednesday.",
         "date": "2026-08-19",
         "display_date": "Wednesday",
-        "linked_assignment_ids": [
-          "p23-5ca78fb5b25f9fe779"
-        ],
+        "linked_assignment_ids": [],
         "provenance": [
           {
             "details": "RM4: Spelling Test 6",
@@ -1866,9 +1874,7 @@
         "body_text": "HIST4: Assessment 1 on Friday.",
         "date": "2026-08-21",
         "display_date": "Friday",
-        "linked_assignment_ids": [
-          "p23-6c92c62488b266a815"
-        ],
+        "linked_assignment_ids": [],
         "provenance": [
           {
             "details": "HIST4: Assessment 1",
@@ -1890,9 +1896,7 @@
         "body_text": "ELA4: Assessment 1 on Friday.",
         "date": "2026-08-21",
         "display_date": "Friday",
-        "linked_assignment_ids": [
-          "p23-71036af8378345a87c"
-        ],
+        "linked_assignment_ids": [],
         "provenance": [
           {
             "details": "ELA4: Assessment 1",
@@ -1912,13 +1916,14 @@
     ],
     "assignments": [
       {
-        "assignment_id": "p23-aaaf4102779c89e400",
+        "assignment_id": "p23-7d4b46a46f68dd4de9",
         "audience": "All Students",
         "body_html": "<p>Classwork: #1-10\nHomework: #12-30 evens</p>",
         "body_text": "Classwork: #1-10\nHomework: #12-30 evens",
+        "course_id": 26404,
         "display_date": "Monday",
         "grade_display": "Percentage",
-        "group": "Assignments",
+        "group": "Homework/Class Work",
         "linked_page_id": "p23-3d7341f76241f3fbcc",
         "linked_resource_ids": [],
         "machine_date": "2026-08-17",
@@ -1952,18 +1957,19 @@
         },
         "subject": "math",
         "submission_type": "On Paper",
-        "title": "SM5: Monday Homework — Lesson 18",
+        "title": "SM5: Lesson 18 Homework",
         "verified_assignment_url": null,
         "warnings": []
       },
       {
-        "assignment_id": "p23-c3469ae1ef8d9b2573",
+        "assignment_id": "p23-17be54dee04d9bad48",
         "audience": "All Students",
         "body_html": "<p>Classwork: #1-10\nHomework: #11-29 odds</p>",
         "body_text": "Classwork: #1-10\nHomework: #11-29 odds",
+        "course_id": 26404,
         "display_date": "Wednesday",
         "grade_display": "Percentage",
-        "group": "Assignments",
+        "group": "Homework/Class Work",
         "linked_page_id": "p23-3d7341f76241f3fbcc",
         "linked_resource_ids": [],
         "machine_date": "2026-08-19",
@@ -1997,18 +2003,19 @@
         },
         "subject": "math",
         "submission_type": "On Paper",
-        "title": "SM5: Wednesday Homework — Lesson 19",
+        "title": "SM5: Lesson 19 Homework",
         "verified_assignment_url": null,
         "warnings": []
       },
       {
-        "assignment_id": "p23-b6808bc61ad731aa79",
+        "assignment_id": "p23-c82bd98e9a307845fb",
         "audience": "All Students",
         "body_html": "<p>Classwork: #1-10</p>",
         "body_text": "Classwork: #1-10",
+        "course_id": 26404,
         "display_date": "Thursday",
         "grade_display": "Percentage",
-        "group": "Assignments",
+        "group": "Homework/Class Work",
         "linked_page_id": "p23-3d7341f76241f3fbcc",
         "linked_resource_ids": [],
         "machine_date": "2026-08-20",
@@ -2042,7 +2049,7 @@
         },
         "subject": "math",
         "submission_type": "On Paper",
-        "title": "SM5: Thursday Classwork — Lesson 20",
+        "title": "SM5: Lesson 20 Classwork",
         "verified_assignment_url": null,
         "warnings": []
       },
@@ -2051,9 +2058,10 @@
         "audience": "All Students",
         "body_html": "<p>Homework: Comprehension Questions</p>",
         "body_text": "Homework: Comprehension Questions",
+        "course_id": 26442,
         "display_date": "Tuesday",
         "grade_display": "Percentage",
-        "group": "Assignments",
+        "group": "Homework",
         "linked_page_id": "p23-a8b887a34247681d59",
         "linked_resource_ids": [],
         "machine_date": "2026-08-18",
@@ -2096,9 +2104,10 @@
         "audience": "All Students",
         "body_html": "<p>Homework: Comprehension Questions</p>",
         "body_text": "Homework: Comprehension Questions",
+        "course_id": 26442,
         "display_date": "Thursday",
         "grade_display": "Percentage",
-        "group": "Assignments",
+        "group": "Homework",
         "linked_page_id": "p23-a8b887a34247681d59",
         "linked_resource_ids": [],
         "machine_date": "2026-08-20",
@@ -2141,9 +2150,10 @@
         "audience": "All Students",
         "body_html": "<p>Classwork: Workbook</p>",
         "body_text": "Classwork: Workbook",
+        "course_id": 26442,
         "display_date": "Monday",
         "grade_display": "Percentage",
-        "group": "Assignments",
+        "group": "Homework",
         "linked_page_id": "p23-a8b887a34247681d59",
         "linked_resource_ids": [],
         "machine_date": "2026-08-17",
@@ -2186,9 +2196,10 @@
         "audience": "All Students",
         "body_html": "<p>Local editable written assessment draft.</p>",
         "body_text": "Local editable written assessment draft.",
+        "course_id": 26404,
         "display_date": "Tuesday",
         "grade_display": "Percentage",
-        "group": "Tests/Assessments",
+        "group": "Written Assessments",
         "linked_page_id": "p23-3d7341f76241f3fbcc",
         "linked_resource_ids": [],
         "machine_date": "2026-08-18",
@@ -2231,9 +2242,10 @@
         "audience": "All Students",
         "body_html": "<p>Division with remainders starting with 7/2, 16/3</p>",
         "body_text": "Division with remainders starting with 7/2, 16/3",
+        "course_id": 26404,
         "display_date": "Tuesday",
         "grade_display": "Percentage",
-        "group": "Tests/Assessments",
+        "group": "Fact Assessments",
         "linked_page_id": "p23-3d7341f76241f3fbcc",
         "linked_resource_ids": [],
         "machine_date": "2026-08-18",
@@ -2276,9 +2288,10 @@
         "audience": "All Students",
         "body_html": "<p>Review Lessons 121-130, including vocabulary and story details.</p>",
         "body_text": "Review Lessons 121-130, including vocabulary and story details.",
+        "course_id": 26442,
         "display_date": "Wednesday",
         "grade_display": "Percentage",
-        "group": "Tests/Assessments",
+        "group": "Assessments",
         "linked_page_id": "p23-a8b887a34247681d59",
         "linked_resource_ids": [],
         "machine_date": "2026-08-19",
@@ -2321,9 +2334,10 @@
         "audience": "All Students",
         "body_html": "<p>Have your child continue to practice fluency by reading a short paragraph of about 100 words aloud in less than one minute. They should make no more than 2 errors.</p>",
         "body_text": "Have your child continue to practice fluency by reading a short paragraph of about 100 words aloud in less than one minute. They should make no more than 2 errors.",
+        "course_id": 26442,
         "display_date": "Wednesday",
         "grade_display": "Percentage",
-        "group": "Tests/Assessments",
+        "group": "Check Out",
         "linked_page_id": "p23-a8b887a34247681d59",
         "linked_resource_ids": [],
         "machine_date": "2026-08-19",
@@ -2362,10 +2376,11 @@
         "warnings": []
       },
       {
-        "assignment_id": "p23-5ca78fb5b25f9fe779",
+        "assignment_id": "p23-1178e1d5a6e88f3ae5",
         "audience": "All Students",
         "body_html": "<p>Practice Lessons 2 through 5.</p>",
         "body_text": "Practice Lessons 2 through 5.",
+        "course_id": 26442,
         "display_date": "Wednesday",
         "grade_display": "Percentage",
         "group": "Assessments",
@@ -2381,7 +2396,7 @@
           },
           {
             "details": "scheduled-spelling-test",
-            "sourceRef": "spelling",
+            "sourceRef": "reading",
             "sourceType": "phase22-rule"
           },
           {
@@ -2400,9 +2415,55 @@
           "selectionSource": "pacing",
           "teacherOverrideApplied": false
         },
-        "subject": "spelling",
+        "subject": "reading",
         "submission_type": "On Paper",
-        "title": "RM4: Spelling Test 6",
+        "title": "RM4: Spelling Test 6 - Assessment",
+        "verified_assignment_url": null,
+        "warnings": []
+      },
+      {
+        "assignment_id": "p23-f6eac3a5aa1381656b",
+        "audience": "All Students",
+        "body_html": "<p>Practice Lessons 2 through 5.</p>",
+        "body_text": "Practice Lessons 2 through 5.",
+        "course_id": 28171,
+        "display_date": "Wednesday",
+        "grade_display": "Percentage",
+        "group": "Assessments",
+        "linked_page_id": "p23-9eeefd2e992e979caf",
+        "linked_resource_ids": [],
+        "machine_date": "2026-08-19",
+        "points": 100,
+        "provenance": [
+          {
+            "details": "RM4: Spelling Test 6",
+            "sourceRef": "fixtures/canvas-llm/phase-23/synthetic-weekly-content.json",
+            "sourceType": "fixture"
+          },
+          {
+            "details": "scheduled-spelling-test",
+            "sourceRef": "language-arts",
+            "sourceType": "phase22-rule"
+          },
+          {
+            "details": "11:59 PM America/New_York",
+            "sourceRef": "2026-08-19",
+            "sourceType": "due-time"
+          }
+        ],
+        "selection_metadata": {
+          "defaultSelection": false,
+          "gradeCategory": "assessment",
+          "gradeRole": "assessment",
+          "graded": true,
+          "selectedDay": "Wednesday",
+          "selectionReason": "scheduled-spelling-test",
+          "selectionSource": "pacing",
+          "teacherOverrideApplied": false
+        },
+        "subject": "language-arts",
+        "submission_type": "On Paper",
+        "title": "ELA4A Spelling Test 6 - Assessment",
         "verified_assignment_url": null,
         "warnings": []
       },
@@ -2411,9 +2472,10 @@
         "audience": "All Students",
         "body_html": "<p>Review Lessons 131-140, including vocabulary and story details.</p>",
         "body_text": "Review Lessons 131-140, including vocabulary and story details.",
+        "course_id": 26442,
         "display_date": "Thursday",
         "grade_display": "Percentage",
-        "group": "Tests/Assessments",
+        "group": "Assessments",
         "linked_page_id": "p23-a8b887a34247681d59",
         "linked_resource_ids": [],
         "machine_date": "2026-08-20",
@@ -2448,96 +2510,6 @@
         "subject": "reading",
         "submission_type": "On Paper",
         "title": "RM4: Mastery Test 14",
-        "verified_assignment_url": null,
-        "warnings": []
-      },
-      {
-        "assignment_id": "p23-6c92c62488b266a815",
-        "audience": "All Students",
-        "body_html": "<p>Local History assessment draft.</p>",
-        "body_text": "Local History assessment draft.",
-        "display_date": "Friday",
-        "grade_display": "Percentage",
-        "group": "Tests/Assessments",
-        "linked_page_id": "p23-c28c71515c4f7ca308",
-        "linked_resource_ids": [],
-        "machine_date": "2026-08-21",
-        "points": 100,
-        "provenance": [
-          {
-            "details": "HIST4: Assessment 1",
-            "sourceRef": "fixtures/canvas-llm/phase-23/synthetic-weekly-content.json",
-            "sourceType": "fixture"
-          },
-          {
-            "details": "scheduled-history-assessment",
-            "sourceRef": "history",
-            "sourceType": "phase22-rule"
-          },
-          {
-            "details": "11:59 PM America/New_York",
-            "sourceRef": "2026-08-21",
-            "sourceType": "due-time"
-          }
-        ],
-        "selection_metadata": {
-          "defaultSelection": false,
-          "gradeCategory": "assessment",
-          "gradeRole": "assessment",
-          "graded": true,
-          "selectedDay": "Friday",
-          "selectionReason": "scheduled-history-assessment",
-          "selectionSource": "pacing",
-          "teacherOverrideApplied": false
-        },
-        "subject": "history",
-        "submission_type": "On Paper",
-        "title": "HIST4: Assessment 1",
-        "verified_assignment_url": null,
-        "warnings": []
-      },
-      {
-        "assignment_id": "p23-71036af8378345a87c",
-        "audience": "All Students",
-        "body_html": "<p>Local Language Arts assessment draft.</p>",
-        "body_text": "Local Language Arts assessment draft.",
-        "display_date": "Friday",
-        "grade_display": "Percentage",
-        "group": "Tests/Assessments",
-        "linked_page_id": "p23-9eeefd2e992e979caf",
-        "linked_resource_ids": [],
-        "machine_date": "2026-08-21",
-        "points": 100,
-        "provenance": [
-          {
-            "details": "ELA4: Assessment 1",
-            "sourceRef": "fixtures/canvas-llm/phase-23/synthetic-weekly-content.json",
-            "sourceType": "fixture"
-          },
-          {
-            "details": "scheduled-language-arts-assessment",
-            "sourceRef": "language-arts",
-            "sourceType": "phase22-rule"
-          },
-          {
-            "details": "11:59 PM America/New_York",
-            "sourceRef": "2026-08-21",
-            "sourceType": "due-time"
-          }
-        ],
-        "selection_metadata": {
-          "defaultSelection": false,
-          "gradeCategory": "assessment",
-          "gradeRole": "assessment",
-          "graded": true,
-          "selectedDay": "Friday",
-          "selectionReason": "scheduled-language-arts-assessment",
-          "selectionSource": "pacing",
-          "teacherOverrideApplied": false
-        },
-        "subject": "language-arts",
-        "submission_type": "On Paper",
-        "title": "ELA4: Assessment 1",
         "verified_assignment_url": null,
         "warnings": []
       }
@@ -2771,12 +2743,12 @@
         "approved": false,
         "artifact_kind": "daily_brief",
         "audience": "teacher-only",
-        "body_html": "<h1>Daily Teacher Brief — Wednesday, August 19, 2026</h1><h2>Today at a Glance</h2><ul><li>Date: 2026-08-19</li><li>Weekday: Wednesday</li><li>Instructional week: Q1W5</li><li>Quarter: 1</li><li>Active subjects: math, reading, spelling, language-arts, history</li><li>Status: instructional school day</li></ul><h2>Lessons and Activities</h2><ul><li>Math: Lesson 19 #1-10</li><li>Reading: Mastery Test 13</li><li>Spelling: Spelling Test 6</li></ul><h2>Tests and Checkouts</h2><ul><li>RM4: Mastery Test 13</li><li>RM4: Fluency Checkout 13</li><li>RM4: Spelling Test 6</li></ul><h2>Materials to Prepare</h2><ul><li>None entered</li></ul><h2>Planning Alerts</h2><ul><li>Language-Arts has no planning entry for today.</li><li>History has no planning entry for today.</li></ul><h2>Scheduled Events</h2><ul><li>No scheduled events entered</li></ul><h2>Weather</h2><ul><li>Weather not provided</li></ul><h2>Classroom-Safe Joke</h2><ul><li>Why did the clock visit the office? It tocked too much.</li></ul>",
-        "body_text": "Daily Teacher Brief — Wednesday, August 19, 2026\n\nToday at a Glance\n- Date: 2026-08-19\n- Weekday: Wednesday\n- Instructional week: Q1W5\n- Quarter: 1\n- Active subjects: math, reading, spelling, language-arts, history\n- Status: instructional school day\n\nLessons and Activities\n- Math: Lesson 19 #1-10\n- Reading: Mastery Test 13\n- Spelling: Spelling Test 6\n\nTests and Checkouts\n- RM4: Mastery Test 13\n- RM4: Fluency Checkout 13\n- RM4: Spelling Test 6\n\nMaterials to Prepare\n- None entered\n\nPlanning Alerts\n- Language-Arts has no planning entry for today.\n- History has no planning entry for today.\n\nScheduled Events\n- No scheduled events entered\n\nWeather\n- Weather not provided\n\nClassroom-Safe Joke\n- Why did the clock visit the office? It tocked too much.",
+        "body_html": "<h1>Daily Teacher Brief — Wednesday, August 19, 2026</h1><h2>Today at a Glance</h2><ul><li>Date: 2026-08-19</li><li>Weekday: Wednesday</li><li>Instructional week: Q1W5</li><li>Quarter: 1</li><li>Active subjects: math, reading, spelling, language-arts, history</li><li>Status: instructional school day</li></ul><h2>Lessons and Activities</h2><ul><li>Math: Lesson 19 #1-10</li><li>Reading: Mastery Test 13</li><li>Spelling: Spelling Test 6</li></ul><h2>Tests and Checkouts</h2><ul><li>RM4: Mastery Test 13</li><li>RM4: Fluency Checkout 13</li><li>RM4: Spelling Test 6 - Announcement</li></ul><h2>Materials to Prepare</h2><ul><li>None entered</li></ul><h2>Planning Alerts</h2><ul><li>Language-Arts has no planning entry for today.</li><li>History has no planning entry for today.</li></ul><h2>Scheduled Events</h2><ul><li>No scheduled events entered</li></ul><h2>Weather</h2><ul><li>Weather not provided</li></ul><h2>Classroom-Safe Joke</h2><ul><li>Why did the clock visit the office? It tocked too much.</li></ul>",
+        "body_text": "Daily Teacher Brief — Wednesday, August 19, 2026\n\nToday at a Glance\n- Date: 2026-08-19\n- Weekday: Wednesday\n- Instructional week: Q1W5\n- Quarter: 1\n- Active subjects: math, reading, spelling, language-arts, history\n- Status: instructional school day\n\nLessons and Activities\n- Math: Lesson 19 #1-10\n- Reading: Mastery Test 13\n- Spelling: Spelling Test 6\n\nTests and Checkouts\n- RM4: Mastery Test 13\n- RM4: Fluency Checkout 13\n- RM4: Spelling Test 6 - Announcement\n\nMaterials to Prepare\n- None entered\n\nPlanning Alerts\n- Language-Arts has no planning entry for today.\n- History has no planning entry for today.\n\nScheduled Events\n- No scheduled events entered\n\nWeather\n- Weather not provided\n\nClassroom-Safe Joke\n- Why did the clock visit the office? It tocked too much.",
         "canvas_writes_allowed": false,
         "channel": "local_preview",
         "contains_student_data": false,
-        "content_hash": "850794422d6e0f18",
+        "content_hash": "7eb1014d4aebffdf",
         "delivery_authorized": false,
         "delivery_status": "blocked_preview",
         "email_sends_allowed": false,
@@ -2837,7 +2809,7 @@
             "items": [
               "RM4: Mastery Test 13",
               "RM4: Fluency Checkout 13",
-              "RM4: Spelling Test 6"
+              "RM4: Spelling Test 6 - Announcement"
             ],
             "name": "Tests and Checkouts"
           },
@@ -3104,7 +3076,7 @@
       }
     ],
     "deploymentState": "preview-only",
-    "generatedAt": "2026-08-16T02:17:05Z",
+    "generatedAt": "2026-12-20T15:11:40Z",
     "newsletter": {
       "approval_revision": 0,
       "approval_state": "Draft",
@@ -3238,9 +3210,9 @@
         "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"><ul><li>SM5: Written Assessment 18 and SM5: Fact Assessment 18 on Tuesday</li></ul></div><div id=\"kl_activities2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Monday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 18</li><li>#1-10</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>#12-30 evens</li></ul></div></div></div><div id=\"kl_custom_block_4\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Tuesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Written Assessment 18</li><li>Fact Assessment 18</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div><div id=\"kl_custom_block_3\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Wednesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 19</li><li>#1-10</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>#11-29 odds</li></ul></div></div></div><div id=\"kl_custom_block_2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Thursday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 20</li><li>#1-10</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div></div></div>",
         "body_text": "Monday: Lesson 18; #1-10; #12-30 evens\nTuesday: Written Assessment 18; Fact Assessment 18; No Homework\nWednesday: Lesson 19; #1-10; #11-29 odds\nThursday: Lesson 20; #1-10; No Homework",
         "linked_assignment_ids": [
-          "p23-aaaf4102779c89e400",
-          "p23-b6808bc61ad731aa79",
-          "p23-c3469ae1ef8d9b2573",
+          "p23-17be54dee04d9bad48",
+          "p23-7d4b46a46f68dd4de9",
+          "p23-c82bd98e9a307845fb",
           "p23-dcdbe9cdacf31e3247",
           "p23-f4c66acc4d1dbb5f7a"
         ],
@@ -3265,9 +3237,9 @@
         "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"><ul><li>RM4: Mastery Test 13 and RM4: Fluency Checkout 13 on Wednesday</li><li>RM4: Spelling Test 6 on Wednesday</li><li>RM4: Mastery Test 14 on Thursday</li></ul></div><div id=\"kl_activities2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Monday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 50</li><li>Workbook</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div><div id=\"kl_custom_block_4\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Tuesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 51</li><li>Workbook</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>Comprehension Questions</li></ul></div></div></div><div id=\"kl_custom_block_3\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Wednesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>RM4: Mastery Test 13</li><li>Spelling Test 6</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li><li>No Homework</li></ul></div></div></div><div id=\"kl_custom_block_2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Thursday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>Lesson 52</li><li>Workbook</li><li>RM4: Mastery Test 14</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>Comprehension Questions</li><li>No Homework</li></ul></div></div></div></div></div>",
         "body_text": "Monday: Lesson 50; Workbook; No Homework\nTuesday: Lesson 51; Workbook; Comprehension Questions\nWednesday: RM4: Mastery Test 13; No Homework; Spelling Test 6; No Homework\nThursday: Lesson 52; Workbook; Comprehension Questions; RM4: Mastery Test 14; No Homework",
         "linked_assignment_ids": [
+          "p23-1178e1d5a6e88f3ae5",
           "p23-549607f33e6396bf42",
           "p23-54a4c1703adebae30d",
-          "p23-5ca78fb5b25f9fe779",
           "p23-6bbe60dea7994461a4",
           "p23-a2274f0daa5ac0c157",
           "p23-c0d34d1195a555d20b",
@@ -3291,11 +3263,9 @@
         "title": "Reading and Spelling Weekly Agenda"
       },
       {
-        "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"></div><div id=\"kl_custom_block_2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Thursday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>ELA4: Chapter 3 Practice</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>Comprehension Questions</li></ul></div></div></div><div id=\"kl_custom_block_1\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Friday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>ELA4: Assessment 1</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div></div></div>",
+        "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"><ul><li>This week we will continue working in Chapter 3.</li></ul></div><div id=\"kl_custom_block_2\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Thursday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>ELA4: Chapter 3 Practice</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>Comprehension Questions</li></ul></div></div></div><div id=\"kl_custom_block_1\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Friday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>ELA4: Assessment 1</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div></div></div>",
         "body_text": "Thursday: ELA4: Chapter 3 Practice; Comprehension Questions\nFriday: ELA4: Assessment 1; No Homework",
-        "linked_assignment_ids": [
-          "p23-71036af8378345a87c"
-        ],
+        "linked_assignment_ids": [],
         "page_id": "p23-9eeefd2e992e979caf",
         "provenance": [
           {
@@ -3314,11 +3284,9 @@
         "title": "Language Arts Weekly Agenda"
       },
       {
-        "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"></div><div id=\"kl_custom_block_4\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Tuesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>History Lesson 5</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div><div id=\"kl_custom_block_1\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Friday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>HIST4: Assessment 1</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div></div></div>",
+        "body_html": "<div id=\"kl_wrapper_3\" class=\"kl_circle_left kl_wrapper\" style=\"border-style: none;\"><div id=\"kl_banner\" class=\"\"><p style=\"color: #ffffff; background-color: #0065a7; text-align: center; margin: 0;\"><span style=\"font-size: 18pt;\">&nbsp;Weekly Agenda</span><br><span style=\"font-size: 10pt;\">Quarter 1, Week 5 | August 17–21, 2026</span></p><h3 style=\"background-color: #c51062; color: #ffffff; border: 0 !important;\">Reminders</h3><div style=\"width: 100%; padding-left: 15px;\"><ul><li>This week we will continue our Mountains chapters.</li></ul></div><div id=\"kl_custom_block_4\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Tuesday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>History Lesson 5</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div><div id=\"kl_custom_block_1\" class=\"\"><h3 style=\"color: #ffffff; background-color: #0065a7; margin-top: 15px; margin-bottom: 2px; border: 0 !important;\">Friday</h3><div style=\"display: flex; width: 100%;\"><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">In Class</h4><ul><li>HIST4: Assessment 1</li></ul></div><div style=\"width: 49%; padding-left: 15px;\"><h4 class=\"kl_solid_border\" style=\"color: #ffffff; background-color: #333333; padding-left: 10px; margin: 0; border: 0 !important;\">Homework</h4><ul><li>No Homework</li></ul></div></div></div></div></div>",
         "body_text": "Tuesday: History Lesson 5; No Homework\nFriday: HIST4: Assessment 1; No Homework",
-        "linked_assignment_ids": [
-          "p23-6c92c62488b266a815"
-        ],
+        "linked_assignment_ids": [],
         "page_id": "p23-c28c71515c4f7ca308",
         "provenance": [
           {
@@ -3372,13 +3340,13 @@
         "subjectGroup": "reading-spelling"
       },
       {
-        "assignmentCount": 1,
+        "assignmentCount": 0,
         "entryCount": 2,
         "pageId": "p23-9eeefd2e992e979caf",
         "subjectGroup": "language-arts"
       },
       {
-        "assignmentCount": 1,
+        "assignmentCount": 0,
         "entryCount": 2,
         "pageId": "p23-c28c71515c4f7ca308",
         "subjectGroup": "history"
@@ -3449,7 +3417,7 @@
         },
         {
           "code": "announcement.preview-safe",
-          "message": "Announcement draft RM4: Spelling Test 6 is preview-safe",
+          "message": "Announcement draft RM4: Spelling Test 6 - Announcement is preview-safe",
           "severity": "pass",
           "target": "p22-44058c2acda72126"
         },
@@ -3470,6 +3438,30 @@
           "message": "Announcement draft ELA4: Assessment 1 is preview-safe",
           "severity": "pass",
           "target": "p22-96e49cf028069295"
+        },
+        {
+          "code": "page.reminders-present",
+          "message": "Page Math Weekly Agenda has a non-empty Reminders section",
+          "severity": "pass",
+          "target": "p23-3d7341f76241f3fbcc"
+        },
+        {
+          "code": "page.reminders-present",
+          "message": "Page Reading and Spelling Weekly Agenda has a non-empty Reminders section",
+          "severity": "pass",
+          "target": "p23-a8b887a34247681d59"
+        },
+        {
+          "code": "page.reminders-present",
+          "message": "Page Language Arts Weekly Agenda has a non-empty Reminders section",
+          "severity": "pass",
+          "target": "p23-9eeefd2e992e979caf"
+        },
+        {
+          "code": "page.reminders-present",
+          "message": "Page History Weekly Agenda has a non-empty Reminders section",
+          "severity": "pass",
+          "target": "p23-c28c71515c4f7ca308"
         },
         {
           "code": "announcement.records-present",
@@ -3526,7 +3518,7 @@
           "target": "p22-67a4c2af9118235c"
         }
       ],
-      "passCount": 23,
+      "passCount": 27,
       "warnCount": 0
     },
     "weekCode": "Q1W5",
@@ -3541,12 +3533,12 @@
     },
     {
       "details": "teacher brain prediction source",
-      "sourceRef": "/Users/owen/Projects/teacher-ai-workstation/fixtures/canvas-llm/phase-24/predictive-teacher-brain.json",
+      "sourceRef": "/Users/owen/Projects/taw-canvas-announcements/fixtures/canvas-llm/phase-24/predictive-teacher-brain.json",
       "sourceType": "phase24"
     },
     {
       "details": "resource resolution source registry",
-      "sourceRef": "/Users/owen/Projects/teacher-ai-workstation/fixtures/canvas-llm/phase-25/resource-registry.json",
+      "sourceRef": "/Users/owen/Projects/taw-canvas-announcements/fixtures/canvas-llm/phase-25/resource-registry.json",
       "sourceType": "phase25"
     },
     {
@@ -3557,10 +3549,10 @@
   ],
   "readiness": {
     "approvedSubjects": 0,
-    "assignmentsPreviewed": 14,
+    "assignmentsPreviewed": 13,
     "blockedResources": 1,
     "dueTimeBlocker": false,
-    "explanation": "Readiness blends subject readiness (5/4), resource verification (27 verified / 34 unresolved / 1 blocked), preview coverage (4 pages, 14 assignments), and approvals (0 subject approvals). The score is deterministic from these counts, then capped to 0-100.",
+    "explanation": "Readiness blends subject readiness (5/4), resource verification (27 verified / 34 unresolved / 1 blocked), preview coverage (4 pages, 13 assignments), and approvals (0 subject approvals). The score is deterministic from these counts, then capped to 0-100.",
     "maxScore": 100,
     "pagesReady": 4,
     "requiredSubjectCount": 4,
@@ -3573,8 +3565,8 @@
     "approvalState": "draft",
     "containsStudentData": false,
     "deploymentState": "preview-only",
-    "generatedAt": "2026-08-16T02:17:05Z",
-    "packetId": "p25-f483d68311a1405079",
+    "generatedAt": "2026-12-20T15:11:40Z",
+    "packetId": "p25-a7c6dd5e38f863bcc2",
     "phase23Preview": {
       "approvalState": "draft",
       "assessmentReminders": [
@@ -5346,17 +5338,17 @@
     "provenance": [
       {
         "details": "synthetic teacher-brain packet",
-        "sourceRef": "/var/folders/kq/7gd03nm11mgfyr483vffg_ph0000gn/T/tmp.XLBWAV6HCn/phase26-phase25-mir6rqrj/phase24-predicted-week.json",
+        "sourceRef": "/var/folders/kq/7gd03nm11mgfyr483vffg_ph0000gn/T/p26regen.wgmWA3/phase26-phase25-prvhjh3m/phase24-predicted-week.json",
         "sourceType": "phase24-prediction"
       },
       {
         "details": "synthetic curriculum source registry",
-        "sourceRef": "/Users/owen/Projects/teacher-ai-workstation/fixtures/canvas-llm/phase-25/resource-registry.json",
+        "sourceRef": "/Users/owen/Projects/taw-canvas-announcements/fixtures/canvas-llm/phase-25/resource-registry.json",
         "sourceType": "resource-registry"
       },
       {
         "details": "synthetic correction memory",
-        "sourceRef": "/var/folders/kq/7gd03nm11mgfyr483vffg_ph0000gn/T/tmp.XLBWAV6HCn/phase26-phase25-mir6rqrj/resource-corrections.json",
+        "sourceRef": "/var/folders/kq/7gd03nm11mgfyr483vffg_ph0000gn/T/p26regen.wgmWA3/phase26-phase25-prvhjh3m/resource-corrections.json",
         "sourceType": "resource-corrections"
       }
     ],
@@ -11039,10 +11031,10 @@
   },
   "revisionHistory": [
     {
-      "createdAt": "2026-08-16T02:17:05Z",
+      "createdAt": "2026-12-20T15:11:40Z",
       "kind": "generated",
       "payload": {
-        "packetHash": "dbd22a5812098a14427e349ee3270e3caa8cb395c0fda1f8aa7e4f150a0ab26d",
+        "packetHash": "eaf1791ae0a58b0b7e34327b2459923b16d544772326c3430aaa73207044bb50",
         "weekCode": "Q1W5"
       },
       "revision": 1,
@@ -11060,8 +11052,8 @@
         "assessment_date": "2026-08-17",
         "assessment_number": 18,
         "assessment_type": "written_assessment",
-        "body_html": "<p>Math Written Assessment 18 is scheduled for Monday, August 17. Students should review recent classwork and assigned practice.</p>",
-        "body_text": "Math Written Assessment 18 is scheduled for Monday, August 17.\nStudents should review recent classwork and assigned practice.",
+        "body_html": "<p>Good afternoon, Students will take Math Written Assessment 18 on Monday, August 17. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Math Written Assessment 18 on Monday, August 17.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Monday, August 17",
@@ -11071,7 +11063,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-written-assessment",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 18,
           "triggerAssessmentType": "written_assessment"
@@ -11100,12 +11092,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-15",
+          "assessmentDate": "2026-08-17",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Saturday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11130,8 +11123,8 @@
         "assessment_date": "2026-08-17",
         "assessment_number": 18,
         "assessment_type": "fact_assessment",
-        "body_html": "<p>Math Fact Assessment 18 is scheduled for Monday, August 17. Division with remainders starting with 7/2, 16/3</p>",
-        "body_text": "Math Fact Assessment 18 is scheduled for Monday, August 17.\nDivision with remainders starting with 7/2, 16/3",
+        "body_html": "<p>Good afternoon, Students will take Math Fact Assessment 18 on Monday, August 17. Students should look back over recent lesson work, practice problems, and corrections. Division with remainders starting with 7/2, 16/3 Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Math Fact Assessment 18 on Monday, August 17.\nStudents should look back over recent lesson work, practice problems, and corrections.\nDivision with remainders starting with 7/2, 16/3\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Monday, August 17",
@@ -11141,7 +11134,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fact-assessment",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 18,
           "triggerAssessmentType": "fact_assessment"
@@ -11170,12 +11163,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-15",
+          "assessmentDate": "2026-08-17",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Saturday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11200,8 +11194,8 @@
         "assessment_date": "2026-08-18",
         "assessment_number": 1,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 1 is scheduled for Tuesday, August 18.</p>",
-        "body_text": "Reading Mastery Test 1 is scheduled for Tuesday, August 18.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 1 on Tuesday, August 18. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 1 on Tuesday, August 18.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Tuesday, August 18",
@@ -11211,7 +11205,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 1,
           "triggerAssessmentType": "mastery_test"
@@ -11240,12 +11234,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-16",
+          "assessmentDate": "2026-08-18",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Sunday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11269,8 +11264,8 @@
         "assessment_date": "2026-08-18",
         "assessment_number": 1,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 1 is scheduled for Tuesday, August 18. Students should practice reading approximately 100 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 1 is scheduled for Tuesday, August 18.\nStudents should practice reading approximately 100 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 1 on Tuesday, August 18. Students should practice reading approximately 100 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 1 on Tuesday, August 18.\nStudents should practice reading approximately 100 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Tuesday, August 18",
@@ -11280,7 +11275,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 1,
           "triggerAssessmentType": "fluency_checkout"
@@ -11309,12 +11304,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-16",
+          "assessmentDate": "2026-08-18",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Sunday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11338,8 +11334,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 7,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 7 is scheduled for Wednesday, August 19.</p>",
-        "body_text": "Reading Mastery Test 7 is scheduled for Wednesday, August 19.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 7 on Wednesday, August 19. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 7 on Wednesday, August 19.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Wednesday, August 19",
@@ -11349,7 +11345,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 7,
           "triggerAssessmentType": "mastery_test"
@@ -11378,12 +11374,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11406,8 +11403,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 7,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 7 is scheduled for Wednesday, August 19. Students should practice reading approximately 100 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 7 is scheduled for Wednesday, August 19.\nStudents should practice reading approximately 100 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 7 on Wednesday, August 19. Students should practice reading approximately 100 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 7 on Wednesday, August 19.\nStudents should practice reading approximately 100 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Wednesday, August 19",
@@ -11417,7 +11414,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 7,
           "triggerAssessmentType": "fluency_checkout"
@@ -11446,12 +11443,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11474,8 +11472,8 @@
         "assessment_date": "2026-08-20",
         "assessment_number": 8,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 8 is scheduled for Thursday, August 20.</p>",
-        "body_text": "Reading Mastery Test 8 is scheduled for Thursday, August 20.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 8 on Thursday, August 20. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 8 on Thursday, August 20.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Thursday, August 20",
@@ -11485,7 +11483,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 8,
           "triggerAssessmentType": "mastery_test"
@@ -11514,12 +11512,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-18",
+          "assessmentDate": "2026-08-20",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Tuesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11543,8 +11542,8 @@
         "assessment_date": "2026-08-20",
         "assessment_number": 8,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 8 is scheduled for Thursday, August 20. Students should practice reading approximately 115 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 8 is scheduled for Thursday, August 20.\nStudents should practice reading approximately 115 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 8 on Thursday, August 20. Students should practice reading approximately 115 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 8 on Thursday, August 20.\nStudents should practice reading approximately 115 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Thursday, August 20",
@@ -11554,7 +11553,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 8,
           "triggerAssessmentType": "fluency_checkout"
@@ -11583,12 +11582,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-18",
+          "assessmentDate": "2026-08-20",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Tuesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11612,8 +11612,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 10,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 10 is scheduled for Friday, August 21.</p>",
-        "body_text": "Reading Mastery Test 10 is scheduled for Friday, August 21.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 10 on Friday, August 21. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 10 on Friday, August 21.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -11623,7 +11623,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 10,
           "triggerAssessmentType": "mastery_test"
@@ -11652,12 +11652,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11681,8 +11682,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 10,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 10 is scheduled for Friday, August 21. Students should practice reading approximately 115 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 10 is scheduled for Friday, August 21.\nStudents should practice reading approximately 115 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 10 on Friday, August 21. Students should practice reading approximately 115 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 10 on Friday, August 21.\nStudents should practice reading approximately 115 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -11692,7 +11693,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 10,
           "triggerAssessmentType": "fluency_checkout"
@@ -11721,12 +11722,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11750,8 +11752,8 @@
         "assessment_date": "2026-08-17",
         "assessment_number": 11,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 11 is scheduled for Monday, August 17.</p>",
-        "body_text": "Reading Mastery Test 11 is scheduled for Monday, August 17.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 11 on Monday, August 17. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 11 on Monday, August 17.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Monday, August 17",
@@ -11761,7 +11763,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 11,
           "triggerAssessmentType": "mastery_test"
@@ -11790,12 +11792,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-15",
+          "assessmentDate": "2026-08-17",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Saturday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11819,8 +11822,8 @@
         "assessment_date": "2026-08-17",
         "assessment_number": 11,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 11 is scheduled for Monday, August 17. Students should practice reading approximately 130 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 11 is scheduled for Monday, August 17.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 11 on Monday, August 17. Students should practice reading approximately 130 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 11 on Monday, August 17.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Monday, August 17",
@@ -11830,7 +11833,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 11,
           "triggerAssessmentType": "fluency_checkout"
@@ -11859,12 +11862,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-15",
+          "assessmentDate": "2026-08-17",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Saturday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11888,8 +11892,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 13,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 13 is scheduled for Wednesday, August 19.</p>",
-        "body_text": "Reading Mastery Test 13 is scheduled for Wednesday, August 19.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 13 on Wednesday, August 19. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 13 on Wednesday, August 19.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Wednesday, August 19",
@@ -11899,7 +11903,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 13,
           "triggerAssessmentType": "mastery_test"
@@ -11928,12 +11932,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -11956,8 +11961,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 13,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 13 is scheduled for Wednesday, August 19. Students should practice reading approximately 130 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 13 is scheduled for Wednesday, August 19.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 13 on Wednesday, August 19. Students should practice reading approximately 130 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 13 on Wednesday, August 19.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Wednesday, August 19",
@@ -11967,7 +11972,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 13,
           "triggerAssessmentType": "fluency_checkout"
@@ -11996,12 +12001,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -12024,8 +12030,8 @@
         "assessment_date": "2026-08-20",
         "assessment_number": 14,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 14 is scheduled for Thursday, August 20.</p>",
-        "body_text": "Reading Mastery Test 14 is scheduled for Thursday, August 20.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 14 on Thursday, August 20. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 14 on Thursday, August 20.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Thursday, August 20",
@@ -12035,7 +12041,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 14,
           "triggerAssessmentType": "mastery_test"
@@ -12064,12 +12070,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-18",
+          "assessmentDate": "2026-08-20",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Tuesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -12093,8 +12100,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 5,
         "assessment_type": "spelling_test",
-        "body_html": "<p>Spelling Test 5 is scheduled for Friday, August 21. For Spelling Test 5, students should practice lessons 1 through 4.</p>",
-        "body_text": "Spelling Test 5 is scheduled for Friday, August 21.\nFor Spelling Test 5, students should practice lessons 1 through 4.",
+        "body_html": "<p>Good afternoon, Students will take Spelling Test 5 on Friday, August 21. For Spelling Test 5, students should practice lessons 1 through 4. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Spelling Test 5 on Friday, August 21.\nFor Spelling Test 5, students should practice lessons 1 through 4.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -12104,7 +12111,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-spelling-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 5,
           "triggerAssessmentType": "spelling_test"
@@ -12133,12 +12140,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -12149,7 +12157,7 @@
         "subject": "spelling",
         "target_week_code": "Q1W5",
         "teacherApprovalRequired": true,
-        "title": "RM4: Spelling Test 5",
+        "title": "RM4: Spelling Test 5 - Announcement",
         "warnings": [
           "Teacher-entered coverage is required before approval"
         ]
@@ -12161,8 +12169,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 10,
         "assessment_type": "spelling_test",
-        "body_html": "<p>Spelling Test 10 is scheduled for Friday, August 21. For Spelling Test 10, students should practice lessons 6 through 9.</p>",
-        "body_text": "Spelling Test 10 is scheduled for Friday, August 21.\nFor Spelling Test 10, students should practice lessons 6 through 9.",
+        "body_html": "<p>Good afternoon, Students will take Spelling Test 10 on Friday, August 21. For Spelling Test 10, students should practice lessons 6 through 9. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Spelling Test 10 on Friday, August 21.\nFor Spelling Test 10, students should practice lessons 6 through 9.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -12172,7 +12180,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-spelling-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 10,
           "triggerAssessmentType": "spelling_test"
@@ -12201,12 +12209,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -12217,7 +12226,7 @@
         "subject": "spelling",
         "target_week_code": "Q1W5",
         "teacherApprovalRequired": true,
-        "title": "RM4: Spelling Test 10",
+        "title": "RM4: Spelling Test 10 - Announcement",
         "warnings": [
           "Teacher-entered coverage is required before approval"
         ]
@@ -12229,8 +12238,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 15,
         "assessment_type": "spelling_test",
-        "body_html": "<p>Spelling Test 15 is scheduled for Friday, August 21. For Spelling Test 15, students should practice lessons 11 through 14.</p>",
-        "body_text": "Spelling Test 15 is scheduled for Friday, August 21.\nFor Spelling Test 15, students should practice lessons 11 through 14.",
+        "body_html": "<p>Good afternoon, Students will take Spelling Test 15 on Friday, August 21. For Spelling Test 15, students should practice lessons 11 through 14. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Spelling Test 15 on Friday, August 21.\nFor Spelling Test 15, students should practice lessons 11 through 14.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -12240,7 +12249,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-spelling-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 15,
           "triggerAssessmentType": "spelling_test"
@@ -12269,12 +12278,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -12285,7 +12295,7 @@
         "subject": "spelling",
         "target_week_code": "Q1W5",
         "teacherApprovalRequired": true,
-        "title": "RM4: Spelling Test 15",
+        "title": "RM4: Spelling Test 15 - Announcement",
         "warnings": [
           "Teacher-entered coverage is required before approval"
         ]
@@ -12853,12 +12863,12 @@
         "approved": false,
         "artifact_kind": "daily_brief",
         "audience": "teacher-only",
-        "body_html": "<h1>Daily Teacher Brief — Friday, August 21, 2026</h1><h2>Today at a Glance</h2><ul><li>Date: 2026-08-21</li><li>Weekday: Friday</li><li>Instructional week: Q1W5</li><li>Quarter: 1</li><li>Active subjects: math, reading, spelling, language-arts, history</li><li>Status: instructional school day</li></ul><h2>Lessons and Activities</h2><ul><li>Reading: Mastery Test 10</li><li>Spelling: Spelling Test 5</li><li>Spelling: Spelling Test 10</li><li>Spelling: Spelling Test 15</li></ul><h2>Tests and Checkouts</h2><ul><li>RM4: Mastery Test 10</li><li>RM4: Fluency Checkout 10</li><li>RM4: Spelling Test 5</li><li>RM4: Spelling Test 10</li><li>RM4: Spelling Test 15</li></ul><h2>Materials to Prepare</h2><ul><li>None entered</li></ul><h2>Planning Alerts</h2><ul><li>Math has no planning entry for today.</li><li>Language-Arts has no planning entry for today.</li><li>History has no planning entry for today.</li></ul><h2>Scheduled Events</h2><ul><li>No scheduled events entered</li></ul><h2>Weather</h2><ul><li>Weather not provided</li></ul><h2>Classroom-Safe Joke</h2><ul><li>Why did the notebook smile? It had good margins.</li></ul>",
-        "body_text": "Daily Teacher Brief — Friday, August 21, 2026\n\nToday at a Glance\n- Date: 2026-08-21\n- Weekday: Friday\n- Instructional week: Q1W5\n- Quarter: 1\n- Active subjects: math, reading, spelling, language-arts, history\n- Status: instructional school day\n\nLessons and Activities\n- Reading: Mastery Test 10\n- Spelling: Spelling Test 5\n- Spelling: Spelling Test 10\n- Spelling: Spelling Test 15\n\nTests and Checkouts\n- RM4: Mastery Test 10\n- RM4: Fluency Checkout 10\n- RM4: Spelling Test 5\n- RM4: Spelling Test 10\n- RM4: Spelling Test 15\n\nMaterials to Prepare\n- None entered\n\nPlanning Alerts\n- Math has no planning entry for today.\n- Language-Arts has no planning entry for today.\n- History has no planning entry for today.\n\nScheduled Events\n- No scheduled events entered\n\nWeather\n- Weather not provided\n\nClassroom-Safe Joke\n- Why did the notebook smile? It had good margins.",
+        "body_html": "<h1>Daily Teacher Brief — Friday, August 21, 2026</h1><h2>Today at a Glance</h2><ul><li>Date: 2026-08-21</li><li>Weekday: Friday</li><li>Instructional week: Q1W5</li><li>Quarter: 1</li><li>Active subjects: math, reading, spelling, language-arts, history</li><li>Status: instructional school day</li></ul><h2>Lessons and Activities</h2><ul><li>Reading: Mastery Test 10</li><li>Spelling: Spelling Test 5</li><li>Spelling: Spelling Test 10</li><li>Spelling: Spelling Test 15</li></ul><h2>Tests and Checkouts</h2><ul><li>RM4: Mastery Test 10</li><li>RM4: Fluency Checkout 10</li><li>RM4: Spelling Test 5 - Announcement</li><li>RM4: Spelling Test 10 - Announcement</li><li>RM4: Spelling Test 15 - Announcement</li></ul><h2>Materials to Prepare</h2><ul><li>None entered</li></ul><h2>Planning Alerts</h2><ul><li>Math has no planning entry for today.</li><li>Language-Arts has no planning entry for today.</li><li>History has no planning entry for today.</li></ul><h2>Scheduled Events</h2><ul><li>No scheduled events entered</li></ul><h2>Weather</h2><ul><li>Weather not provided</li></ul><h2>Classroom-Safe Joke</h2><ul><li>Why did the notebook smile? It had good margins.</li></ul>",
+        "body_text": "Daily Teacher Brief — Friday, August 21, 2026\n\nToday at a Glance\n- Date: 2026-08-21\n- Weekday: Friday\n- Instructional week: Q1W5\n- Quarter: 1\n- Active subjects: math, reading, spelling, language-arts, history\n- Status: instructional school day\n\nLessons and Activities\n- Reading: Mastery Test 10\n- Spelling: Spelling Test 5\n- Spelling: Spelling Test 10\n- Spelling: Spelling Test 15\n\nTests and Checkouts\n- RM4: Mastery Test 10\n- RM4: Fluency Checkout 10\n- RM4: Spelling Test 5 - Announcement\n- RM4: Spelling Test 10 - Announcement\n- RM4: Spelling Test 15 - Announcement\n\nMaterials to Prepare\n- None entered\n\nPlanning Alerts\n- Math has no planning entry for today.\n- Language-Arts has no planning entry for today.\n- History has no planning entry for today.\n\nScheduled Events\n- No scheduled events entered\n\nWeather\n- Weather not provided\n\nClassroom-Safe Joke\n- Why did the notebook smile? It had good margins.",
         "canvas_writes_allowed": false,
         "channel": "local_preview",
         "contains_student_data": false,
-        "content_hash": "269928dd5adf487f",
+        "content_hash": "a74ab9279712d26c",
         "date_range": {
           "end": "2026-08-21",
           "start": "2026-08-21"
@@ -12945,9 +12955,9 @@
             "items": [
               "RM4: Mastery Test 10",
               "RM4: Fluency Checkout 10",
-              "RM4: Spelling Test 5",
-              "RM4: Spelling Test 10",
-              "RM4: Spelling Test 15"
+              "RM4: Spelling Test 5 - Announcement",
+              "RM4: Spelling Test 10 - Announcement",
+              "RM4: Spelling Test 15 - Announcement"
             ],
             "name": "Tests and Checkouts"
           },
@@ -14106,7 +14116,7 @@
     "provenance": [
       {
         "details": "Phase 24 synthetic teacher-brain fixture",
-        "sourceRef": "/Users/owen/Projects/teacher-ai-workstation/fixtures/canvas-llm/phase-24/predictive-teacher-brain.json",
+        "sourceRef": "/Users/owen/Projects/taw-canvas-announcements/fixtures/canvas-llm/phase-24/predictive-teacher-brain.json",
         "sourceType": "fixture"
       },
       {
@@ -14234,7 +14244,7 @@
         },
         {
           "code": "announcement.schedule-intent",
-          "message": "Announcement schedule intent is Friday 4:00 PM America/New_York",
+          "message": "Announcement schedule intent is 1-2 days before assessment date America/New_York",
           "severity": "pass",
           "target": "announcementDrafts"
         },
@@ -17295,8 +17305,8 @@
         "assessment_date": "2026-08-17",
         "assessment_number": 18,
         "assessment_type": "written_assessment",
-        "body_html": "<p>Math Written Assessment 18 is scheduled for Monday, August 17. Students should review recent classwork and assigned practice.</p>",
-        "body_text": "Math Written Assessment 18 is scheduled for Monday, August 17.\nStudents should review recent classwork and assigned practice.",
+        "body_html": "<p>Good afternoon, Students will take Math Written Assessment 18 on Monday, August 17. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Math Written Assessment 18 on Monday, August 17.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Monday, August 17",
@@ -17306,7 +17316,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-written-assessment",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 18,
           "triggerAssessmentType": "written_assessment"
@@ -17335,12 +17345,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-15",
+          "assessmentDate": "2026-08-17",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Saturday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17365,8 +17376,8 @@
         "assessment_date": "2026-08-17",
         "assessment_number": 18,
         "assessment_type": "fact_assessment",
-        "body_html": "<p>Math Fact Assessment 18 is scheduled for Monday, August 17. Division with remainders starting with 7/2, 16/3</p>",
-        "body_text": "Math Fact Assessment 18 is scheduled for Monday, August 17.\nDivision with remainders starting with 7/2, 16/3",
+        "body_html": "<p>Good afternoon, Students will take Math Fact Assessment 18 on Monday, August 17. Students should look back over recent lesson work, practice problems, and corrections. Division with remainders starting with 7/2, 16/3 Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Math Fact Assessment 18 on Monday, August 17.\nStudents should look back over recent lesson work, practice problems, and corrections.\nDivision with remainders starting with 7/2, 16/3\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Monday, August 17",
@@ -17376,7 +17387,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fact-assessment",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 18,
           "triggerAssessmentType": "fact_assessment"
@@ -17405,12 +17416,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-15",
+          "assessmentDate": "2026-08-17",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Saturday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17435,8 +17447,8 @@
         "assessment_date": "2026-08-18",
         "assessment_number": 1,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 1 is scheduled for Tuesday, August 18.</p>",
-        "body_text": "Reading Mastery Test 1 is scheduled for Tuesday, August 18.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 1 on Tuesday, August 18. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 1 on Tuesday, August 18.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Tuesday, August 18",
@@ -17446,7 +17458,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 1,
           "triggerAssessmentType": "mastery_test"
@@ -17475,12 +17487,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-16",
+          "assessmentDate": "2026-08-18",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Sunday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17504,8 +17517,8 @@
         "assessment_date": "2026-08-18",
         "assessment_number": 1,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 1 is scheduled for Tuesday, August 18. Students should practice reading approximately 100 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 1 is scheduled for Tuesday, August 18.\nStudents should practice reading approximately 100 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 1 on Tuesday, August 18. Students should practice reading approximately 100 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 1 on Tuesday, August 18.\nStudents should practice reading approximately 100 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Tuesday, August 18",
@@ -17515,7 +17528,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 1,
           "triggerAssessmentType": "fluency_checkout"
@@ -17544,12 +17557,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-16",
+          "assessmentDate": "2026-08-18",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Sunday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17573,8 +17587,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 7,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 7 is scheduled for Wednesday, August 19.</p>",
-        "body_text": "Reading Mastery Test 7 is scheduled for Wednesday, August 19.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 7 on Wednesday, August 19. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 7 on Wednesday, August 19.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Wednesday, August 19",
@@ -17584,7 +17598,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 7,
           "triggerAssessmentType": "mastery_test"
@@ -17613,12 +17627,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17641,8 +17656,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 7,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 7 is scheduled for Wednesday, August 19. Students should practice reading approximately 100 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 7 is scheduled for Wednesday, August 19.\nStudents should practice reading approximately 100 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 7 on Wednesday, August 19. Students should practice reading approximately 100 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 7 on Wednesday, August 19.\nStudents should practice reading approximately 100 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Wednesday, August 19",
@@ -17652,7 +17667,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 7,
           "triggerAssessmentType": "fluency_checkout"
@@ -17681,12 +17696,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17709,8 +17725,8 @@
         "assessment_date": "2026-08-20",
         "assessment_number": 8,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 8 is scheduled for Thursday, August 20.</p>",
-        "body_text": "Reading Mastery Test 8 is scheduled for Thursday, August 20.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 8 on Thursday, August 20. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 8 on Thursday, August 20.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Thursday, August 20",
@@ -17720,7 +17736,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 8,
           "triggerAssessmentType": "mastery_test"
@@ -17749,12 +17765,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-18",
+          "assessmentDate": "2026-08-20",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Tuesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17778,8 +17795,8 @@
         "assessment_date": "2026-08-20",
         "assessment_number": 8,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 8 is scheduled for Thursday, August 20. Students should practice reading approximately 115 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 8 is scheduled for Thursday, August 20.\nStudents should practice reading approximately 115 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 8 on Thursday, August 20. Students should practice reading approximately 115 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 8 on Thursday, August 20.\nStudents should practice reading approximately 115 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Thursday, August 20",
@@ -17789,7 +17806,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 8,
           "triggerAssessmentType": "fluency_checkout"
@@ -17818,12 +17835,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-18",
+          "assessmentDate": "2026-08-20",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Tuesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17847,8 +17865,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 10,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 10 is scheduled for Friday, August 21.</p>",
-        "body_text": "Reading Mastery Test 10 is scheduled for Friday, August 21.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 10 on Friday, August 21. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 10 on Friday, August 21.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -17858,7 +17876,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 10,
           "triggerAssessmentType": "mastery_test"
@@ -17887,12 +17905,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17916,8 +17935,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 10,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 10 is scheduled for Friday, August 21. Students should practice reading approximately 115 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 10 is scheduled for Friday, August 21.\nStudents should practice reading approximately 115 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 10 on Friday, August 21. Students should practice reading approximately 115 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 10 on Friday, August 21.\nStudents should practice reading approximately 115 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -17927,7 +17946,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 10,
           "triggerAssessmentType": "fluency_checkout"
@@ -17956,12 +17975,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -17985,8 +18005,8 @@
         "assessment_date": "2026-08-17",
         "assessment_number": 11,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 11 is scheduled for Monday, August 17.</p>",
-        "body_text": "Reading Mastery Test 11 is scheduled for Monday, August 17.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 11 on Monday, August 17. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 11 on Monday, August 17.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Monday, August 17",
@@ -17996,7 +18016,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 11,
           "triggerAssessmentType": "mastery_test"
@@ -18025,12 +18045,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-15",
+          "assessmentDate": "2026-08-17",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Saturday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -18054,8 +18075,8 @@
         "assessment_date": "2026-08-17",
         "assessment_number": 11,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 11 is scheduled for Monday, August 17. Students should practice reading approximately 130 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 11 is scheduled for Monday, August 17.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 11 on Monday, August 17. Students should practice reading approximately 130 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 11 on Monday, August 17.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Monday, August 17",
@@ -18065,7 +18086,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 11,
           "triggerAssessmentType": "fluency_checkout"
@@ -18094,12 +18115,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-15",
+          "assessmentDate": "2026-08-17",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Saturday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -18123,8 +18145,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 13,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 13 is scheduled for Wednesday, August 19.</p>",
-        "body_text": "Reading Mastery Test 13 is scheduled for Wednesday, August 19.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 13 on Wednesday, August 19. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 13 on Wednesday, August 19.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Wednesday, August 19",
@@ -18134,7 +18156,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 13,
           "triggerAssessmentType": "mastery_test"
@@ -18163,12 +18185,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -18191,8 +18214,8 @@
         "assessment_date": "2026-08-19",
         "assessment_number": 13,
         "assessment_type": "fluency_checkout",
-        "body_html": "<p>Reading Fluency Checkout 13 is scheduled for Wednesday, August 19. Students should practice reading approximately 130 words in under one minute with no more than two errors.</p>",
-        "body_text": "Reading Fluency Checkout 13 is scheduled for Wednesday, August 19.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.",
+        "body_html": "<p>Good afternoon, Students will take Reading Fluency Checkout 13 on Wednesday, August 19. Students should practice reading approximately 130 words in under one minute with no more than two errors. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Fluency Checkout 13 on Wednesday, August 19.\nStudents should practice reading approximately 130 words in under one minute with no more than two errors.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Wednesday, August 19",
@@ -18202,7 +18225,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-fluency-checkout",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 13,
           "triggerAssessmentType": "fluency_checkout"
@@ -18231,12 +18254,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-17",
+          "assessmentDate": "2026-08-19",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Monday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -18259,8 +18283,8 @@
         "assessment_date": "2026-08-20",
         "assessment_number": 14,
         "assessment_type": "mastery_test",
-        "body_html": "<p>Reading Mastery Test 14 is scheduled for Thursday, August 20.</p>",
-        "body_text": "Reading Mastery Test 14 is scheduled for Thursday, August 20.",
+        "body_html": "<p>Good afternoon, Students will take Reading Mastery Test 14 on Thursday, August 20. Students should look back over recent lesson work, practice problems, and corrections. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Reading Mastery Test 14 on Thursday, August 20.\nStudents should look back over recent lesson work, practice problems, and corrections.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Thursday, August 20",
@@ -18270,7 +18294,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-mastery-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 14,
           "triggerAssessmentType": "mastery_test"
@@ -18299,12 +18323,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-18",
+          "assessmentDate": "2026-08-20",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Tuesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -18328,8 +18353,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 5,
         "assessment_type": "spelling_test",
-        "body_html": "<p>Spelling Test 5 is scheduled for Friday, August 21. For Spelling Test 5, students should practice lessons 1 through 4.</p>",
-        "body_text": "Spelling Test 5 is scheduled for Friday, August 21.\nFor Spelling Test 5, students should practice lessons 1 through 4.",
+        "body_html": "<p>Good afternoon, Students will take Spelling Test 5 on Friday, August 21. For Spelling Test 5, students should practice lessons 1 through 4. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Spelling Test 5 on Friday, August 21.\nFor Spelling Test 5, students should practice lessons 1 through 4.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -18339,7 +18364,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-spelling-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 5,
           "triggerAssessmentType": "spelling_test"
@@ -18368,12 +18393,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -18384,7 +18410,7 @@
         "subject": "spelling",
         "target_week_code": "Q1W5",
         "teacherApprovalRequired": true,
-        "title": "RM4: Spelling Test 5",
+        "title": "RM4: Spelling Test 5 - Announcement",
         "warnings": [
           "Teacher-entered coverage is required before approval"
         ]
@@ -18396,8 +18422,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 10,
         "assessment_type": "spelling_test",
-        "body_html": "<p>Spelling Test 10 is scheduled for Friday, August 21. For Spelling Test 10, students should practice lessons 6 through 9.</p>",
-        "body_text": "Spelling Test 10 is scheduled for Friday, August 21.\nFor Spelling Test 10, students should practice lessons 6 through 9.",
+        "body_html": "<p>Good afternoon, Students will take Spelling Test 10 on Friday, August 21. For Spelling Test 10, students should practice lessons 6 through 9. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Spelling Test 10 on Friday, August 21.\nFor Spelling Test 10, students should practice lessons 6 through 9.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -18407,7 +18433,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-spelling-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 10,
           "triggerAssessmentType": "spelling_test"
@@ -18436,12 +18462,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -18452,7 +18479,7 @@
         "subject": "spelling",
         "target_week_code": "Q1W5",
         "teacherApprovalRequired": true,
-        "title": "RM4: Spelling Test 10",
+        "title": "RM4: Spelling Test 10 - Announcement",
         "warnings": [
           "Teacher-entered coverage is required before approval"
         ]
@@ -18464,8 +18491,8 @@
         "assessment_date": "2026-08-21",
         "assessment_number": 15,
         "assessment_type": "spelling_test",
-        "body_html": "<p>Spelling Test 15 is scheduled for Friday, August 21. For Spelling Test 15, students should practice lessons 11 through 14.</p>",
-        "body_text": "Spelling Test 15 is scheduled for Friday, August 21.\nFor Spelling Test 15, students should practice lessons 11 through 14.",
+        "body_html": "<p>Good afternoon, Students will take Spelling Test 15 on Friday, August 21. For Spelling Test 15, students should practice lessons 11 through 14. Thank you, Owen Reagan</p>",
+        "body_text": "Good afternoon,\nStudents will take Spelling Test 15 on Friday, August 21.\nFor Spelling Test 15, students should practice lessons 11 through 14.\nThank you,\nOwen Reagan",
         "coverage": null,
         "coverage_status": "missing",
         "display_date": "Friday, August 21",
@@ -18475,7 +18502,7 @@
           "coverageStatus": "missing",
           "generationReason": "scheduled-spelling-test",
           "needsReview": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
           "teacherOverrideApplied": false,
           "triggerAssessmentNumber": 15,
           "triggerAssessmentType": "spelling_test"
@@ -18504,12 +18531,13 @@
           "studyGuideAllowed": false
         },
         "schedule_metadata": {
-          "announcementDate": "2026-08-14",
+          "announcementDate": "2026-08-19",
+          "assessmentDate": "2026-08-21",
           "canvasWritesAllowed": false,
           "emailSendsAllowed": false,
           "previewOnly": true,
-          "scheduleIntent": "Friday 4:00 PM America/New_York",
-          "scheduledDay": "Friday",
+          "scheduleIntent": "1-2 days before assessment date America/New_York",
+          "scheduledDay": "Wednesday",
           "scheduledTime": "4:00 PM",
           "targetWeekCode": "Q1W5",
           "targetWeekStartsOn": "2026-08-17",
@@ -18520,7 +18548,7 @@
         "subject": "spelling",
         "target_week_code": "Q1W5",
         "teacherApprovalRequired": true,
-        "title": "RM4: Spelling Test 15",
+        "title": "RM4: Spelling Test 15 - Announcement",
         "warnings": [
           "Teacher-entered coverage is required before approval"
         ]
@@ -19088,12 +19116,12 @@
         "approved": false,
         "artifact_kind": "daily_brief",
         "audience": "teacher-only",
-        "body_html": "<h1>Daily Teacher Brief — Friday, August 21, 2026</h1><h2>Today at a Glance</h2><ul><li>Date: 2026-08-21</li><li>Weekday: Friday</li><li>Instructional week: Q1W5</li><li>Quarter: 1</li><li>Active subjects: math, reading, spelling, language-arts, history</li><li>Status: instructional school day</li></ul><h2>Lessons and Activities</h2><ul><li>Reading: Mastery Test 10</li><li>Spelling: Spelling Test 5</li><li>Spelling: Spelling Test 10</li><li>Spelling: Spelling Test 15</li></ul><h2>Tests and Checkouts</h2><ul><li>RM4: Mastery Test 10</li><li>RM4: Fluency Checkout 10</li><li>RM4: Spelling Test 5</li><li>RM4: Spelling Test 10</li><li>RM4: Spelling Test 15</li></ul><h2>Materials to Prepare</h2><ul><li>None entered</li></ul><h2>Planning Alerts</h2><ul><li>Math has no planning entry for today.</li><li>Language-Arts has no planning entry for today.</li><li>History has no planning entry for today.</li></ul><h2>Scheduled Events</h2><ul><li>No scheduled events entered</li></ul><h2>Weather</h2><ul><li>Weather not provided</li></ul><h2>Classroom-Safe Joke</h2><ul><li>Why did the notebook smile? It had good margins.</li></ul>",
-        "body_text": "Daily Teacher Brief — Friday, August 21, 2026\n\nToday at a Glance\n- Date: 2026-08-21\n- Weekday: Friday\n- Instructional week: Q1W5\n- Quarter: 1\n- Active subjects: math, reading, spelling, language-arts, history\n- Status: instructional school day\n\nLessons and Activities\n- Reading: Mastery Test 10\n- Spelling: Spelling Test 5\n- Spelling: Spelling Test 10\n- Spelling: Spelling Test 15\n\nTests and Checkouts\n- RM4: Mastery Test 10\n- RM4: Fluency Checkout 10\n- RM4: Spelling Test 5\n- RM4: Spelling Test 10\n- RM4: Spelling Test 15\n\nMaterials to Prepare\n- None entered\n\nPlanning Alerts\n- Math has no planning entry for today.\n- Language-Arts has no planning entry for today.\n- History has no planning entry for today.\n\nScheduled Events\n- No scheduled events entered\n\nWeather\n- Weather not provided\n\nClassroom-Safe Joke\n- Why did the notebook smile? It had good margins.",
+        "body_html": "<h1>Daily Teacher Brief — Friday, August 21, 2026</h1><h2>Today at a Glance</h2><ul><li>Date: 2026-08-21</li><li>Weekday: Friday</li><li>Instructional week: Q1W5</li><li>Quarter: 1</li><li>Active subjects: math, reading, spelling, language-arts, history</li><li>Status: instructional school day</li></ul><h2>Lessons and Activities</h2><ul><li>Reading: Mastery Test 10</li><li>Spelling: Spelling Test 5</li><li>Spelling: Spelling Test 10</li><li>Spelling: Spelling Test 15</li></ul><h2>Tests and Checkouts</h2><ul><li>RM4: Mastery Test 10</li><li>RM4: Fluency Checkout 10</li><li>RM4: Spelling Test 5 - Announcement</li><li>RM4: Spelling Test 10 - Announcement</li><li>RM4: Spelling Test 15 - Announcement</li></ul><h2>Materials to Prepare</h2><ul><li>None entered</li></ul><h2>Planning Alerts</h2><ul><li>Math has no planning entry for today.</li><li>Language-Arts has no planning entry for today.</li><li>History has no planning entry for today.</li></ul><h2>Scheduled Events</h2><ul><li>No scheduled events entered</li></ul><h2>Weather</h2><ul><li>Weather not provided</li></ul><h2>Classroom-Safe Joke</h2><ul><li>Why did the notebook smile? It had good margins.</li></ul>",
+        "body_text": "Daily Teacher Brief — Friday, August 21, 2026\n\nToday at a Glance\n- Date: 2026-08-21\n- Weekday: Friday\n- Instructional week: Q1W5\n- Quarter: 1\n- Active subjects: math, reading, spelling, language-arts, history\n- Status: instructional school day\n\nLessons and Activities\n- Reading: Mastery Test 10\n- Spelling: Spelling Test 5\n- Spelling: Spelling Test 10\n- Spelling: Spelling Test 15\n\nTests and Checkouts\n- RM4: Mastery Test 10\n- RM4: Fluency Checkout 10\n- RM4: Spelling Test 5 - Announcement\n- RM4: Spelling Test 10 - Announcement\n- RM4: Spelling Test 15 - Announcement\n\nMaterials to Prepare\n- None entered\n\nPlanning Alerts\n- Math has no planning entry for today.\n- Language-Arts has no planning entry for today.\n- History has no planning entry for today.\n\nScheduled Events\n- No scheduled events entered\n\nWeather\n- Weather not provided\n\nClassroom-Safe Joke\n- Why did the notebook smile? It had good margins.",
         "canvas_writes_allowed": false,
         "channel": "local_preview",
         "contains_student_data": false,
-        "content_hash": "269928dd5adf487f",
+        "content_hash": "a74ab9279712d26c",
         "date_range": {
           "end": "2026-08-21",
           "start": "2026-08-21"
@@ -19180,9 +19208,9 @@
             "items": [
               "RM4: Mastery Test 10",
               "RM4: Fluency Checkout 10",
-              "RM4: Spelling Test 5",
-              "RM4: Spelling Test 10",
-              "RM4: Spelling Test 15"
+              "RM4: Spelling Test 5 - Announcement",
+              "RM4: Spelling Test 10 - Announcement",
+              "RM4: Spelling Test 15 - Announcement"
             ],
             "name": "Tests and Checkouts"
           },
@@ -20341,7 +20369,7 @@
     "provenance": [
       {
         "details": "Phase 24 synthetic teacher-brain fixture",
-        "sourceRef": "/Users/owen/Projects/teacher-ai-workstation/fixtures/canvas-llm/phase-24/predictive-teacher-brain.json",
+        "sourceRef": "/Users/owen/Projects/taw-canvas-announcements/fixtures/canvas-llm/phase-24/predictive-teacher-brain.json",
         "sourceType": "fixture"
       },
       {
@@ -20469,7 +20497,7 @@
         },
         {
           "code": "announcement.schedule-intent",
-          "message": "Announcement schedule intent is Friday 4:00 PM America/New_York",
+          "message": "Announcement schedule intent is 1-2 days before assessment date America/New_York",
           "severity": "pass",
           "target": "announcementDrafts"
         },
@@ -20670,9 +20698,9 @@
       {
         "code": "Q1W7",
         "displaySubtitle": "Quarter 1, Week 7 | August 31–September 4, 2026",
-        "endsOn": null,
+        "endsOn": "2026-09-04",
         "quarter": 1,
-        "startsOn": null,
+        "startsOn": "2026-08-31",
         "week": 7
       },
       {
@@ -20742,9 +20770,9 @@
       {
         "code": "Q2W7",
         "displaySubtitle": "Quarter 2, Week 7 | November 30–December 4, 2026",
-        "endsOn": null,
+        "endsOn": "2026-12-04",
         "quarter": 2,
-        "startsOn": null,
+        "startsOn": "2026-11-30",
         "week": 7
       },
       {
@@ -20902,9 +20930,9 @@
       {
         "code": "Q4W9",
         "displaySubtitle": "Quarter 4, Week 9 | May 31–June 4, 2027",
-        "endsOn": null,
+        "endsOn": "2027-06-04",
         "quarter": 4,
-        "startsOn": null,
+        "startsOn": "2027-05-31",
         "week": 9
       },
       {

@@ -298,20 +298,34 @@ def test_weekly_release_hashes_homeroom_page_and_five_targets():
             staged = root / "q2w5"
             assignments = json.loads((staged / "drafts" / "assignments.json").read_text())
             titles = [item["title"] for item in assignments]
-            # Four Math + four Reading + one Spelling + one ELA.
-            assert len(assignments) == 10, titles
-            expected_reading = [
+            # Four Math + four Reading + dual-course Spelling + one ELA.
+            assert len(assignments) == 11, titles
+            assert set(titles) == {
+                "SM5: Lesson 46 Homework",
+                "SM5: Written Assessment 8",
+                "SM5: Fact Assessment 8",
+                "SM5: Lesson 47 Classwork",
                 "RM4: Lesson 54 Workbook",
                 "RM4: Lesson 55 Workbook and Comprehension",
                 "RM4: Lesson 56 Workbook",
                 "RM4: Lesson 57 Workbook and Comprehension",
-            ]
-            actual_reading = [
-                title for title in titles
-                if title.startswith("RM4: Lesson ")
-            ]
-            assert actual_reading == expected_reading, titles
+                "RM4: Spelling Test 55 - Assessment",
+                "ELA4A Spelling Test 55 - Assessment",
+                "ELA4: Chapter 7 Test",
+            }, titles
             assert len(titles) == len(set(titles)), titles
+            by_title = {item["title"]: item for item in assignments}
+            assert by_title["RM4: Spelling Test 55 - Assessment"]["course_id"] == 26442
+            assert by_title["RM4: Spelling Test 55 - Assessment"]["course"] == "reading_spelling"
+            assert by_title["ELA4A Spelling Test 55 - Assessment"]["course_id"] == 28171
+            assert by_title["ELA4A Spelling Test 55 - Assessment"]["course"] == "language_arts"
+            assert {item["course_id"] for item in assignments if item["title"].startswith("SM5:")} == {26404}
+            assert {item["course_id"] for item in assignments if item["title"].startswith("RM4:")} == {26442}
+            assert by_title["ELA4: Chapter 7 Test"]["course_id"] == 28171
+            assert all(item["points_possible"] == 100 for item in assignments)
+            assert all(item["grading_type"] == "percent" for item in assignments)
+            assert all("on_paper" in item["submission_types"] for item in assignments)
+            assert all(item["omit_from_final_grade"] is False for item in assignments)
             assert titles.count("ELA4: Chapter 7 Test") == 1
             assert not any("Checkup" in title for title in titles)
             announcements = json.loads((staged / "drafts" / "announcements.json").read_text())
@@ -492,6 +506,7 @@ def test_owner_time_propagates_and_invalid_times_stay_blocked():
 
 def test_blocked_direct_execution_performs_zero_canvas_writes():
     from scripts.canvas_llm_deploy.client import FakeDeployClient
+    from scripts.canvas_llm_deploy import ledger as deploy_ledger
     from scripts.canvas_llm_rollover import rollover
     from scripts.canvas_llm_storage import isolated_storage
 

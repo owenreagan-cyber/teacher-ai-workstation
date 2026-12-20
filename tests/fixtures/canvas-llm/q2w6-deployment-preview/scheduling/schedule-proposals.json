@@ -1,0 +1,75 @@
+{
+  "generated_at": "2026-11-15T00:16:34.160293+00:00",
+  "timezone": "America/New_York",
+  "current_date": "2026-11-14",
+  "proposed_not_scheduled": [
+    {
+      "object": "Reading assessment reminder",
+      "target": "2026-11-16T16:00:00-05:00",
+      "status": "PROPOSED \u2014 OWNER AUTHORIZATION REQUIRED"
+    },
+    {
+      "object": "Math assessment reminder",
+      "target": "2026-11-17T16:00:00-05:00",
+      "status": "PROPOSED \u2014 OWNER AUTHORIZATION REQUIRED"
+    }
+  ],
+  "owner_decision_required": [
+    {
+      "object": "Reading reminder authorization"
+    },
+    {
+      "object": "Math reminder authorization"
+    }
+  ],
+  "weekly_asap_intents": [
+    {
+      "authority": "OWNER_APPROVED_POLICY",
+      "mode": "ASAP_AFTER_MISSED_FRIDAY_DEADLINE",
+      "timezone": "America/New_York",
+      "action": "PUBLISH_IMMEDIATELY",
+      "scheduled_for": "2026-11-14T19:16:34.160293-05:00",
+      "immediate": true,
+      "recompute_at_deployment": true,
+      "execution_requires_deployment_authorization": true,
+      "approval_status": "PENDING_DEPLOYMENT_AUTHORIZATION",
+      "object": "Math weekly update"
+    },
+    {
+      "authority": "OWNER_APPROVED_POLICY",
+      "mode": "ASAP_AFTER_MISSED_FRIDAY_DEADLINE",
+      "timezone": "America/New_York",
+      "action": "PUBLISH_IMMEDIATELY",
+      "scheduled_for": "2026-11-14T19:16:34.160293-05:00",
+      "immediate": true,
+      "recompute_at_deployment": true,
+      "execution_requires_deployment_authorization": true,
+      "approval_status": "PENDING_DEPLOYMENT_AUTHORIZATION",
+      "object": "Reading/Spelling weekly update"
+    },
+    {
+      "authority": "OWNER_APPROVED_POLICY",
+      "mode": "ASAP_AFTER_MISSED_FRIDAY_DEADLINE",
+      "timezone": "America/New_York",
+      "action": "PUBLISH_IMMEDIATELY",
+      "scheduled_for": "2026-11-14T19:16:34.160293-05:00",
+      "immediate": true,
+      "recompute_at_deployment": true,
+      "execution_requires_deployment_authorization": true,
+      "approval_status": "PENDING_DEPLOYMENT_AUTHORIZATION",
+      "object": "Science weekly update"
+    },
+    {
+      "authority": "OWNER_APPROVED_POLICY",
+      "mode": "ASAP_AFTER_MISSED_FRIDAY_DEADLINE",
+      "timezone": "America/New_York",
+      "action": "PUBLISH_IMMEDIATELY",
+      "scheduled_for": "2026-11-14T19:16:34.160293-05:00",
+      "immediate": true,
+      "recompute_at_deployment": true,
+      "execution_requires_deployment_authorization": true,
+      "approval_status": "PENDING_DEPLOYMENT_AUTHORIZATION",
+      "object": "Homeroom newsletter"
+    }
+  ]
+}

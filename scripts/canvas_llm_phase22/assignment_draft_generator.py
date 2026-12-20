@@ -178,7 +178,7 @@ def gradebook_allowed(draft: AssignmentDraft) -> bool:
     kind = policy.classify_assignment(title=draft.title, source_rule=draft.source_rule,
                                       group=draft.category)
     course = course_by_subject.get((draft.subject or '').strip().lower())
-    group = policy.default_group(kind) or draft.category
+    group = policy.default_group(kind, course_id=course, title=draft.title) or draft.category
     approval = getattr(draft, 'owner_approval', None)
     proposed = {'course': course, 'kind': kind, 'title': draft.title}
     return policy.auto_prepare_allowed(kind, course=course, group=group,

@@ -212,17 +212,33 @@ def reading_assessment_assignments(n: int, day_date: str) -> list[dict[str, Any]
 
 
 def spelling_assignment(n: int, day_date: str) -> dict[str, Any]:
-    a = _base_assignment(day_date)
-    a.update({
+    return spelling_assignment_set(n, day_date)[0]
+
+
+def spelling_assignment_set(n: int, day_date: str) -> list[dict[str, Any]]:
+    """Dual-course Spelling Test assessments (OWNER_APPROVED_POLICY 2026-11-14)."""
+    targets = policy.spelling_targets(n)
+    rs = _base_assignment(day_date)
+    rs.update({
         "kind": "spelling_test",
-        "title": f"RM4: Spelling Test {n}",
+        "title": targets["readingSpelling"]["assessment"]["title"],
         "assignment_group": "Assessments",
         "number": n,
         "course": 26442,
         "courseName": "Reading/Spelling",
-        "courseAuthority": "OWNER_POLICY (Phase 3.4; 28171 route superseded)",
+        "authority": "OWNER_APPROVED_POLICY",
     })
-    return a
+    la = _base_assignment(day_date)
+    la.update({
+        "kind": "spelling_test",
+        "title": targets["languageArts"]["assessment"]["title"],
+        "assignment_group": "Assessments",
+        "number": n,
+        "course": 28171,
+        "courseName": "Language Arts",
+        "authority": "OWNER_APPROVED_POLICY",
+    })
+    return [rs, la]
 
 
 # --------------------------------------------------------------------------- #
@@ -401,7 +417,7 @@ def translate_reading_spelling_week(week: dict[str, Any], config: dict[str, Any]
             if n:
                 start, end = spelling_practice_range(n)
                 plan["practiceRange"] = {"start": start, "end": end, "wording": f"practice Lessons {start} through {end}"}
-                plan["assignments"] = [spelling_assignment(n, date)]
+                plan["assignments"] = spelling_assignment_set(n, date)
                 spelling_assignments.extend(plan["assignments"])
         elif tok["kind"] in ("lesson", "review"):
             plan = {
@@ -586,7 +602,7 @@ def command_self_test() -> int:
     assert report["spelling"]["testNumber"] == 35
     assert report["spelling"]["days"]["Thursday"]["translation"] == "Spelling Test 35"
     assert report["spelling"]["days"]["Thursday"]["practiceRange"] == {"start": 31, "end": 34, "wording": "practice Lessons 31 through 34"}
-    # Two separate Reading assessment assignments + one Spelling (course 26442).
+    # Two separate Reading assessment assignments + dual-course Spelling.
     reading_assess = [a for a in report["reading"]["days"]["Friday"]["assignments"]]
     assert [a["kind"] for a in reading_assess] == ["mastery_test", "fluency_checkout"], reading_assess
     assert reading_assess[0]["assignment_group"] == "Assessments" and reading_assess[1]["assignment_group"] == "Check Out"
@@ -601,8 +617,13 @@ def command_self_test() -> int:
                and a["omit_from_final_grade"] is False
                for a in report["reading"]["assignments"])
     spelling_assign = report["spelling"]["assignments"]
-    assert len(spelling_assign) == 1 and spelling_assign[0]["course"] == 26442
-    assert spelling_assign[0]["courseAuthority"] == "OWNER_POLICY (Phase 3.4; 28171 route superseded)"
+    assert len(spelling_assign) == 2
+    assert spelling_assign[0]["course"] == 26442
+    assert spelling_assign[0]["title"] == "RM4: Spelling Test 35 - Assessment"
+    assert spelling_assign[1]["course"] == 28171
+    assert spelling_assign[1]["title"] == "ELA4A Spelling Test 35 - Assessment"
+    assert spelling_assign[0]["authority"] == "OWNER_APPROVED_POLICY"
+    assert spelling_assign[1]["authority"] == "OWNER_APPROVED_POLICY"
     # No spelling-course decision remains open.
     assert not any(d["field"] == "spelling_assignment_course" for d in report["needs_owen_decision"])
     assert report["local_model"]["status"] == "SKIPPED"

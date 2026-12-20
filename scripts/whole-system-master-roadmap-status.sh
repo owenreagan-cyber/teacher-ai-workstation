@@ -126,6 +126,84 @@ check_doc_contains "${report}" "complete_vibe_wallpaper_widgets_planning_gate_pr
 check_doc_contains "${report}" "--vibe-wallpaper-widgets-planning-status" "vibe wallpaper widgets planning status command cross-link"
 check_file docs/whole-system-coherence-maintenance-report.md
 
+section 'Canvas Announcement and Assignment Integration (PR #507)'
+integration_record="docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md"
+check_file "${integration_record}"
+pass 'implementation status: INTEGRATED / MERGED (software only)'
+pass 'production Canvas publishing in PR #507 release: NOT PERFORMED'
+check_doc_contains "${integration_record}" "canvas_announcement_assignment_integration_pr507_merged" "PR #507 integration closure marker"
+check_doc_contains "${integration_record}" "INTEGRATED / MERGED" "PR #507 integrated status"
+check_doc_contains "${integration_record}" "Implementation: COMPLETE" "PR #507 implementation complete"
+check_doc_contains "${integration_record}" "Independent certification: COMPLETE" "PR #507 independent certification complete"
+check_doc_contains "${integration_record}" "Merge: COMPLETE" "PR #507 merge complete"
+check_doc_contains "${integration_record}" "Branch cleanup: COMPLETE" "PR #507 branch cleanup complete"
+check_doc_contains "${integration_record}" "Post-merge validation: COMPLETE" "PR #507 post-merge validation complete"
+check_doc_contains "${integration_record}" "Actual Canvas production publishing: NOT PERFORMED BY THIS RELEASE" "PR #507 production publishing not performed"
+check_doc_contains "${integration_record}" "PR #507" "PR number"
+check_doc_contains "${integration_record}" "ba6445f697077135a9bca53894b74aef34d7381c" "PR #507 merge commit evidence"
+check_doc_contains "${integration_record}" "3a8f28be3f9a86c3e4b6d176fb51a2c23038a909" "PR #507 certified head evidence"
+check_doc_contains "${integration_record}" "50642828078" "PR #507 certification CI evidence"
+check_doc_contains "${integration_record}" "50648664175" "PR #507 post-merge main CI evidence"
+check_doc_contains "${integration_record}" "DeepSeek independent certification" "PR #507 independent certification"
+check_doc_contains "${integration_record}" "No real Canvas announcements or assignments were published" "PR #507 production publishing distinction"
+check_doc_contains "${integration_record}" "Production Canvas calls during the release mission: **0**" "PR #507 zero production Canvas calls"
+check_doc_contains "${integration_record}" "Canvas mutations during the release mission: **0**" "PR #507 zero Canvas mutations"
+check_doc_contains "${integration_record}" "Credentials accessed during the release mission: **0**" "PR #507 zero credentials accessed"
+check_doc_contains "${integration_record}" "Signing keys accessed during the release mission: **0**" "PR #507 zero signing keys accessed"
+check_doc_contains "${integration_record}" "Status does not depend on any private session file." "PR #507 status session-file independence"
+check_doc_contains "${integration_record}" "Status does not call the network or the live Canvas API." "PR #507 status network independence"
+if grep -Eq -- 'session-[0-9a-f]{8}' "${integration_record}" 2>/dev/null; then
+  fail 'PR #507 integration record must not reference a private session file'
+else
+  pass 'PR #507 integration record does not reference a private session file'
+fi
+if grep -Fq -- 'CANVAS_TOKEN' "${integration_record}" 2>/dev/null; then
+  fail 'PR #507 integration record must not reference Canvas credentials'
+else
+  pass 'PR #507 integration record does not reference Canvas credentials'
+fi
+check_doc_contains "${report}" "PR #507" "whole-system report PR #507 reference"
+check_doc_contains "${report}" "INTEGRATED / MERGED" "whole-system report integrated status"
+check_doc_contains docs/master-build-roadmap.md "PR #507" "master roadmap PR #507 reference"
+check_doc_contains docs/master-build-roadmap.md "INTEGRATED / MERGED" "master roadmap integrated status"
+check_doc_contains docs/build-queue.md "PR #507 Canvas announcement and assignment infrastructure — INTEGRATED / MERGED" "build queue PR #507 integrated status"
+check_doc_contains assistant/memory/active-priorities.md "PR #507 Canvas announcement and assignment infrastructure — INTEGRATED / MERGED" "active priorities PR #507 integrated status"
+check_doc_contains docs/teacher-workstation-capability-map.md "Canvas announcement and assignment infrastructure (PR #507)" "capability map PR #507 integration"
+check_doc_contains docs/chief-of-staff/FPK_CANVAS_PROJECT.md "PR #507 integration status" "FPK Canvas project PR #507 status"
+check_doc_contains docs/programs/canvas-llm/current-handoff.md "ba6445f697077135a9bca53894b74aef34d7381c" "current handoff PR #507 merge commit"
+check_doc_contains CHIEF-OF-STAFF.md "Current verified Canvas integration status (PR #507)" "Chief of Staff README PR #507 status"
+check_doc_contains CHIEF-OF-STAFF.md "Actual Canvas production publishing: NOT PERFORMED BY THIS RELEASE" "Chief of Staff README production distinction"
+check_doc_contains AGENTS.md "PR #507 Canvas announcement and assignment infrastructure is integrated on" "AGENTS.md PR #507 verified integration status"
+check_doc_contains AGENTS.md "This status does not authorize live Canvas writes or production publishing." "AGENTS.md non-authorization boundary"
+check_doc_contains docs/DECISIONS.md "D-029" "DECISIONS.md D-029 software integration vs production publishing"
+check_doc_contains docs/DECISIONS.md "Canvas software integration is not production publishing" "DECISIONS.md production publishing distinction"
+check_doc_contains docs/chief-of-staff-command-index-v1.md "includes PR #507 integration evidence and production-publishing distinction" "command index PR #507 status description"
+check_doc_contains docs/proposals/index.md "Phase 26 test local-state isolation hardening" "Phase 26 test isolation proposal tracked separately"
+pass 'PR #507 lifecycle statuses complete: implementation, certification, merge, branch cleanup, post-merge validation; production publishing not performed'
+for integration_file in \
+  scripts/canvas_llm_phase3/assignment_policy.py \
+  scripts/canvas_llm_phase3/announcement_scheduling.py \
+  scripts/canvas_llm_intake/announcement_monitor.py \
+  scripts/canvas_llm_intake/announcement_verification.py \
+  scripts/canvas_llm_intake/write_ledger.py \
+  apps/weekly-content-production/data/phase23-demo.json \
+  apps/unified-weekly-production/data/phase26-demo.json; do
+  check_file "${integration_file}"
+done
+for integration_test in \
+  tests/canvas-llm-workflow-assignment-policy-test.sh \
+  tests/canvas-llm-authorized-success-deployment-test.sh \
+  tests/canvas-llm-pr507-three-defect-regression-test.sh \
+  tests/canvas-llm-pr507-final-remediation-test.sh \
+  tests/canvas-llm-phase-26-unified-weekly-production-workstation-test.sh \
+  tests/canvas-llm-announcement-monitor-test.sh \
+  tests/canvas-llm-announcement-lifecycle-test.sh \
+  tests/canvas-llm-asap-scheduling-test.sh \
+  tests/canvas-llm-phase-23-weekly-content-production-engine-test.sh; do
+  check_file "${integration_test}"
+  grep -Fq -- "${integration_test}" .github/workflows/ci.yml && pass "CI wires ${integration_test}" || fail "CI must wire ${integration_test}"
+done
+
 section 'Production Registry Parked-State Proof'
 check_file "${production_registry_path}"
 check_file "${sentinel}"

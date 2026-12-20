@@ -1,6 +1,6 @@
 # Teacher Workstation Capability Map
 
-Last updated: 2026-07-02
+Last updated: 2026-12-20
 
 ```text
 Status: documentation/status only
@@ -25,6 +25,7 @@ Cross-references:
 | --- | --- |
 | **planned** | Documented future capability; no foundation artifacts |
 | **foundation complete** | Docs, interfaces, validators, or status proof exist; no runtime |
+| **integrated / merged** | Implementation independently certified and merged to `main`; separate production/operational approval gates may remain |
 | **implemented read-only** | Operational read-only checks or local-first proof surfaces |
 | **write-capable** | Approved writes under explicit human/approval gates |
 | **active integration** | Live external connection approved and bounded |
@@ -139,8 +140,9 @@ Cross-references:
 | Capability | Status | Notes |
 | --- | --- | --- |
 | Lovable classroom app builder | implemented read-only | `--lovable-status`; Program G1 foundation |
-| Canvas LLM manual export | foundation complete | Frozen/stopped; Program C |
-| Google Drive / Gmail / Canvas API | planned | Last-stage integrations; Program G |
+| Canvas LLM manual export | foundation complete | Frozen/stopped historical planning boundary; Program C |
+| Canvas announcement and assignment infrastructure (PR #507) | **integrated / merged (software)** | Merge `ba6445f697077135a9bca53894b74aef34d7381c`; certified head `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`; independent DeepSeek certification passed; CI runs `50642828078` and `50648664175` PASS; assignment policy/routing, Phase 22/23/26 alignment, announcement monitoring/scheduling/lifecycle/write-ledger protections, historical-clock isolation, CI safety tests, and Phase 23/26 artifact reconciliation integrated. **Software only — no live Canvas calls/mutations and no real announcements or assignments published; production publishing remains approval-gated.** Record: `docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md` |
+| Google Drive / Gmail / Canvas API | planned | Last-stage integrations; Program G; production Canvas publishing separately approval-gated |
 | OAuth / secrets broker | planned | Phase 0F; blocked |
 | Integration staging (G0–G5) | foundation complete | Documentation/dry-run only; see Program G |
 

@@ -39,6 +39,50 @@ Since MERGE-1 (2026-10-18), the Chief stack and the Teacher Workstation share on
 
 ---
 
+## Current verified Canvas integration status (PR #507)
+
+```text
+Implementation: COMPLETE
+Independent certification: COMPLETE
+Merge: COMPLETE
+Branch cleanup: COMPLETE
+Post-merge validation: COMPLETE
+Actual Canvas production publishing: NOT PERFORMED BY THIS RELEASE
+```
+
+| Item | Verified state |
+| --- | --- |
+| PR | `#507` — merged `2026-12-20T16:12:28Z` |
+| Merge commit | `ba6445f697077135a9bca53894b74aef34d7381c` on `main` |
+| Certified feature HEAD | `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909` |
+| Independent certification | DeepSeek independent certification passed: SECURITY PASS, CORRECTNESS PASS, TEST COVERAGE PASS, REGRESSION SAFETY PASS, CI ENFORCEMENT PASS, MERGE READINESS APPROVE |
+| CI evidence | PR run `50642828078` PASS on certified head; post-merge `main` run `50648664175` PASS on merge commit |
+| Branch cleanup | `feat/canvas-announcements-on-main` deleted locally and remotely |
+| Local / remote `main` | Local `main` and `origin/main` identical at merge commit |
+| Post-merge validation | Focused suites 4/4 PASS; Canvas safety suite 21/21 PASS; dashboard PASS 160 / WARN 0 / FAIL 0; Phase 26 status PASS 36 / WARN 0 / FAIL 0; Q1W5 retained 13/13 assignments |
+
+Integrated software: assignment policy and course routing; Phase 22/23/26
+pipeline alignment; announcement monitoring, scheduling, lifecycle verification,
+write-ledger protections, duplicate detection, offline freshness, and
+fail-closed malformed-state handling; historical-clock production transport
+isolation; authorized deployment success/recovery coverage; read-only
+`UPDATE_REQUIRED` handling; mandatory safety tests in CI; Phase 23/26 generated
+artifacts reconciled.
+
+**Production distinction (D-029):** PR #507 is a software integration and merge.
+It did not make live Canvas calls or mutations and did not publish real Canvas
+announcements or assignments. Actual Canvas production publishing remains a
+separate owner-approved workflow; the Canvas specialist track's live deployment
+exit criteria (C3) and unrelated Canvas phases are not marked complete by this
+release.
+
+Canonical record:
+`docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md`.
+Status proof: `bin/chief-of-staff --whole-system-master-roadmap-status` and
+`bin/chief-of-staff --canvas-llm-phase-26-unified-weekly-production-workstation-status`.
+
+---
+
 ## 1. What the Chief of Staff is
 
 A local, Mac-resident assistant that Owen calls with a hotkey, talks to in plain language, and
@@ -554,6 +598,13 @@ sequencing and `docs/DECISIONS.md` governs behavior.
 | **6 Autonomy** | Resume parked M-track (driver hardening, controlled execution, permission conformance, repair loop); graduated autonomy; isolated session for any computer-use agent | Each auto-promoted action has a clean approved track record. |
 
 ### Canvas specialist track (Stage 4, may start early on its own branch)
+
+> **PR #507 note:** software infrastructure for announcements, assignments,
+> lifecycle verification, and Phase 22/23/26 alignment is integrated on `main`
+> (see "Current verified Canvas integration status" above). That integration did
+> not perform live production publishing. C2/C3 production deployment exit
+> criteria and operational validation remain separately approval-gated.
+
 | # | Milestone | Exit criterion |
 |---|---|---|
 | C0 | Inventory existing Canvas LLM phases 15–27, Math Presenter schedule logic, legacy Pacing Pilot: extend / wrap / retire | One map of what the specialist is made of; no duplicate rule engines. |

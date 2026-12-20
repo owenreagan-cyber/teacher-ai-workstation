@@ -38,6 +38,7 @@ active_priorities_doc="assistant/memory/active-priorities.md"
 roadmap_doc="docs/master-build-roadmap.md"
 implementation_gate_doc="docs/implementation-approval-gate.md"
 canvas_stop_doc="docs/canvas-llm-stop-marker-curriculum-builder-return.md"
+canvas_integration_doc="docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md"
 
 section 'Chief of Staff Next Action (Deterministic)'
 cat <<'EOF'
@@ -52,6 +53,7 @@ daily_focus=""
 roadmap_mission=""
 implementation_gate="not approved by default"
 canvas_frozen="unknown"
+canvas_integration="unknown"
 
 if [[ -f "${build_queue_doc}" ]]; then
   pass "build queue doc exists"
@@ -116,6 +118,16 @@ else
   fail "canvas llm stop marker doc missing"
 fi
 
+if [[ -f "${canvas_integration_doc}" ]] && \
+   grep -Fq "PR #507" "${canvas_integration_doc}" && \
+   grep -Fq "INTEGRATED / MERGED" "${canvas_integration_doc}"; then
+  canvas_integration="INTEGRATED / MERGED (software only)"
+  pass "PR #507 Canvas announcement and assignment integration recorded"
+else
+  canvas_integration="unknown"
+  warn "PR #507 Canvas announcement and assignment integration record not found"
+fi
+
 section 'Recommended Next Action'
 if [[ -n "${major_program}" ]]; then
   printf 'Recommended major program: %s\n' "${major_program}"
@@ -140,6 +152,9 @@ pass "implementation gate status emitted"
 
 printf 'Canvas LLM runtime: frozen (stop marker %s)\n' "${canvas_frozen}"
 pass "canvas llm frozen status emitted"
+
+printf 'Canvas announcement/assignment infrastructure: %s; production publishing NOT PERFORMED\n' "${canvas_integration}"
+pass "canvas announcement/assignment integration status emitted"
 
 printf '\n>>> Next recommended action: proceed with %s using explicit mission authorization; do not start Canvas LLM runtime or approval-gated work by default. <<<\n\n' \
   "${major_program:-approved program mission from docs/master-build-roadmap.md}"

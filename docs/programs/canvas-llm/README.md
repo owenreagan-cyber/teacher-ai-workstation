@@ -9,6 +9,17 @@ Generation/deployment: blocked
 
 Canvas LLM must learn Canvas standards and repo-approved boundaries before generating, exporting, deploying, or publishing Canvas content.
 
+> **PR #507 integration status (2026-12-20): INTEGRATED / MERGED (software only).**
+> The Canvas announcement and assignment infrastructure is merged on `main` at
+> `ba6445f697077135a9bca53894b74aef34d7381c` (certified head
+> `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`, PR run `50642828078` PASS,
+> post-merge `main` run `50648664175` PASS). No live Canvas calls or mutations
+> occurred during release, and no real Canvas announcements or assignments were
+> published. Live production publishing remains separately approval-gated.
+> Canonical record: `docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md`.
+> The historical foundation boundary below remains in force for live
+> production publishing and unrelated phases.
+
 Current safe work is planning/status only:
 
 - maintain Phase 0 standards, evidence, boundary, and fake-local fixture scaffolds.

@@ -16,7 +16,7 @@ Related authority:
 
 | Document | Role |
 | --- | --- |
-| `docs/DECISIONS.md` | Settled decisions D-001 through D-028 (authoritative) |
+| `docs/DECISIONS.md` | Settled decisions D-001 through D-029 (authoritative) |
 | `docs/NEXT-PHASES.md` | Detailed build order and phase-level acceptance notes |
 | `CHIEF-OF-STAFF.md` | Developer README: what exists today, code stack, operational detail |
 | `docs/master-build-roadmap.md` | Whole-repository Teacher Workstation v1.0 program roadmap (different scope) |

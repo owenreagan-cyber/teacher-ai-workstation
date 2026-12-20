@@ -114,6 +114,31 @@ Operating notes:
 - The Homeroom Q2W6 newsletter page is to become the Homeroom front page when Q2W6 is deployed, subject to the normal deployment approval gate.
 - No Canvas writes were performed by the audit. Q2W6 remains undeployed.
 
+### PR #507 integration status (2026-12-20)
+
+| Item | State |
+| --- | --- |
+| Software status | **INTEGRATED / MERGED** on `main` |
+| PR | `#507` — https://github.com/owenreagan-cyber/teacher-ai-workstation/pull/507 |
+| Merge commit | `ba6445f697077135a9bca53894b74aef34d7381c` (merged `2026-12-20T16:12:28Z`) |
+| Certified feature HEAD | `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909` |
+| Independent certification | DeepSeek independent certification passed — SECURITY PASS, CORRECTNESS PASS, TEST COVERAGE PASS, REGRESSION SAFETY PASS, CI ENFORCEMENT PASS, MERGE READINESS APPROVE |
+| CI evidence | PR run `50642828078` PASS on certified HEAD; post-merge `main` run `50648664175` PASS on merge commit |
+| Local / remote main | Local `main` and `origin/main` synchronized at `ba6445f697077135a9bca53894b74aef34d7381c` |
+| Release record | `docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md` |
+
+Integrated software scope: assignment policy and course routing, Phase 22/23/26
+pipeline alignment, announcement monitoring, scheduling, lifecycle verification,
+write-ledger protections, historical-clock production transport isolation,
+mandatory safety tests in CI, and Phase 23/26 generated artifact reconciliation.
+
+**Software integration versus production execution:** PR #507 integrated and
+validated software only. No real Canvas announcements or assignments were
+published during the release mission; live Canvas calls and Canvas mutations
+were both 0. Actual production Canvas publishing remains a separate
+owner-approved operational workflow and is not marked complete by this
+integration status.
+
 ### Owner policy reconciliation (2026-11-17)
 
 Recorded authority: `OWNER_APPROVED_POLICY`. Supersedes the 2026-11-14 tests-only restriction for pacing-derived Math/Reading work.

@@ -7,18 +7,20 @@ Phase 21 — Codex Autonomous Sandbox Learning Agent
 ## Current Production State
 
 ```text
-Repo: ~/Projects/teacher-ai-workstation
+Repo: ~/Projects/taw-canvas-announcements
 Branch: main
-Commit: 708b73b
-Latest merged PR: #467 — Fix canonical Math and Reading Canvas assignment generation
-CI: run #140 PASS on the pull request; run #141 PASS on main push
-Release record: docs/programs/canvas-llm/pr467-canonical-assignment-release-closeout.md
+Commit: ba6445f697077135a9bca53894b74aef34d7381c
+Latest merged PR: #507 — Reconcile Canvas announcements, write ledger, and assignment policy onto main
+Certified feature HEAD: 3a8f28be3f9a86c3e4b6d176fb51a2c23038a909
+CI: run 50642828078 PASS on the certified pull request head; run 50648664175 PASS on main push
+Release record: docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md
+Software status: INTEGRATED / MERGED — no live Canvas production publishing performed in the release mission
 ```
 
 The production block above is the verified merged baseline. It replaces an
-earlier block that still named commit `8275c77` and PR #309; that older state is
-preserved in the breadcrumb sections below, which are kept for regression
-scripts.
+earlier block that named commit `708b73b` / PR #467 and before that commit
+`8275c77` / PR #309; those older states remain in the historical records below,
+which are kept for regression scripts.
 
 ## Current Work
 
@@ -759,3 +761,38 @@ State after the merge:
 Next step is the no-write Q2W6 restricted release readiness verification in the
 release record above. Live publication remains a separate owner-run, explicitly
 approved step.
+
+---
+
+## PR #507 Canvas Announcement and Assignment Integration
+
+PR #507 is merged at `ba6445f697077135a9bca53894b74aef34d7381c` (certified head
+`3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`, merged `2026-12-20T16:12:28Z`).
+Independent DeepSeek certification passed (SECURITY, CORRECTNESS, TEST COVERAGE,
+REGRESSION SAFETY, CI ENFORCEMENT: PASS; MERGE READINESS: APPROVE). CI run
+`50642828078` passed on the certified PR head and post-merge `main` CI run
+`50648664175` passed on the merge commit.
+
+Status: **INTEGRATED / MERGED** for assignment policy and course routing,
+Phase 22/23/26 pipeline alignment, announcement monitoring, scheduling,
+lifecycle verification, write-ledger protections, historical-clock production
+transport isolation, mandatory CI safety tests, and Phase 23/26 generated
+artifact reconciliation.
+
+**Production distinction:** no live Canvas calls or mutations occurred during
+the release mission, and no real Canvas announcements or assignments were
+published. Actual production publishing remains a separate owner-approved
+operational workflow.
+
+Canonical record:
+
+```text
+docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md
+```
+
+Status proof:
+
+```bash
+bin/chief-of-staff --whole-system-master-roadmap-status
+bin/chief-of-staff --canvas-llm-phase-26-unified-weekly-production-workstation-status
+```

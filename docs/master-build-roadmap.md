@@ -1,6 +1,6 @@
 # Master Build Roadmap
 
-Last updated: 2026-07-11
+Last updated: 2026-12-20
 
 ```text
 Status: documentation/status only
@@ -40,7 +40,7 @@ Cross-references:
 | Chief of Staff | **Strong foundation** | CLI, dashboard, memory, intake, proof runner — daily ops and unified next-action incomplete |
 | Phase 3 foundations | **Complete (v0)** | Lesson Planning, Curriculum Library, Renderer, Local Retrieval, Integration Planning |
 | Curriculum Builder | **v1 foundation complete** | Registry, 5 contracts, binding, validation — no renderers, real records, or generation |
-| Canvas LLM | **Active** | Phase 23 complete; Phase 24 complete; Phase 25 complete; Phase 26 unified weekly production workstation complete; Phase 27 readiness and safety diff in progress |
+| Canvas LLM | **Integrated (PR #507 software)** | Phase 23/24/25 complete; Phase 26 unified weekly production workstation complete; Phase 22/23/26 pipeline alignment complete. Announcement monitoring, scheduling, lifecycle verification, write-ledger protections, assignment policy/course routing, historical-clock production transport isolation, and mandatory safety tests integrated on `main` via PR #507 (merge `ba6445f697077135a9bca53894b74aef34d7381c`, certified `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`; CI runs `50642828078` and `50648664175` PASS; independent DeepSeek certification passed). Phase 27 readiness and safety diff remains active write-prep. **Actual Canvas production publishing was not performed and remains separately approval-gated** |
 | Local LLM | **Active (D1 read-only)** | Program D1 status foundation; no installs/downloads/inference |
 | Mac workstation experience | **Scaffold/plan** | Wallpaper foundation stack; teacher modes planned; no live curator/widget |
 | Health Monitor / System Updater | **Active** | Read-only foundations complete (Programs H and I) |
@@ -99,6 +99,15 @@ Cross-references:
 - Planning foundation capstone, closure audit, index, freeze, handoff snapshot, stop marker
 - Manual export package/review/checklist/bundle placeholder plans
 
+### Canvas LLM — announcement and assignment infrastructure (PR #507 — INTEGRATED / MERGED)
+
+- **Status:** INTEGRATED / MERGED on `main` as software (merge commit `ba6445f697077135a9bca53894b74aef34d7381c`, certified feature HEAD `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`, merged `2026-12-20T16:12:28Z`).
+- **Independent certification:** DeepSeek independent certification passed — SECURITY PASS, CORRECTNESS PASS, TEST COVERAGE PASS, REGRESSION SAFETY PASS, CI ENFORCEMENT PASS, MERGE READINESS APPROVE.
+- **CI evidence:** PR run `50642828078` PASS on exact certified HEAD; post-merge `main` run `50648664175` PASS on merge commit.
+- **Integrated scope:** assignment policy and course routing; Phase 22/23/26 pipeline alignment; announcement monitoring, scheduling, lifecycle verification, and write-ledger protections; historical-clock production transport isolation; mandatory safety tests integrated into CI; Phase 23/26 generated artifacts reconciled; local `main` and `origin/main` synchronized at merge.
+- **Release record:** `docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md`.
+- **Software integration is not production publishing:** no real Canvas announcements or assignments were published during the release mission; live Canvas calls and Canvas mutations were 0. Actual production publishing remains a separate owner-approved workflow. Phase 27/28/29 and unrelated Canvas phases are not marked complete by this integration.
+
 ### Mac / Appearance — foundation (planning)
 
 - Wallpaper/photo curator foundation stack (validators, schemas, dry-run helpers)
@@ -149,6 +158,8 @@ Closure: `docs/teacher-workstation-foundation-v0.md`
 | **3D Builder Workshop Agent** | Separate sub-agent for classroom objects | `3d-agent/` readiness parked |
 | **Canvas Manual Restart** | Bounded manual export when explicitly reopened | Frozen — stop marker |
 | **Integration and Automation Layer** | Permissioned connectors when approved | All blocked — last stage |
+
+**Canvas status boundary after PR #507:** Announcement and assignment software infrastructure is INTEGRATED / MERGED on `main` (merge `ba6445f697077135a9bca53894b74aef34d7381c`; certified `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`; independent DeepSeek certification passed; CI runs `50642828078` and `50648664175` PASS). PR #507 did not perform live Canvas calls or mutations and did not publish real announcements or assignments. Phase 27 operational validation, Phase 28 controlled write pilot, Phase 29 final polish, production Canvas publishing, and future enhancements remain separate and approval-gated; they are not marked complete here.
 
 ---
 
@@ -554,6 +565,14 @@ Status: PLANNED
 ### Program C — Canvas Manual Restart (Frozen)
 
 **Status: FROZEN — do not start by default.** Canvas LLM remains stopped until Owen explicitly supersedes the stop marker.
+
+**PR #507 status note (2026-12-20):** Canvas announcement and assignment software
+infrastructure is INTEGRATED / MERGED on `main` via PR #507 (see
+`docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md`).
+That software integration did not publish real Canvas announcements or
+assignments and does not authorize the live production sequences below. This
+historical frozen manual-restart plan and the stop marker for live production
+work remain in force.
 
 Evidence: `docs/canvas-llm-stop-marker-curriculum-builder-return.md` — stop marker active, default next PR blocked.
 
@@ -1002,7 +1021,7 @@ Alternate tracks remain approval-gated per `docs/implementation-approval-gate.md
 | Curriculum Builder Production Registry Planning | CB-PROD-PLAN | planning brief complete | `reviewed` | Level 2 review 2026-07-02; `docs/proposals/lane-reviews/curriculum-builder-production-registry-planning-lane-discovery-review.md` |
 | Curriculum Builder Registry Hardening | CB-REG-HARDEN | hardening bundle complete | `reviewed` | Level 2 review 2026-07-02; `docs/proposals/lane-reviews/curriculum-builder-registry-hardening-lane-discovery-review.md` |
 | Curriculum Builder v1 (registry/contracts) | A | Phase 2 foundation complete | `in_progress` | Registry v0.2 lane reviewed; production planning complete; renderers/generation/integrations remain approval-gated |
-| Canvas LLM | C | frozen/stopped | `in_progress` | Stop marker active |
+| Canvas LLM | C | announcement/assignment infrastructure INTEGRATED / MERGED via PR #507 (software only; no live production publishing); legacy planning foundation frozen/stopped | `in_progress` | PR #507 merge `ba6445f697077135a9bca53894b74aef34d7381c`, certified `3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`; independent DeepSeek certification passed; CI `50642828078` / `50648664175` PASS; Phase 27+ and production publishing remain separate approval-gated |
 
 **Rules:**
 
@@ -1033,6 +1052,7 @@ COMPLETE:
   Repo-wide AGENTS.md governance rules (global guidance — not implementation approval)
   Three-Level Discovery Governance (operating modes + proposal ledger schema)
   A4–A7 Curriculum Builder metadata contract schemas (read-only)
+  PR #507 Canvas announcement/assignment infrastructure integrated (software only; no live production publishing)
 
 NOW (autonomous pattern when authorized):
   Production registry workflow or real-metadata intake (approval-gated)
@@ -1046,7 +1066,7 @@ THEN (mixed approval):
 LATER (approval-gated):
   G1 Lovable Classroom App Builder
   J* 3D Builder Workshop Agent
-  C* Canvas LLM restart (explicit unfreeze)
+  C* Canvas live production publishing / restart (explicit approval; PR #507 software is integrated)
   G* Drive/Gmail/Canvas API/OAuth integrations
   I2 System Updater approved maintenance
 ```
@@ -1081,6 +1101,8 @@ Permanent governance foundation is active:
 ## 13. Non-Activation Confirmation
 
 Documentation/status only. This master build roadmap is Markdown planning text. It does not activate lesson generation, real curriculum content, real review notes, student data, file scanning, folder crawling, indexing, OCR, embeddings, vector database, RAG, Canvas API, Google Drive API, OAuth, network calls, automation, background jobs, live integrations, Lovable connection, cloud AI API routing, Mac system setting changes, wallpaper changes, widget installation, shortcut installation, LLM installation, model downloads, API key setup, 3D file generation, STL/3MF export, slicer integration, printer integration, registry writes, contract writes, renderers, or runtime behavior.
+
+PR #507 status updates are documentation/status only and do not authorize live Canvas production publishing or any Canvas mutation.
 
 **Implementation does not proceed automatically from this audit.**
 

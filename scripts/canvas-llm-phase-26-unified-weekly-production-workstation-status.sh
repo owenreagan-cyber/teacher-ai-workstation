@@ -52,6 +52,33 @@ for f in \
   fi
 done
 
+integration_record="docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md"
+if [[ -f "${integration_record}" ]]; then
+  pass "${integration_record} exists"
+else
+  fail "${integration_record} missing"
+fi
+if grep -Fq -- "INTEGRATED / MERGED" "${integration_record}" 2>/dev/null; then
+  pass "PR #507 announcement/assignment integration status: INTEGRATED / MERGED (software only)"
+else
+  fail "PR #507 announcement/assignment integration status missing"
+fi
+if grep -Fq -- "ba6445f697077135a9bca53894b74aef34d7381c" "${integration_record}" 2>/dev/null; then
+  pass "PR #507 merge commit evidence recorded"
+else
+  fail "PR #507 merge commit evidence missing"
+fi
+if grep -Fq -- "50642828078" "${integration_record}" 2>/dev/null && grep -Fq -- "50648664175" "${integration_record}" 2>/dev/null; then
+  pass "PR #507 CI evidence recorded"
+else
+  fail "PR #507 CI evidence missing"
+fi
+if grep -Fq -- "No real Canvas announcements or assignments were published" "${integration_record}" 2>/dev/null; then
+  pass "PR #507 production publishing distinction: NOT PERFORMED"
+else
+  fail "PR #507 production publishing distinction missing"
+fi
+
 PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/teacher-ai-workstation-pycache" python3 -m py_compile \
   "$M" \
   "$V" \

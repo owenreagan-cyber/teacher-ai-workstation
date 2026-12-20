@@ -43,6 +43,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 WORKFLOW_PATH = (REPO_ROOT / "docs" / "programs" / "canvas-llm"
                  / "weekly-canvas-production-workflow-2026-2027.json")
+ROUTING_CONTRACT_PATH = (REPO_ROOT / "config" / "curriculum" / "canvas"
+                         / "assignment-routing-contract-2026-2027.json")
 
 AUTHORITY = "OWNER_APPROVED_POLICY"
 OWNER_IDENTITY = "Owen Reagan"
@@ -129,7 +131,9 @@ APPROVAL_FIELDS = (
 
 
 def normalize_kind(kind: str) -> str:
-    key = (kind or "").strip().lower().replace("-", "_")
+    if not isinstance(kind, str):
+        return ""
+    key = kind.strip().lower().replace("-", "_")
     return _ALIASES.get(key, key)
 
 
@@ -152,6 +156,27 @@ def approved_course_ids() -> frozenset[int]:
         except (KeyError, TypeError, ValueError):
             continue
     return frozenset(ids)
+
+
+@lru_cache(maxsize=1)
+def routing_contract() -> dict[str, Any]:
+    """Load the canonical owner-approved assignment routing contract."""
+    return json.loads(ROUTING_CONTRACT_PATH.read_text(encoding="utf-8"))
+
+
+def _course_routing(course_id: Any) -> dict[str, Any] | None:
+    try:
+        cid = int(course_id)
+    except (TypeError, ValueError):
+        return None
+    for course in (routing_contract().get("courses") or {}).values():
+        try:
+            if int(course.get("courseId")) == cid:
+                routing = course.get("routing")
+                return routing if isinstance(routing, dict) else {}
+        except (TypeError, ValueError):
+            continue
+    return None
 
 
 @lru_cache(maxsize=1)
@@ -180,16 +205,20 @@ def approved_instructional_dates() -> frozenset[str]:
     return frozenset(approved)
 
 
-def normalize_due_at(due_at: Any) -> tuple[str | None, list[str]]:
+def normalize_due_at(due_at: Any, *, now: datetime | None = None) -> tuple[str | None, list[str]]:
     """Validate and normalize an actual Canvas due_at timestamp.
 
-    Returns ``(canonical_etalocal_iso, errors)``. The timestamp must be an
+    Returns ``(canonical_et_local_iso, errors)``. The timestamp must be an
     explicit ISO-8601 datetime with a timezone, resolve to 23:59:00 in
-    America/New_York on an approved instructional date, and not rely on an
-    unresolvable DST fold. Canonical output is explicit America/New_York
+    America/New_York on an approved instructional date, not rely on an
+    unresolvable DST fold, and not be in the past relative to the supplied
+    timezone-aware write clock. Canonical output is explicit America/New_York
     offset (``-04:00`` or ``-05:00``).
     """
-    errors: list[str] = []
+    if now is None:
+        now = datetime.now(timezone.utc)
+    if not isinstance(now, datetime) or now.tzinfo is None:
+        return None, ["validation clock must be a timezone-aware datetime"]
     if not isinstance(due_at, str) or not due_at.strip():
         return None, ["due_at is required and must be a non-empty ISO timestamp"]
     text = due_at.strip()
@@ -245,7 +274,10 @@ def normalize_due_at(due_at: Any) -> tuple[str | None, list[str]]:
         return None, [
             "due_at date is outside the owner-approved 2026-2027 instructional calendar"
         ]
-    return local.replace(microsecond=0).isoformat(), []
+    canonical = local.replace(microsecond=0)
+    if canonical <= now.astimezone(tz):
+        return None, ["due_at is in the past relative to the write time"]
+    return canonical.isoformat(), []
 
 
 def assignment_course_binding_errors(
@@ -273,7 +305,7 @@ def assignment_course_binding_errors(
     canonical_kind = normalize_kind(kind) if kind else classify_assignment(
         title=title, group=group
     )
-    expected_group = default_group(canonical_kind)
+    expected_group = default_group(canonical_kind, course_id=course_id)
     if expected_group is not None and str(group or "") != str(expected_group):
         errors.append(
             f"assignment_group mismatch for {canonical_kind}: "
@@ -292,6 +324,7 @@ def validate_live_assignment_payload(
     *,
     assignment_kind: str | None = None,
     owner_approval: dict[str, Any] | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Validate the exact assignment payload destined for Canvas.
 
@@ -330,7 +363,12 @@ def validate_live_assignment_payload(
     if not isinstance(published, bool):
         blockers.append("settings:published must be a boolean")
 
-    canonical_kind = classify_assignment(title=title or "", group=group or "")
+    title_is_str = isinstance(title, str)
+    group_is_str = isinstance(group, str)
+    canonical_kind = (
+        classify_assignment(title=title, group=group)
+        if title_is_str or group_is_str else "unknown"
+    )
     if assignment_kind is not None:
         supplied = normalize_kind(assignment_kind)
         if supplied != canonical_kind:
@@ -341,26 +379,27 @@ def validate_live_assignment_payload(
     proposed = {
         "course": course_id,
         "kind": canonical_kind,
-        "title": title,
-        "assignment_group": group,
+        "title": title if title_is_str else "",
+        "assignment_group": group if group_is_str else "",
     }
     if not auto_prepare_allowed(
         canonical_kind,
         course=course_id,
-        group=group,
+        group=group if group_is_str else None,
         approval=owner_approval,
         proposed=proposed,
     ):
         blockers.append("assignment_policy")
-    for error in assignment_course_binding_errors(
-        title=title or "",
-        group=group or "",
-        course_id=course_id,
-        kind=canonical_kind,
-    ):
-        blockers.append(f"course_binding:{error}")
+    if title_is_str and group_is_str:
+        for error in assignment_course_binding_errors(
+            title=title,
+            group=group,
+            course_id=course_id,
+            kind=canonical_kind,
+        ):
+            blockers.append(f"course_binding:{error}")
 
-    canonical_due, due_errors = normalize_due_at(due_at)
+    canonical_due, due_errors = normalize_due_at(due_at, now=now)
     blockers.extend(f"settings:{e}" for e in due_errors)
 
     settings = {
@@ -418,9 +457,20 @@ def is_scoped_kind(kind: str) -> bool:
     return normalize_kind(kind) in _SCOPED_KINDS
 
 
-def default_group(kind: str) -> str | None:
-    """Canonical assignment group for a policy kind, when unambiguous."""
+def default_group(kind: str, *, course_id: int | None = None) -> str | None:
+    """Canonical assignment group for a policy kind, when unambiguous.
+
+    When ``course_id`` is supplied, the authoritative routing contract is
+    consulted first so History/Science chapter tests resolve to ``Assignments``
+    while Language Arts chapter tests resolve to ``Assessments``.
+    """
     normalized = normalize_kind(kind)
+    if course_id is not None:
+        routing = _course_routing(course_id)
+        if routing is not None:
+            entry = routing.get(normalized)
+            if isinstance(entry, dict) and entry.get("group"):
+                return entry["group"]
     spec = scoped_kind_spec(normalized)
     if spec:
         return spec.get("group")
@@ -459,9 +509,14 @@ def classify_assignment(
         if normalized and normalized != "assignment":
             return normalized
 
-    raw_title = (title or "").strip()
+    raw_title = title.strip() if isinstance(title, str) else ""
     title_l = raw_title.lower()
-    blob = " ".join(x for x in (title or "", source_rule or "") if x).lower()
+    blob = " ".join(
+        x for x in (
+            title if isinstance(title, str) else "",
+            source_rule if isinstance(source_rule, str) else "",
+        ) if x
+    ).lower()
 
     # Tests and assessments always classify first.
     if "written assessment" in blob or "math test" in blob:
@@ -503,7 +558,8 @@ def classify_assignment(
     if "classwork" in blob or "workbook" in blob or "comprehension" in blob \
             or "classroom practice" in blob or "practice" in blob:
         return "classwork"
-    if "homework" in blob or (group or "").lower() in {"homework", "homework/class work"}:
+    group_l = group.lower() if isinstance(group, str) else ""
+    if "homework" in blob or group_l in {"homework", "homework/class work"}:
         return "homework"
     if "review" in blob:
         return "review"

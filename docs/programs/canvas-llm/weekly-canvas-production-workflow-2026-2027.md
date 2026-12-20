@@ -345,7 +345,7 @@ Authority: `OWNER_APPROVED_POLICY` + `HISTORICAL_PRECEDENT`.
 - Title: `Shurley English Chapter N Test — {Weekday, Month D}`.
 - First notice + reminder. Include the concrete skill list only when it is supported by the approved source.
 - Do not expand unexplained pacing codes (`HG`, bare `N.M` beyond the approved translation).
-- Classroom Practice is an assignment, not an announcement trigger.
+- Classroom Practice is agenda-only (not a gradebook assignment and not an announcement trigger).
 
 ### 5.5 History and Science assessments
 
@@ -507,7 +507,7 @@ Math homework/classwork titles stay canonical and short. Put problem details (fo
 | Due time | 23:59 America/New_York |
 | Due date | Same calendar day as the instructional day |
 | Availability | No unlock/lock dates |
-| Published | Only after teacher approval; preparation itself does not publish |
+| Published | Preparation previews are not published; live assignment creation after teacher approval currently transmits `published=true` (teacher approval is the publication gate) |
 
 **Paper homework rule:** ordinary paper homework assigned on a school day is due that same day at 11:59 PM ET.
 

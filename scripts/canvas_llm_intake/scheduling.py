@@ -83,6 +83,34 @@ def _iso(dt: datetime | None) -> str | None:
 RELEASE_OBSERVATION_SOURCE = "CANVAS_POSTED_AT_TRANSITION"
 
 
+def authoritative_release_evidence_valid(
+    evidence: dict[str, Any] | None,
+    *,
+    announcement_id: int | str | None = None,
+    course_id: int | str | None = None,
+    title: str | None = None,
+) -> bool:
+    """Return True only for bound authoritative student-visibility evidence."""
+    if not isinstance(evidence, dict):
+        return False
+    if evidence.get("authoritative") is not True:
+        return False
+    if evidence.get("source") not in AUTHORITATIVE_RELEASE_SOURCES:
+        return False
+    ev_announcement = evidence.get("announcement_id")
+    ev_course = evidence.get("course_id")
+    if ev_announcement in (None, "") or ev_course in (None, ""):
+        return False
+    if announcement_id is not None and str(ev_announcement).strip() != str(announcement_id).strip():
+        return False
+    if course_id is not None and str(ev_course).strip() != str(course_id).strip():
+        return False
+    if title is not None and evidence.get("title") not in (None, ""):
+        if str(evidence.get("title")).strip() != str(title).strip():
+            return False
+    return True
+
+
 def observe_release(
     *,
     fresh_readback: bool,
@@ -171,6 +199,9 @@ def evaluate_announcement_lifecycle(
     cancelled: bool = False,
     authoritative_release_evidence: dict[str, Any] | None = None,
     in_admin_active_feed: bool | None = None,
+    announcement_id: int | str | None = None,
+    course_id: int | str | None = None,
+    title: str | None = None,
 ) -> dict[str, Any]:
     """Resolve the canonical lifecycle state with explicit evidence.
 
@@ -264,16 +295,23 @@ def evaluate_announcement_lifecycle(
     if not fresh_readback:
         return {"state": RELEASE_TIME_ELAPSED, "evidence": evidence}
 
-    source = (authoritative_release_evidence or {}).get("source")
-    authoritative = bool((authoritative_release_evidence or {}).get("authoritative"))
-    if authoritative and source in AUTHORITATIVE_RELEASE_SOURCES:
+    if authoritative_release_evidence_valid(
+        authoritative_release_evidence,
+        announcement_id=announcement_id,
+        course_id=course_id,
+        title=title,
+    ):
         return {"state": POSTED_VERIFIED,
                 "evidence": {**evidence,
                              "student_visibility_verified": True,
                              "release_evidence": authoritative_release_evidence}}
+    reason = "teacher/admin API cannot establish student visibility"
+    if authoritative_release_evidence is not None:
+        reason = "authoritative release evidence is not bound to this announcement"
     return {"state": DELIVERY_UNVERIFIED,
             "evidence": {**evidence,
-                         "reason": "teacher/admin API cannot establish student visibility"}}
+                         "reason": reason,
+                         "release_evidence_valid": False}}
 
 
 def can_transition_to_draft(*, is_announcement: bool, published: bool | None) -> bool:
@@ -344,9 +382,16 @@ def command_self_test() -> int:
     # Authoritative evidence.
     r = evaluate_announcement_lifecycle(
         now=now, published=True, delayed_post_at=past, fresh_readback=True,
+        announcement_id=1, course_id=26404,
+        authoritative_release_evidence={"authoritative": True,
+                                        "source": "student_visibility_confirmed",
+                                        "announcement_id": 1, "course_id": 26404})
+    assert r["state"] == POSTED_VERIFIED, r
+    unbound = evaluate_announcement_lifecycle(
+        now=now, published=True, delayed_post_at=past, fresh_readback=True,
         authoritative_release_evidence={"authoritative": True,
                                         "source": "student_visibility_confirmed"})
-    assert r["state"] == POSTED_VERIFIED, r
+    assert unbound["state"] == DELIVERY_UNVERIFIED, unbound
 
     # Failure states.
     assert evaluate_announcement_lifecycle(now=now, exists=False)["state"] == FAILED

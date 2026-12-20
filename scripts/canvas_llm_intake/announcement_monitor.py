@@ -108,6 +108,20 @@ def _state_error_record(message: str) -> dict[str, Any]:
     }
 
 
+def _has_authoritative_visibility_evidence(record: dict[str, Any]) -> bool:
+    if not isinstance(record, dict):
+        return False
+    ev = record.get("lifecycle_evidence")
+    if not isinstance(ev, dict) or ev.get("student_visibility_verified") is not True:
+        return False
+    return scheduling.authoritative_release_evidence_valid(
+        ev.get("release_evidence"),
+        announcement_id=record.get("announcement_id"),
+        course_id=record.get("course_id"),
+        title=record.get("title"),
+    )
+
+
 def _record_validation_error(record: Any) -> str | None:
     if not isinstance(record, dict):
         return "record is not a JSON object"
@@ -126,15 +140,27 @@ def _record_validation_error(record: Any) -> str | None:
         return "content_path must be a non-empty string"
     if "intended_delayed_post_at" not in record:
         return "missing intended_delayed_post_at"
-    release = record.get("intended_delayed_post_at")
-    if release is not None and _parse(release) is None:
+    release_raw = record.get("intended_delayed_post_at")
+    if not isinstance(release_raw, str) or _parse(release_raw) is None:
         return "intended_delayed_post_at is not a timezone-aware ISO timestamp"
+    release = _parse(release_raw)
     last = record.get("last_verified_at")
     if last is not None and _parse(last) is None:
         return "last_verified_at is not a timezone-aware ISO timestamp"
     state = record.get("lifecycle_state")
-    if state is not None and state not in scheduling.LIFECYCLE_STATES:
-        return f"unknown lifecycle_state {state!r}"
+    if state not in scheduling.LIFECYCLE_STATES:
+        return f"invalid lifecycle_state {state!r}"
+    ev = record.get("lifecycle_evidence")
+    if ev is not None and not isinstance(ev, dict):
+        return "lifecycle_evidence must be an object"
+    if state == scheduling.POSTED_VERIFIED:
+        if not _has_authoritative_visibility_evidence(record):
+            return "POSTED_VERIFIED lacks bound authoritative student-visibility evidence"
+        last_dt = _parse(last)
+        if last_dt is None:
+            return "POSTED_VERIFIED requires a last_verified_at timestamp"
+        if last_dt < release:
+            return "stale POSTED_VERIFIED verification predates intended release"
     return None
 
 
@@ -148,11 +174,20 @@ def _invalid_record_result(record: Any, reason: str) -> dict[str, Any]:
     base["verification_outcome"] = "UNKNOWN"
     base["alert"] = f"Invalid monitor record: {reason}"
     base["last_observed"] = {}
+    base["lifecycle_evidence"] = {}
+    base["publication_evidence"] = None
     base["evidence_limitations"] = [
         "Monitor record failed validation; no Canvas call was made."
     ]
     base["invalid_reason"] = reason
     return base
+
+
+def _normalize_record(record: Any) -> dict[str, Any]:
+    reason = _record_validation_error(record)
+    if reason is not None:
+        return _invalid_record_result(record, reason)
+    return dict(record)
 
 
 def load_records() -> list[dict[str, Any]]:
@@ -161,7 +196,7 @@ def load_records() -> list[dict[str, Any]]:
             data = json.loads(RECORDS_PATH.read_text())
             if not isinstance(data, list):
                 return [_state_error_record("records.json is not a JSON list")]
-            return data
+            return [_normalize_record(item) for item in data]
         records = default_records()
         save_records(records)
         return records
@@ -316,6 +351,8 @@ def verify_record(
     authoritative_release_evidence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
     live, errors, attempts = _fetch_with_retries(fetch, int(record["course_id"]),
                                                 record["announcement_id"])
     record = dict(record)
@@ -471,6 +508,9 @@ def verify_record(
         duplicate_identity=bool((duplicates or 0) > 1),
         identity_verified=identity_verified,
         authoritative_release_evidence=authoritative_release_evidence,
+        announcement_id=record.get("announcement_id"),
+        course_id=record.get("course_id"),
+        title=record.get("title"),
     )
     verification_outcome = result["state"]
     if result["state"] == scheduling.SCHEDULED_PENDING and not verification_errors:
@@ -568,11 +608,13 @@ def _release_observation(record: dict[str, Any]) -> dict[str, Any] | None:
     Historical evidence without explicit identity proof fails closed: a missing
     ``duplicate_check`` / ``duplicate_count`` is not treated as verified.
     """
+    if not isinstance(record, dict):
+        return None
     obs = record.get("publication_evidence")
     if isinstance(obs, dict) and "release_observed" in obs:
         return obs
-    ev = record.get("lifecycle_evidence") or {}
-    if not ev:
+    ev = record.get("lifecycle_evidence")
+    if not isinstance(ev, dict) or not ev:
         return None
     observed_at = _parse(record.get("last_verified_at")) or datetime.now(timezone.utc)
 
@@ -620,9 +662,8 @@ def _publication_status(record: dict[str, Any],
 
 
 def _visibility_status(record: dict[str, Any]) -> str:
-    ev = record.get("lifecycle_evidence") or {}
-    if record.get("lifecycle_state") == scheduling.POSTED_VERIFIED or \
-            ev.get("student_visibility_verified"):
+    if record.get("lifecycle_state") == scheduling.POSTED_VERIFIED and \
+            _has_authoritative_visibility_evidence(record):
         return "INDEPENDENTLY VERIFIED"
     return "NOT INDEPENDENTLY VERIFIED"
 
@@ -660,12 +701,15 @@ def _duplicate_status(record: dict[str, Any]) -> str:
 
 
 def render_status(snapshot: dict[str, Any]) -> str:
-    records = snapshot.get("records") or []
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    raw_records = snapshot.get("records")
+    if not isinstance(raw_records, list):
+        raw_records = [raw_records] if raw_records is not None else []
+    records = [_normalize_record(item) for item in raw_records]
     groups = {state: [] for state in scheduling.LIFECYCLE_STATES}
     upcoming = []
     for record in records:
-        if not isinstance(record, dict):
-            record = _invalid_record_result(record, "record is not an object")
         record.setdefault("title", "UNKNOWN")
         groups.setdefault(record.get("lifecycle_state"), []).append(record)
         release = _parse(record.get("intended_delayed_post_at"))
@@ -684,6 +728,9 @@ def render_status(snapshot: dict[str, Any]) -> str:
     if groups.get(scheduling.SCHEDULED_PENDING):
         for r in groups[scheduling.SCHEDULED_PENDING]:
             local = _parse(r.get("intended_delayed_post_at"))
+            if local is None:
+                lines.append(f"  {r['title']} — INVALID TIMESTAMP")
+                continue
             stamp = local.astimezone(ZoneInfo("America/New_York")).strftime(
                 "%b %d, %-I:%M %p ET")
             lines.append(f"  {r['title']} — {stamp}")
@@ -718,13 +765,17 @@ def render_status(snapshot: dict[str, Any]) -> str:
         lines.append(f"    Lifecycle: {record.get('lifecycle_state')}")
         lines.append(f"    Observed at: {record.get('last_verified_at') or 'never'}")
     last = max((r.get("last_verified_at") for r in records
-                if r.get("last_verified_at")), default=None)
+                if isinstance(r.get("last_verified_at"), str)
+                and _parse(r.get("last_verified_at")) is not None), default=None)
+    errors_list = snapshot.get("errors")
+    if not isinstance(errors_list, list):
+        errors_list = [str(errors_list)] if errors_list else []
     lines.extend([
         "",
         "LAST VERIFICATION",
         f"  Timestamp: {last or 'never'}",
-        f"  Canvas GET requests: {snapshot['get_count']}",
-        f"  Verification errors: {', '.join(snapshot['errors']) or 'none'}",
+        f"  Canvas GET requests: {snapshot.get('get_count', 0)}",
+        f"  Verification errors: {', '.join(str(e) for e in errors_list) or 'none'}",
         "",
         "CANVAS WRITES: 0",
     ])
@@ -742,10 +793,15 @@ def save_snapshot(snapshot: dict[str, Any]) -> None:
 
 
 def offline_status() -> dict[str, Any]:
-    records = load_records()
+    records = [_normalize_record(item) for item in load_records()]
+    errors = [
+        record.get("alert") for record in records
+        if record.get("invalid_reason")
+    ]
     return {"generated_at": datetime.now(timezone.utc).isoformat(),
             "records": records, "get_count": 0,
-            "skipped_due_to_cooldown_or_horizon": len(records), "errors": []}
+            "skipped_due_to_cooldown_or_horizon": len(records),
+            "errors": errors}
 
 
 def command_self_test() -> int:

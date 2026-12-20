@@ -1001,7 +1001,8 @@
         "requiresTeacherApproval": true,
         "requiresLiveReadback": true,
         "published": false,
-        "note": "Preparing a draft never publishes. Teacher approval and post-write live readback remain mandatory."
+        "note": "Preparing a draft never publishes. Live assignment creation after teacher approval currently transmits published=true; teacher approval and post-write live readback remain mandatory.",
+        "liveCreationPublished": true
       },
       "universalInvariants": {
         "pointsPossible": 100,

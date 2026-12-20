@@ -62,6 +62,15 @@ jobs:
           set -euo pipefail
           bash -n tests/canvas-llm-intake-test.sh
           bash -n tests/canvas-llm-deploy-test.sh
+          bash -n tests/canvas-llm-announcement-lifecycle-test.sh
+          bash -n tests/canvas-llm-announcement-monitor-test.sh
+          bash -n tests/canvas-llm-asap-scheduling-test.sh
+          bash -n tests/canvas-llm-canvas-readonly-announcements-test.sh
+          bash -n tests/canvas-llm-workflow-assignment-policy-test.sh
+          bash -n tests/canvas-llm-authorized-success-deployment-test.sh
+          bash -n tests/canvas-llm-live-canvas-transport-test.sh
+          bash -n tests/canvas-llm-live-q1w2-deployment-test.sh
+          bash -n tests/canvas-llm-weekly-guardrails-test.sh
           bash -n scripts/weekly-publisher-status.sh
           bash -n tests/weekly-publisher-status-test.sh
 
@@ -168,6 +177,28 @@ jobs:
           bash tests/canvas-llm-deploy-test.sh
           python3 tests/canvas-llm-phase-3-announcement-test.py
           python3 tests/canvas-llm-restricted-deployment-test.py
+
+      - name: Canvas announcement and assignment safety
+        run: |
+          set -euo pipefail
+          bash tests/canvas-llm-workflow-assignment-policy-test.sh
+          bash tests/canvas-llm-authorized-success-deployment-test.sh
+          bash tests/canvas-llm-announcement-monitor-test.sh
+          bash tests/canvas-llm-announcement-lifecycle-test.sh
+          bash tests/canvas-llm-asap-scheduling-test.sh
+          bash tests/canvas-llm-canvas-readonly-announcements-test.sh
+          python3 tests/canvas_llm_intake/test_announcement_pagination.py
+          bash tests/canvas-llm-live-canvas-transport-test.sh
+          bash tests/canvas-llm-live-q1w2-deployment-test.sh
+          python3 tests/canvas-llm-phase-3-math-translation-test.py
+          python3 tests/canvas-llm-phase-3-pacing-translation-test.py
+          python3 tests/canvas-llm-phase-3-reading-spelling-test.py
+          python3 tests/canvas-llm-phase-3-shurley-science-history-test.py
+          python3 tests/canvas-llm-reading-canonical-policy-test.py
+          bash tests/canvas-llm-weekly-guardrails-test.sh
+          bash tests/canvas-llm-homework-rules-test.sh
+          bash tests/canvas-llm-weekly-deployment-center-test.sh
+          bash tests/canvas-llm-phase-23-weekly-content-production-engine-test.sh
 
       - name: Live authorization
         run: python3 tests/canvas-live-authorization-test.py

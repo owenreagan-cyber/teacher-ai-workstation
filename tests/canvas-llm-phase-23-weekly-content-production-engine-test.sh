@@ -554,6 +554,19 @@ assert 'Study Guide' not in json.dumps(briefs)
 print('PASS C0P daily teacher brief packet serialization')
 print('PASS C0N announcement packet serialization')
 print('PASS C0M selection metadata propagation')
+# History/Science chapter tests use the contract group Assignments (not Assessments).
+for week_code, subject, title, date, test in (
+    ('Q3W1', 'history', 'HIST4: Chapter 3 Test', '2027-01-12', '3'),
+    ('Q2W4', 'science', 'SCI4: Chapter 1 Test', '2026-11-03', '1'),
+):
+    entries = [p23.PacingEntry(
+        date=date, weekday='Tuesday', subject=subject, title=title,
+        entry_type='test', test=test,
+    )]
+    drafts = p23.build_assignments(p23.canonical_week(week_code), entries)
+    assert len(drafts) == 1, (week_code, drafts)
+    assert drafts[0].title == title and drafts[0].group == 'Assignments', drafts[0]
+print('PASS History/Science chapter tests route to Assignments')
 PY
 
 echo "PASS: Canvas LLM Phase 23 weekly content production engine tests complete"

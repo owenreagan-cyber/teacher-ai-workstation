@@ -1002,8 +1002,8 @@ def _policy_filter_specs(specs):
             # Subject-scoped fallback only; never promote generic homework.
             if subject=='math': kind='math_homework' if role=='homework' else 'math_classwork'
             elif subject=='reading': kind='reading_homework' if role=='homework' else 'reading_classwork'
-        group=policy.default_group(kind)
         course=course_by_subject.get(subject)
+        group=policy.default_group(kind, course_id=course)
         if kind=='spelling_test':
             number=None
             import re as _re

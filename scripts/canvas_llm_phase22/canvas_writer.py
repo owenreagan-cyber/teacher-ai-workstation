@@ -448,6 +448,7 @@ def create_assignment_live(
     test_mode: bool = False,
     assignment_kind: str | None = None,
     owner_approval: dict | None = None,
+    now: Any | None = None,
 ) -> CanvasWriteResult:
     """Create a Canvas assignment through live API transport (ASSIGNMENT_CREATE)."""
     from scripts.canvas_llm_phase3 import assignment_policy as policy
@@ -468,6 +469,7 @@ def create_assignment_live(
         proposed_payload,
         assignment_kind=assignment_kind,
         owner_approval=owner_approval,
+        now=now,
     )
     if not validation["ok"]:
         return CanvasWriteResult(

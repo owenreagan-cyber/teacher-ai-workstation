@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import html as html_lib
+import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -14,14 +15,25 @@ KNOWN_CANVAS_ATTRS = ("data-api-endpoint", "data-api-returntype")
 _FILE_PATH_RE = re.compile(
     r"^/(?:courses/(?P<course>\d+)/)?files/(?P<file>\d+)(?:/.*)?$"
 )
-_TRUSTED_CANVAS_HOSTS = {"instructure.com", "localhost", "127.0.0.1"}
+_TRUSTED_CANVAS_HOSTS = frozenset({
+    "thalesacademy.instructure.com",
+    "canvas.instructure.com",
+})
 
 
 def _trusted_canvas_host(host: str | None) -> bool:
     normalized = (host or "").strip().lower().rstrip(".")
     if not normalized:
         return False
-    return normalized in _TRUSTED_CANVAS_HOSTS or normalized.endswith(".instructure.com")
+    trusted = set(_TRUSTED_CANVAS_HOSTS)
+    configured = urlsplit(os.environ.get("CANVAS_BASE_URL") or "").hostname
+    if configured:
+        trusted.add(configured.strip().lower().rstrip("."))
+    extra = os.environ.get("TAW_CANVAS_TRUSTED_HOSTS") or ""
+    for item in extra.split(","):
+        if item.strip():
+            trusted.add(item.strip().lower().rstrip("."))
+    return normalized in trusted
 
 
 def _canonical_file_match(url: str):
@@ -30,7 +42,7 @@ def _canonical_file_match(url: str):
         return None
     parts = urlsplit(url)
     if parts.scheme or parts.netloc:
-        if parts.scheme.lower() not in ("http", "https"):
+        if parts.scheme.lower() != "https":
             return None
         if not _trusted_canvas_host(parts.hostname):
             return None
@@ -158,6 +170,50 @@ def build_status_record(
     }
 
 
+def validate_live_announcement_payload(live: Any) -> str | None:
+    """Return an error string when a Canvas announcement payload is malformed."""
+    if not isinstance(live, dict):
+        return "live announcement payload is not an object"
+    for field in ("title", "message", "delayed_post_at", "posted_at", "created_at"):
+        value = live.get(field)
+        if value is not None and not isinstance(value, str):
+            return f"live announcement field {field} has invalid type"
+    if not isinstance(live.get("published"), bool):
+        return "live announcement field published must be boolean"
+    for field in ("delayed_post_at", "posted_at", "created_at"):
+        value = live.get(field)
+        if value not in (None, "") and scheduling._parse(value) is None:
+            return f"live announcement field {field} is not a timezone-aware timestamp"
+    return None
+
+
+def _failed_verification_record(
+    record: dict[str, Any],
+    *,
+    now: datetime,
+    outcome: str,
+    detail: str,
+) -> dict[str, Any]:
+    record = dict(record)
+    record["last_verified_at"] = now.isoformat()
+    record["lifecycle_state"] = scheduling.FAILED
+    record["verification_outcome"] = outcome
+    record["alert"] = detail
+    record["evidence"] = {
+        "verification_error": detail,
+        "student_visibility_verified": False,
+        "release_observation": None,
+    }
+    record["checks"] = {
+        "scheduled_successfully": False,
+        "release_time_elapsed": False,
+        "canvas_release_confirmed": False,
+        "student_visibility_independently_confirmed": False,
+        "delivery_independently_verified": False,
+    }
+    return record
+
+
 def verify_scheduled_announcement(
     record: dict[str, Any],
     *,
@@ -170,13 +226,34 @@ def verify_scheduled_announcement(
 ) -> dict[str, Any]:
     """Fresh GET readback and lifecycle decision for one announcement."""
     now = now or datetime.now(timezone.utc)
-    live = fetch(int(record["course_id"]), record["announcement_id"])
+    if not isinstance(record, dict):
+        record = {}
+    record = dict(record)
+    if now.tzinfo is None:
+        return _failed_verification_record(
+            record, now=now.replace(tzinfo=timezone.utc),
+            outcome="INVALID_CLOCK", detail="verification clock must include a timezone",
+        )
+    try:
+        live = fetch(int(record["course_id"]), record["announcement_id"])
+    except Exception as exc:  # noqa: BLE001 - fail closed readback
+        return _failed_verification_record(
+            record, now=now, outcome="FETCH_FAILED",
+            detail=f"announcement GET failed: {type(exc).__name__}",
+        )
+    if live is not None:
+        payload_error = validate_live_announcement_payload(live)
+        if payload_error:
+            return _failed_verification_record(
+                record, now=now, outcome="INVALID_API_PAYLOAD", detail=payload_error,
+            )
     exists = live is not None
-    title_ok = exists and (live.get("title") or "") == record["title"]
+    title_ok = exists and (live.get("title") or "") == record.get("title")
+    local_html = local_html if isinstance(local_html, str) else ""
     content = (compare_announcement_html(
-        local_html, live.get("message") or "", course_id=int(record["course_id"]),
+        local_html, (live or {}).get("message") or "", course_id=int(record["course_id"]),
         required_file_ids=required_file_ids)
-        if exists else {"ok": False, "reasons": ["announcement missing"]})
+        if exists else {"ok": False, "reasons": ["announcement missing"], "live_file_ids": []})
 
     release = scheduling._parse(record.get("intended_delayed_post_at"))
     release_elapsed = bool(release and now >= release)
@@ -193,13 +270,15 @@ def verify_scheduled_announcement(
         content_matches=bool(title_ok and content["ok"]),
         identity_verified=bool(exists and title_ok),
         authoritative_release_evidence=authoritative_release_evidence,
+        announcement_id=record.get("announcement_id"),
+        course_id=record.get("course_id"),
+        title=record.get("title"),
     )
 
     state = result["state"]
     if release_elapsed and state in (scheduling.SCHEDULED_PENDING,):
         state = scheduling.RELEASE_TIME_ELAPSED
 
-    record = dict(record)
     record["last_verified_at"] = now.isoformat()
     record["lifecycle_state"] = state
     record["evidence"] = {
@@ -209,13 +288,19 @@ def verify_scheduled_announcement(
         "release_time_elapsed": release_elapsed,
         "resource_probe": resource_probe is not None,
     }
+    visibility_verified = bool(
+        state == scheduling.POSTED_VERIFIED
+        and result["evidence"].get("student_visibility_verified") is True
+    )
     record["checks"] = {
         "scheduled_successfully": bool(live and (live.get("delayed_post_at") or "") ==
                                       (record.get("intended_delayed_post_at") or "")),
         "release_time_elapsed": release_elapsed,
-        "canvas_release_confirmed": state == scheduling.POSTED_VERIFIED,
-        "student_visibility_independently_confirmed": state == scheduling.POSTED_VERIFIED,
-        "delivery_independently_verified": state == scheduling.POSTED_VERIFIED,
+        "canvas_release_confirmed": bool(
+            result["evidence"].get("release_observed")
+        ),
+        "student_visibility_independently_confirmed": visibility_verified,
+        "delivery_independently_verified": visibility_verified,
     }
     if resource_probe and content.get("live_file_ids"):
         record["evidence"]["resources_accessible"] = all(
@@ -259,6 +344,19 @@ def command_self_test() -> int:
     assert compare_announcement_html(
         relative, live_relative, course_id=26404, required_file_ids=["6120828"]
     )["ok"]
+    # HTTPS trusted hosts and configured tenant hosts pass; insecure/unknown do not.
+    for host in ("https://thalesacademy.instructure.com", "https://canvas.instructure.com"):
+        live_host = (f'<p><a href="{host}/courses/26404/files/6120828/download">PDF</a></p>')
+        assert compare_announcement_html(
+            relative, live_host, course_id=26404, required_file_ids=["6120828"]
+        )["ok"], host
+    for bad_host in ("http://canvas.instructure.com", "https://localhost",
+                     "https://127.0.0.1", "https://evil.instructure.com",
+                     "https://instructure.com"):
+        live_bad = f'<p><a href="{bad_host}/courses/26404/files/6120828/download">PDF</a></p>'
+        assert not compare_announcement_html(
+            relative, live_bad, course_id=26404, required_file_ids=["6120828"]
+        )["ok"], bad_host
 
     print("PASS announcement verification self-test")
     return 0

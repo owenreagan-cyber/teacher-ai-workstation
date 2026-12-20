@@ -370,6 +370,7 @@ def execute_live_deployment(
     test_mode: bool = False,
     assignment_specs: list[LiveAssignmentSpec] | None = None,
     client: Any | None = None,
+    now: Any | None = None,
 ) -> LiveDeploymentReport:
     report = LiveDeploymentReport(
         week_code=WEEK_CODE,
@@ -397,6 +398,45 @@ def execute_live_deployment(
     live_transport = transport.use_live_transport(test_mode=test_mode) or client is not None
     api_client = client or (transport.get_transport_client(test_mode=test_mode) if live_transport else None)
     specs = list(assignment_specs) if assignment_specs is not None else build_q1w2_assignment_specs()
+    if not specs:
+        report.blockers.append('no_assignment_specs')
+        return report
+
+    # Validate every assignment spec (context + exact payload policy) before
+    # the first Canvas write so a malformed spec cannot leave a partial page.
+    from scripts.canvas_llm_phase3 import assignment_policy as policy
+    preflight_blockers: list[str] = []
+    for spec in specs:
+        spec_title = compact(getattr(spec, 'title', ''))
+        try:
+            _validate_assignment_context(spec)
+        except Exception as exc:  # noqa: BLE001 - fail closed into report
+            preflight_blockers.append(
+                f'assignment_context:{spec_title}:{compact(type(exc).__name__ + ": " + str(exc))}'
+            )
+        validation = policy.validate_live_assignment_payload({
+            'course_id': getattr(spec, 'course_id', None),
+            'title': getattr(spec, 'title', None),
+            'description': getattr(spec, 'description', ''),
+            'assignment_group': getattr(spec, 'assignment_group', None),
+            'points_possible': getattr(spec, 'points', None),
+            'grading_type': getattr(spec, 'grading_type', None),
+            'submission_type': getattr(spec, 'submission_type', None),
+            'due_at': getattr(spec, 'due_at', ''),
+            'counts_toward_final_grade': getattr(spec, 'counts_toward_final_grade', None),
+            'published': True,
+        }, now=now)
+        if not validation['ok']:
+            if 'assignment_policy' in validation['blockers']:
+                preflight_blockers.append('assignment_policy')
+            for blocker in validation['blockers']:
+                if blocker != 'assignment_policy':
+                    preflight_blockers.append(
+                        f'assignment_settings:{spec_title}:{blocker}'
+                    )
+    if preflight_blockers:
+        report.blockers.extend(dict.fromkeys(preflight_blockers))
+        return report
 
     page_body = html_renderer.render_q1w2_weekly_agenda_html()
     _validate_operation('PAGE_CREATE')
@@ -466,6 +506,7 @@ def execute_live_deployment(
                 audit_log=audit_log,
                 client=api_client,
                 test_mode=test_mode,
+                now=now,
             )
             if assignment_result.write_status != 'WRITTEN':
                 report.blockers.extend(assignment_result.blockers or [f'assignment_write_blocked:{spec.title}'])

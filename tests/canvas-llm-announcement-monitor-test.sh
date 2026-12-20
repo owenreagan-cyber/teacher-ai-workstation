@@ -57,6 +57,14 @@ def listing_for(records):
         by_course.setdefault(rec["course_id"], []).append(target_row(rec))
     return lambda cid: by_course.get(cid, [])
 
+bound_evidence = {
+    "authoritative": True,
+    "source": "student_visibility_confirmed",
+    "announcement_id": reading["announcement_id"],
+    "course_id": reading["course_id"],
+    "title": reading["title"],
+}
+
 def live_ok(cid, aid):
     return {"title": reading["title"], "message": local, "published": True,
             "delayed_post_at": reading["intended_delayed_post_at"],
@@ -225,6 +233,9 @@ for bad_payload in (
     {"title": reading["title"], "message": local, "published": True,
      "delayed_post_at": "2026-11-15T21:00:00",
      "posted_at": "2026-11-15T21:00:01Z", "created_at": reading["created_at"]},
+    {"title": reading["title"], "message": local, "published": "true",
+     "delayed_post_at": reading["intended_delayed_post_at"],
+     "posted_at": "2026-11-15T21:00:01Z", "created_at": reading["created_at"]},
 ):
     snap = mon.run_monitor([reading], fetch=lambda cid, aid, p=bad_payload: p,
                            list_announcements=inventory([target_row()]), now=LATER)
@@ -259,8 +270,70 @@ with tempfile.TemporaryDirectory() as tmp:
             assert failed_snap["records"][0]["lifecycle_state"] == scheduling.FAILED
             assert failed_snap["records"][0]["verification_outcome"] == "UNKNOWN"
             assert failed_snap["errors"]
+        # Non-object record entries fail closed and render without crashing.
+        corrupt.write_text("[1]")
+        loaded = mon.load_records()
+        assert loaded and loaded[0]["lifecycle_state"] == scheduling.FAILED
+        assert loaded[0]["verification_outcome"] == "UNKNOWN"
+        rendered = mon.render_status(mon.offline_status())
+        assert "INVALID RECORD" in rendered or "Invalid monitor record" in rendered
+        failed_snap = mon.run_monitor(loaded, fetch=lambda cid, aid: None, now=LATER)
+        assert failed_snap["records"][0]["lifecycle_state"] == scheduling.FAILED
+        assert failed_snap["get_count"] == 0
+        # Malformed pending timestamp in a saved record must not crash rendering.
+        invalid_pending = dict(reading, lifecycle_state=scheduling.SCHEDULED_PENDING,
+                               intended_delayed_post_at="not-a-date")
+        corrupt.write_text(json.dumps([invalid_pending]))
+        loaded = mon.load_records()
+        assert loaded[0]["lifecycle_state"] == scheduling.FAILED
+        rendered = mon.render_status(mon.offline_status())
+        assert "Invalid monitor record" in rendered
+        rendered_direct = mon.render_status({"records": [invalid_pending],
+                                              "get_count": 0, "errors": []})
+        assert "Invalid monitor record" in rendered_direct
     finally:
         mon.RECORDS_PATH = original_records_path
+
+# Missing local content fails closed without crashing.
+missing_content = dict(reading, content_path=str(Path(reading["content_path"]).parent / "missing.html"))
+snap = mon.run_monitor([missing_content], fetch=released_fetch, now=LATER,
+                       list_announcements=inventory([target_row()]))
+checked = snap["records"][0]
+assert checked["lifecycle_state"] == scheduling.FAILED
+assert checked["verification_outcome"] == "CONTENT_UNREADABLE"
+
+# Forged/stale POSTED_VERIFIED labels cannot claim independently verified visibility.
+forged = dict(
+    reading,
+    lifecycle_state=scheduling.POSTED_VERIFIED,
+    last_verified_at="2026-11-15T23:00:00Z",
+    lifecycle_evidence={},
+)
+assert mon._normalize_record(forged)["lifecycle_state"] == scheduling.FAILED
+assert "Student visibility: NOT INDEPENDENTLY VERIFIED" in mon.render_status(
+    {"records": [forged], "get_count": 0, "errors": []}
+)
+forged_flag = dict(forged, lifecycle_evidence={"student_visibility_verified": True})
+assert mon._normalize_record(forged_flag)["lifecycle_state"] == scheduling.FAILED
+assert mon._visibility_status(mon._normalize_record(forged_flag)) == "NOT INDEPENDENTLY VERIFIED"
+stale_evidence = {
+    "student_visibility_verified": True,
+    "release_evidence": dict(bound_evidence),
+}
+stale = dict(
+    reading,
+    lifecycle_state=scheduling.POSTED_VERIFIED,
+    last_verified_at="2020-01-01T00:00:00Z",
+    intended_delayed_post_at="2030-01-01T00:00:00Z",
+    lifecycle_evidence=stale_evidence,
+)
+normalized_stale = mon._normalize_record(stale)
+assert normalized_stale["lifecycle_state"] == scheduling.FAILED
+assert normalized_stale["verification_outcome"] == "UNKNOWN"
+assert "stale" in normalized_stale["alert"].lower() or "predates" in normalized_stale["alert"].lower()
+stale_snap = mon.run_monitor([stale], fetch=lambda cid, aid: released_fetch(cid, aid), now=LATER)
+assert stale_snap["records"][0]["lifecycle_state"] != scheduling.POSTED_VERIFIED
+assert stale_snap["get_count"] == 0
 
 # String ids are accepted; identity still requires exactly one intended row.
 snap = mon.run_monitor([reading], fetch=released_fetch, now=LATER,
@@ -330,14 +403,25 @@ assert checked["duplicate_check"]["status"] == "OK"
 assert checked["duplicate_check"]["identity_ok"] is False
 assert checked["lifecycle_evidence"]["release_observed"] is False
 
-# Authoritative evidence after release (identity verified).
+# Authoritative evidence after release must be bound to the exact announcement.
 snap = mon.run_monitor(
     [reading], fetch=released_fetch, now=LATER,
     list_announcements=inventory([target_row()]),
-    authoritative_release_evidence={"authoritative": True,
-                                    "source": "student_visibility_confirmed"})
+    authoritative_release_evidence=bound_evidence)
 assert snap["records"][0]["lifecycle_state"] == scheduling.POSTED_VERIFIED
 assert "Student visibility: INDEPENDENTLY VERIFIED" in mon.render_status(snap)
+for bad_evidence in (
+    {"authoritative": True, "source": "student_visibility_confirmed"},
+    dict(bound_evidence, announcement_id=999999),
+    dict(bound_evidence, course_id=26404),
+    dict(bound_evidence, authoritative=False),
+):
+    snap = mon.run_monitor(
+        [reading], fetch=released_fetch, now=LATER,
+        list_announcements=inventory([target_row()]),
+        authoritative_release_evidence=bad_evidence)
+    assert snap["records"][0]["lifecycle_state"] == scheduling.DELIVERY_UNVERIFIED, bad_evidence
+    assert "Student visibility: INDEPENDENTLY VERIFIED" not in mon.render_status(snap)
 
 # Exact GET accounting: success, 404, non-retryable, retryable, listing.
 def raising(exc):

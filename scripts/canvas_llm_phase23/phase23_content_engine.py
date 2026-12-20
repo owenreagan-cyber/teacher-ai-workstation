@@ -1109,7 +1109,7 @@ def build_assignments(week: InstructionalWeek, entries: list[PacingEntry]) -> li
         title = spec["title"]
         kind = policy.classify_assignment(title=title)
         course = course_by_subject.get(entry.subject)
-        group = policy.default_group(kind)
+        group = policy.default_group(kind, course_id=course)
         # Defense in depth: canonical policy gate even if a caller passes raw specs.
         if not policy.auto_prepare_allowed(kind, course=course, group=group):
             continue
@@ -1124,8 +1124,12 @@ def build_assignments(week: InstructionalWeek, entries: list[PacingEntry]) -> li
             body_text = f"Practice Lessons {practice_start} through {int(entry.test or 1) - 1}."
         due_fields = same_day_due_fields(entry.date)
         group_name = "Tests/Assessments" if meta.get("gradeCategory") == "assessment" else "Assignments"
-        if policy.is_scoped_kind(kind):
-            group_name = policy.default_group(kind) or group_name
+        routed_group = policy.default_group(kind, course_id=course)
+        if entry.subject in {"history", "science"} and routed_group:
+            # Authoritative routing contract: History/Science tests use Assignments.
+            group_name = routed_group
+        elif policy.is_scoped_kind(kind):
+            group_name = routed_group or group_name
         elif title.startswith(("RM4: Spelling Test", "ELA4A Spelling Test")):
             group_name = "Assessments"
         elif entry.subject in {"math", "reading"} and meta.get("gradeCategory") == "assessment":

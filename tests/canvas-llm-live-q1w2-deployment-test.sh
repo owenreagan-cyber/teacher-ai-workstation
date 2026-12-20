@@ -54,17 +54,17 @@ for day in ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'):
     assert day in html_body
 
 report = live.execute_live_deployment(approved=True, test_mode=True)
-assert report.page_status == 'CREATED'
-# Legacy Q1W2 harness uses non-canonical bare lesson titles; they fail closed.
+# Legacy Q1W2 harness uses non-canonical bare lesson titles; preflight validation
+# fails closed before any page or assignment write.
+assert report.page_status == 'PENDING'
 assert report.assignments_created == 0
-assert 'assignment_policy' in report.blockers
-assert not any(record.object_type == 'assignment' for record in report.records)
+assert 'assignment_policy' in report.blockers, report.blockers
+assert report.records == []
 assert report.verification == 'PENDING'
 assert report.audit == 'PENDING'
-
-page = transport.MOCK_LIVE_STORE['pages'][next(item.object_id for item in report.records if item.object_type == 'page')]
-assert page['front_page'] is True
-assert page['published'] is True
+assert transport.MOCK_LIVE_STORE['pages'] == {}
+assert transport.MOCK_LIVE_STORE['assignments'] == {}
+assert live.LIVE_CANVAS_STORE['announcements'] == {}
 
 math_route = routes.resolve_route('math', 'lesson')
 assert math_route.course_id == 26404
@@ -88,7 +88,7 @@ assert live.BLOCKED_OPERATIONS
 
 print('PASS connection')
 print('PASS duplicate scan')
-print('PASS page creation and front-page protection')
+print('PASS preflight rejects legacy specs before any page write')
 print('PASS legacy assignment policy rejection')
 print('PASS no legacy assignment writes')
 print('PASS announcement restrictions')

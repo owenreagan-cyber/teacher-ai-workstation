@@ -16,6 +16,7 @@ PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/teacher-ai-workstation-pycache" \
 
 python3 - <<'PY'
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path('.').resolve()))
@@ -26,6 +27,7 @@ from scripts.canvas_llm_phase3 import assignment_policy as policy
 from scripts.canvas_llm_intake import assignment_reconciliation as ar
 
 DUE = "2026-11-16T23:59:00-05:00"
+FIXTURE_NOW = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
 AUTHORIZED_SPECS = [
     live.LiveAssignmentSpec(
         "SM5: Lesson 49 Homework", 26404, "math", "Homework/Class Work",
@@ -144,7 +146,7 @@ def expected_payload(spec):
         "counts_toward_final_grade": spec.counts_toward_final_grade,
         "published": True,
     }
-    validation = policy.validate_live_assignment_payload(payload)
+    validation = policy.validate_live_assignment_payload(payload, now=FIXTURE_NOW)
     assert validation["ok"], (spec.title, validation["blockers"])
     return validation["normalized_payload"]
 
@@ -208,7 +210,8 @@ def build_proposals(specs=None):
 reset_stores()
 client = RecordingClient()
 report = live.execute_live_deployment(
-    approved=True, test_mode=True, assignment_specs=AUTHORIZED_SPECS, client=client,
+    approved=True, test_mode=True, assignment_specs=AUTHORIZED_SPECS,
+    client=client, now=FIXTURE_NOW,
 )
 assert report.page_status == "CREATED", report.to_dict()
 assert report.assignments_created == len(AUTHORIZED_SPECS) == 9
@@ -309,18 +312,31 @@ for invalid_due in ("", "not-a-date", "2020-01-01T23:59:00-05:00",
     ).create_assignment_live(
         course_id=26404, title="SM5: Lesson 49 Homework", description="x",
         assignment_group="Homework/Class Work", due_at=invalid_due,
-        approved=True, client=no_write, test_mode=True,
+        approved=True, client=no_write, test_mode=True, now=FIXTURE_NOW,
     )
     assert result.write_status == "BLOCKED", (invalid_due, result.to_dict())
 assert no_write.calls == 0
-print("PASS invalid due-time payload blocks with zero Canvas write attempts")
+# A past date relative to the injected write clock blocks with zero writes.
+past_clock = datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc)
+past_no_write = NoWriteClient()
+past_result = __import__(
+    "scripts.canvas_llm_phase22.canvas_writer", fromlist=["create_assignment_live"]
+).create_assignment_live(
+    course_id=26404, title="SM5: Lesson 49 Homework", description="x",
+    assignment_group="Homework/Class Work",
+    due_at="2026-11-16T23:59:00-05:00",
+    approved=True, client=past_no_write, test_mode=True, now=past_clock,
+)
+assert past_result.write_status == "BLOCKED", past_result.to_dict()
+assert past_no_write.calls == 0
+print("PASS invalid/past due-time payload blocks with zero Canvas write attempts")
 
 # --- 9. Partial failure -----------------------------------------------------
 reset_stores()
 partial_client = RecordingClient(fail_title="RM4: Mastery Test 6")
 partial = live.execute_live_deployment(
     approved=True, test_mode=True, assignment_specs=AUTHORIZED_SPECS,
-    client=partial_client,
+    client=partial_client, now=FIXTURE_NOW,
 )
 assert partial.page_status == "CREATED"
 assert partial.assignments_created == 6, partial.assignments_created
@@ -359,7 +375,8 @@ print("PASS interrupted-write reconciliation identifies 6 matches and 3 safe cre
 reset_stores()
 full_client = RecordingClient()
 full = live.execute_live_deployment(
-    approved=True, test_mode=True, assignment_specs=AUTHORIZED_SPECS, client=full_client,
+    approved=True, test_mode=True, assignment_specs=AUTHORIZED_SPECS,
+    client=full_client, now=FIXTURE_NOW,
 )
 assert full.verification == "PASS" and full.assignments_created == 9
 before_ids = sorted(transport.MOCK_LIVE_STORE["assignments"].keys())
@@ -385,6 +402,59 @@ assert update_report["canvas_writes"] == 0
 assert transport.MOCK_LIVE_STORE["assignments"][first_key]["due_at"] == mutated_due
 assert any(action.startswith("UPDATE ") for action in update_report["pending_actions"])
 print("PASS idempotent rerun has zero creates/updates and UPDATE_REQUIRED is read-only")
+
+# --- 12. Preflight atomicity: malformed/empty specs cause zero page writes ---
+reset_stores()
+empty_client = RecordingClient()
+empty_report = live.execute_live_deployment(
+    approved=True, test_mode=True, assignment_specs=[], client=empty_client,
+    now=FIXTURE_NOW,
+)
+assert empty_report.page_status == "PENDING"
+assert empty_report.assignments_created == 0
+assert "no_assignment_specs" in empty_report.blockers
+assert empty_client.calls == []
+assert transport.MOCK_LIVE_STORE["pages"] == {}
+assert transport.MOCK_LIVE_STORE["assignments"] == {}
+print("PASS empty assignment specs are rejected before any write")
+
+reset_stores()
+bad_spec_client = RecordingClient()
+bad_spec = live.LiveAssignmentSpec(
+    "SM5: Lesson 49 Homework", 26442, "math", "Homework/Class Work",
+    "wrong course", due_at="2026-11-16T23:59:00-05:00",
+    counts_toward_final_grade=True,
+)
+bad_spec_report = live.execute_live_deployment(
+    approved=True, test_mode=True, assignment_specs=[AUTHORIZED_SPECS[0], bad_spec],
+    client=bad_spec_client, now=FIXTURE_NOW,
+)
+assert bad_spec_report.page_status == "PENDING"
+assert bad_spec_report.assignments_created == 0
+assert bad_spec_report.verification == "PENDING"
+assert bad_spec_report.blockers
+assert bad_spec_client.calls == []
+assert transport.MOCK_LIVE_STORE["pages"] == {}
+assert transport.MOCK_LIVE_STORE["assignments"] == {}
+print("PASS malformed assignment spec blocks before page creation (no partial writes)")
+
+reset_stores()
+past_spec_client = RecordingClient()
+past_spec = live.LiveAssignmentSpec(
+    "SM5: Lesson 49 Homework", 26404, "math", "Homework/Class Work",
+    "past due", due_at="2026-09-08T23:59:00-04:00",
+    counts_toward_final_grade=True,
+)
+past_spec_report = live.execute_live_deployment(
+    approved=True, test_mode=True, assignment_specs=[past_spec],
+    client=past_spec_client, now=FIXTURE_NOW,
+)
+assert past_spec_report.page_status == "PENDING"
+assert past_spec_report.blockers
+assert past_spec_client.calls == []
+assert transport.MOCK_LIVE_STORE["pages"] == {}
+assert transport.MOCK_LIVE_STORE["assignments"] == {}
+print("PASS malformed/past-due spec blocks before page creation (no partial writes)")
 
 print("PASS authorized-success deployment fixture complete")
 PY

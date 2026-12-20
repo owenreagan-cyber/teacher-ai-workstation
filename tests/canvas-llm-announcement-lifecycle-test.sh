@@ -48,10 +48,15 @@ assert s["evidence"]["admin_feed_is_visibility_proof"] is False
 assert state(published=True, delayed_post_at=PAST, fresh_readback=False) == sched.RELEASE_TIME_ELAPSED
 # Fresh readback with insufficient evidence.
 assert state(published=True, delayed_post_at=PAST, fresh_readback=True) == sched.DELIVERY_UNVERIFIED
-# Authoritative evidence.
+# Authoritative evidence must be bound to the announcement/course.
 assert state(published=True, delayed_post_at=PAST, fresh_readback=True,
              authoritative_release_evidence={"authoritative": True,
-                                             "source": "student_visibility_confirmed"}) == sched.POSTED_VERIFIED
+                                             "source": "student_visibility_confirmed"}) == sched.DELIVERY_UNVERIFIED
+assert state(published=True, delayed_post_at=PAST, fresh_readback=True,
+             authoritative_release_evidence={"authoritative": True,
+                                             "source": "student_visibility_confirmed",
+                                             "announcement_id": 1,
+                                             "course_id": 26404}) == sched.POSTED_VERIFIED
 # Missing / drift / duplicate.
 assert state(exists=False) == sched.FAILED
 assert state(content_matches=False) == sched.FAILED
@@ -112,7 +117,67 @@ after = verify.verify_scheduled_announcement(
     now=datetime(2026, 11, 15, 23, 0, tzinfo=timezone.utc),
     authoritative_release_evidence={"authoritative": True,
                                     "source": "student_visibility_confirmed"})
+assert after["lifecycle_state"] == sched.DELIVERY_UNVERIFIED
+assert after["checks"]["student_visibility_independently_confirmed"] is False
+for bad_evidence in (
+    {"authoritative": True, "source": "student_visibility_confirmed",
+     "announcement_id": 999999, "course_id": record["course_id"]},
+    {"authoritative": True, "source": "student_visibility_confirmed",
+     "announcement_id": record["announcement_id"], "course_id": 26442},
+    {"authoritative": False, "source": "student_visibility_confirmed",
+     "announcement_id": record["announcement_id"], "course_id": record["course_id"]},
+    {"authoritative": True, "source": "made_up_source",
+     "announcement_id": record["announcement_id"], "course_id": record["course_id"]},
+):
+    failed = verify.verify_scheduled_announcement(
+        record, fetch=lambda cid, aid: released, local_html=local,
+        now=datetime(2026, 11, 15, 23, 0, tzinfo=timezone.utc),
+        authoritative_release_evidence=bad_evidence)
+    assert failed["lifecycle_state"] == sched.DELIVERY_UNVERIFIED, bad_evidence
+    assert failed["checks"]["student_visibility_independently_confirmed"] is False
+after = verify.verify_scheduled_announcement(
+    record, fetch=lambda cid, aid: released, local_html=local,
+    now=datetime(2026, 11, 15, 23, 0, tzinfo=timezone.utc),
+    authoritative_release_evidence={"authoritative": True,
+                                    "source": "student_visibility_confirmed",
+                                    "announcement_id": record["announcement_id"],
+                                    "course_id": record["course_id"],
+                                    "title": record["title"]})
 assert after["lifecycle_state"] == sched.POSTED_VERIFIED
+assert after["checks"]["student_visibility_independently_confirmed"] is True
+
+# Malformed live payloads fail closed in scheduled verification (no crash/success).
+for bad_live in (
+    "oops",
+    ["x"],
+    {"title": record["title"], "message": 123, "published": True,
+     "delayed_post_at": FUTURE, "posted_at": "2026-11-15T11:00:00Z",
+     "created_at": "2026-11-15T11:00:00Z"},
+    {"title": record["title"], "message": local, "published": "true",
+     "delayed_post_at": FUTURE, "posted_at": "2026-11-15T11:00:00Z",
+     "created_at": "2026-11-15T11:00:00Z"},
+    {"title": record["title"], "message": local, "published": True,
+     "delayed_post_at": "2026-11-15T21:00:00",
+     "posted_at": "2026-11-15T21:00:01Z", "created_at": "2026-11-15T16:00:00Z"},
+):
+    failed = verify.verify_scheduled_announcement(
+        record, fetch=lambda cid, aid, payload=bad_live: payload,
+        local_html=local, now=datetime(2026, 11, 15, 23, 0, tzinfo=timezone.utc))
+    assert failed["lifecycle_state"] == sched.FAILED, bad_live
+    assert failed["checks"]["canvas_release_confirmed"] is False
+    assert failed["checks"]["student_visibility_independently_confirmed"] is False
+
+# Malformed lifecycle timestamps fail closed without raising.
+for bad_ts in (
+    {"delayed_post_at": "2026-11-15T21:00:00"},
+    {"delayed_post_at": FUTURE, "posted_at": "2026-11-15T21:00:01",
+     "created_at": "2026-11-15T16:00:00Z"},
+    {"delayed_post_at": "not-a-timestamp"},
+):
+    result = sched.evaluate_announcement_lifecycle(
+        now=datetime(2026, 11, 15, 23, 0, tzinfo=timezone.utc),
+        published=True, fresh_readback=True, content_matches=True, **bad_ts)
+    assert result["state"] == sched.FAILED, (bad_ts, result)
 
 # Release observation: Canvas's posted_at transition is publication evidence.
 CREATED = "2026-11-15T16:19:40Z"

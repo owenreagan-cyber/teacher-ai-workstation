@@ -19,6 +19,7 @@ python3 -m scripts.canvas_llm_phase3.pacing_routing
 python3 - <<'PY'
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path('.').resolve()))
@@ -110,6 +111,28 @@ assert policy.classify_assignment(title='MATH THNK') == 'unknown'
 assert policy.classify_assignment(title='THNK READING') == 'unknown'
 assert policy.classify_assignment(title='Craft') == 'unknown'
 assert policy.auto_prepare_allowed('unknown') is False
+
+# History/Science chapter tests route to Assignments per the routing contract.
+assert policy.classify_assignment(title='HIST4: Chapter 3 Test') == 'chapter_test'
+assert policy.classify_assignment(title='SCI4: Chapter 1 Test') == 'chapter_test'
+assert policy.classify_assignment(title='ELA4: Chapter 7 Test') == 'chapter_test'
+assert policy.default_group('chapter_test', course_id=28165) == 'Assignments'
+assert policy.default_group('chapter_test', course_id=28166) == 'Assignments'
+assert policy.default_group('chapter_test', course_id=28171) == 'Assessments'
+assert policy.default_group('unit_test', course_id=28165) == 'Assignments'
+assert policy.default_group('unit_test', course_id=28166) == 'Assignments'
+assert policy.assignment_course_binding_errors(
+    title='HIST4: Chapter 3 Test', group='Assignments', course_id=28165,
+    kind='chapter_test') == []
+assert policy.assignment_course_binding_errors(
+    title='SCI4: Chapter 1 Test', group='Assignments', course_id=28166,
+    kind='chapter_test') == []
+assert policy.assignment_course_binding_errors(
+    title='HIST4: Chapter 3 Test', group='Assessments', course_id=28165,
+    kind='chapter_test')
+assert policy.assignment_course_binding_errors(
+    title='SCI4: Chapter 1 Test', group='Assessments', course_id=28166,
+    kind='chapter_test')
 
 # Subject protection: History stays inactive in Q2; Science is not broadened.
 from scripts.canvas_llm_intake import constants as intake_constants
@@ -326,9 +349,11 @@ assert any('Spelling Test' in d.title for d in drafts)
 
 # ----------------------------------------------------- entrypoint 3: writer
 VALID_DUE = '2026-11-16T23:59:00-05:00'
+FIXTURE_NOW = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
 homework = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Homework', description='#12-30 evens',
     assignment_group='Homework/Class Work', due_at=VALID_DUE, approved=False,
+    now=FIXTURE_NOW,
 )
 assert 'assignment_policy' not in homework.blockers, homework.blockers
 assert 'settings:' not in ' '.join(homework.blockers), homework.blockers
@@ -336,18 +361,19 @@ assert 'teacher_approval_missing' in homework.blockers, homework.blockers
 blocked = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Quiz', description='x',
     assignment_group='Homework/Class Work', due_at=VALID_DUE, approved=False,
+    now=FIXTURE_NOW,
 )
 assert 'assignment_policy' in blocked.blockers, blocked.blockers
 bad_settings = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Homework', description='x',
     assignment_group='Homework/Class Work', points=50,
-    due_at=VALID_DUE, approved=False,
+    due_at=VALID_DUE, approved=False, now=FIXTURE_NOW,
 )
 assert any('settings:' in b for b in bad_settings.blockers), bad_settings.blockers
 allowed = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Written Assessment 99', description='x',
     assignment_group='Written Assessments',
-    due_at='2026-11-19T23:59:00-05:00', approved=False,
+    due_at='2026-11-19T23:59:00-05:00', approved=False, now=FIXTURE_NOW,
 )
 assert 'assignment_policy' not in allowed.blockers, allowed.blockers
 assert 'settings:' not in ' '.join(allowed.blockers), allowed.blockers
@@ -355,26 +381,35 @@ assert 'settings:' not in ' '.join(allowed.blockers), allowed.blockers
 # ------------------------------------------------- actual payload validation
 class NoWriteClient:
     transport = 'mock'
+    def __init__(self):
+        self.calls = 0
     def create_assignment(self, *args, **kwargs):
+        self.calls += 1
         raise AssertionError('invalid payload must not reach Canvas write transport')
 
 invalid_cases = [
-    dict(due_at=''),
-    dict(due_at='not-a-date'),
-    dict(due_at='2020-01-01T23:59:00-05:00'),
-    dict(due_at='2026-11-17T23:59:00-08:00'),
-    dict(due_at='2026-11-17T23:59:00'),
-    dict(due_at='2026-11-22T23:59:00-05:00'),  # weekend, outside instructional calendar
-    dict(due_at='2026-11-16T23:58:00-05:00'),
+    (dict(due_at=''), FIXTURE_NOW),
+    (dict(due_at='not-a-date'), FIXTURE_NOW),
+    (dict(due_at='2020-01-01T23:59:00-05:00'), FIXTURE_NOW),
+    (dict(due_at='2026-11-17T23:59:00-08:00'), FIXTURE_NOW),
+    (dict(due_at='2026-11-17T23:59:00'), FIXTURE_NOW),
+    (dict(due_at='2026-11-22T23:59:00-05:00'), FIXTURE_NOW),  # weekend, outside calendar
+    (dict(due_at='2026-11-16T23:58:00-05:00'), FIXTURE_NOW),
+    # Approved-calendar dates that are already past at write time must block.
+    (dict(due_at='2026-11-16T23:59:00-05:00'),
+     datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc)),
+    (dict(due_at='2026-09-08T23:59:00-04:00'), FIXTURE_NOW),
 ]
-for case in invalid_cases:
+for case, clock in invalid_cases:
+    no_write = NoWriteClient()
     result = canvas_writer.create_assignment_live(
         course_id=26404, title='SM5: Lesson 49 Homework', description='x',
         assignment_group='Homework/Class Work', approved=True,
-        client=NoWriteClient(), test_mode=True, **case,
+        client=no_write, test_mode=True, now=clock, **case,
     )
     assert result.write_status == 'BLOCKED', (case, result.to_dict())
     assert any(b.startswith('settings:') for b in result.blockers), (case, result.blockers)
+    assert no_write.calls == 0, (case, no_write.calls)
 
 for label, kwargs in (
     ('kind_override_conflict', dict(
@@ -388,14 +423,22 @@ for label, kwargs in (
         assignment_group='Assessments')),
     ('missing_due', dict(due_at='')),
     ('bad_settings_submission', dict(submission_type='online_url')),
+    ('malformed_title_int', dict(title=123)),
+    ('malformed_title_none', dict(title=None)),
+    ('malformed_group_list', dict(assignment_group=['Homework/Class Work'])),
+    ('malformed_group_int', dict(assignment_group=42)),
+    ('malformed_description_dict', dict(description={'text': 'x'})),
 ):
+    no_write = NoWriteClient()
     base = dict(course_id=26404, title='SM5: Lesson 49 Homework', description='x',
                 assignment_group='Homework/Class Work', due_at=VALID_DUE,
-                approved=True, client=NoWriteClient(), test_mode=True)
+                approved=True, client=no_write, test_mode=True, now=FIXTURE_NOW)
     base.update(kwargs)
     result = canvas_writer.create_assignment_live(**base)
     assert result.write_status == 'BLOCKED', (label, result.to_dict())
     assert result.blockers, (label, result.blockers)
+    assert no_write.calls == 0, (label, no_write.calls)
+
 
 # Valid payload is normalized and the exact transmitted values match the validated payload.
 from scripts.canvas_llm_phase22 import canvas_connection_manager as transport_mod
@@ -414,18 +457,18 @@ valid_payload = {
     'due_at': '2026-11-16T23:59:00-05:00', 'counts_toward_final_grade': True,
     'published': True,
 }
-validated = policy.validate_live_assignment_payload(valid_payload)
+validated = policy.validate_live_assignment_payload(valid_payload, now=FIXTURE_NOW)
 assert validated['ok'], validated
 assert validated['normalized_payload']['due_at'] == '2026-11-16T23:59:00-05:00'
 # Explicit UTC representation of the exact 23:59 ET instant normalizes to ET.
 utc_validated = policy.validate_live_assignment_payload(dict(
-    valid_payload, due_at='2026-11-17T04:59:00Z'))
+    valid_payload, due_at='2026-11-17T04:59:00Z'), now=FIXTURE_NOW)
 assert utc_validated['ok'], utc_validated
 assert utc_validated['normalized_payload']['due_at'] == '2026-11-16T23:59:00-05:00'
 valid_result = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Homework', description='#12-30 evens',
     assignment_group='Homework/Class Work', due_at='2026-11-16T23:59:00-05:00',
-    approved=True, client=client, test_mode=True,
+    approved=True, client=client, test_mode=True, now=FIXTURE_NOW,
 )
 assert valid_result.write_status == 'WRITTEN', valid_result.to_dict()
 assert len(recorded) == 1
@@ -439,6 +482,32 @@ assert call_kwargs['submission_type'] == 'on_paper'
 assert call_kwargs['due_at'] == validated['normalized_payload']['due_at']
 assert call_kwargs['counts_toward_final_grade'] is True
 assert call_kwargs['published'] is True
+
+# History/Science chapter tests pass only in the contract group Assignments.
+HISTORY_NOW = datetime(2027, 1, 11, 12, 0, tzinfo=timezone.utc)
+for title, course_id, due_at in (
+    ('HIST4: Chapter 3 Test', 28165, '2027-01-11T23:59:00-05:00'),
+    ('SCI4: Chapter 1 Test', 28166, '2027-01-12T23:59:00-05:00'),
+):
+    recorded.clear()
+    good = canvas_writer.create_assignment_live(
+        course_id=course_id, title=title, description='x',
+        assignment_group='Assignments', due_at=due_at, approved=True,
+        client=client, test_mode=True, now=HISTORY_NOW,
+    )
+    assert good.write_status == 'WRITTEN', (title, good.to_dict())
+    assert len(recorded) == 1
+    assert recorded[0][0] == course_id
+    assert recorded[0][1]['assignment_group'] == 'Assignments'
+    bad_client = NoWriteClient()
+    bad = canvas_writer.create_assignment_live(
+        course_id=course_id, title=title, description='x',
+        assignment_group='Assessments', due_at=due_at, approved=True,
+        client=bad_client, test_mode=True, now=HISTORY_NOW,
+    )
+    assert bad.write_status == 'BLOCKED'
+    assert any(b.startswith('course_binding:') for b in bad.blockers), bad.blockers
+    assert bad_client.calls == 0
 
 # Dual-course Spelling binding preserved through intake normalization.
 from scripts.canvas_llm_phase3 import pacing_reading as prd_binding
@@ -457,6 +526,36 @@ assert all(intake_binding._assignment_policy_allows('reading_spelling', a)
 assert not intake_binding._assignment_policy_allows('reading_spelling', {
     'title': 'ELA4A Spelling Test 56 - Assessment', 'course_id': 26442,
     'assignment_group': 'Assessments'})
+for bad_course in ('bogus', 99999, True):
+    malformed = intake_binding._normalize_assignment('reading_spelling', {
+        'course': bad_course, 'title': 'RM4: Lesson 59 Workbook',
+        'assignment_group': 'Homework', 'due_date': '2026-11-16',
+        'points_possible': 100, 'grading_type': 'percent',
+        'submission_types': 'on_paper', 'omit_from_final_grade': False,
+    })
+    assert malformed.get('source_course_error'), (bad_course, malformed)
+    assert malformed['course_id'] is None, (bad_course, malformed)
+    assert not intake_binding._assignment_policy_allows('reading_spelling', malformed)
+# History/Science intake normalization preserves the contract group binding.
+for subject, course_id, title in (
+    ('history', 28165, 'HIST4: Chapter 3 Test'),
+    ('science', 28166, 'SCI4: Chapter 1 Test'),
+):
+    good_item = intake_binding._normalize_assignment(subject, {
+        'course': course_id, 'title': title, 'assignment_group': 'Assignments',
+        'due_date': '2027-01-11', 'points_possible': 100,
+        'grading_type': 'percent', 'submission_types': 'on_paper',
+        'omit_from_final_grade': False,
+    })
+    assert good_item['course_id'] == course_id and good_item['course'] == subject
+    assert intake_binding._assignment_policy_allows(subject, good_item), good_item
+    bad_item = intake_binding._normalize_assignment(subject, {
+        'course': course_id, 'title': title, 'assignment_group': 'Assessments',
+        'due_date': '2027-01-11', 'points_possible': 100,
+        'grading_type': 'percent', 'submission_types': 'on_paper',
+        'omit_from_final_grade': False,
+    })
+    assert not intake_binding._assignment_policy_allows(subject, bad_item)
 
 # ------------------------------------------- entrypoint 4: phase26 manifest
 packet = {'packetId': 'test', 'assignments': [

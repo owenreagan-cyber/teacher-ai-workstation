@@ -756,6 +756,8 @@ def _assignment_policy_allows(subject: str, item: dict[str, Any]) -> bool:
     Preparation is not publication: every item still requires teacher approval
     and a live readback before deployment.
     """
+    if item.get("source_course_error"):
+        return False
     title = item.get("title") or ""
     group = item.get("assignment_group") or ""
     kind = assignment_policy.classify_assignment(title=title, group=group)
@@ -797,15 +799,20 @@ def _normalize_assignment(subject: str, a: dict[str, Any]) -> dict[str, Any]:
     """
     cid = _course_id(subject)
     course_label = subject
+    source_course_error = None
     raw_course = a.get("course_id", a.get("course"))
     if raw_course is not None:
-        try:
-            raw_course_id = int(raw_course)
-        except (TypeError, ValueError):
-            raw_course_id = None
-        if raw_course_id is not None:
+        raw_course_id = None
+        if isinstance(raw_course, int) and not isinstance(raw_course, bool):
+            raw_course_id = raw_course
+        elif isinstance(raw_course, str) and raw_course.strip().isdigit():
+            raw_course_id = int(raw_course.strip())
+        if raw_course_id is None or raw_course_id not in _COURSE_ID_TO_SUBJECT:
+            source_course_error = f"invalid source course identifier: {raw_course!r}"
+            cid = None
+        else:
             cid = raw_course_id
-            course_label = _COURSE_ID_TO_SUBJECT.get(raw_course_id, subject)
+            course_label = _COURSE_ID_TO_SUBJECT[raw_course_id]
     due = a.get("due_date", "")
     group = a.get("assignment_group", "")
     kind = assignment_policy.classify_assignment(title=a.get("title", ""), group=group)
@@ -829,6 +836,8 @@ def _normalize_assignment(subject: str, a: dict[str, Any]) -> dict[str, Any]:
         "requires_teacher_approval": True,
         "preview_only": True,
     }
+    if source_course_error:
+        item["source_course_error"] = source_course_error
     if a.get("owner_decision_id"):
         item["owner_decision_id"] = a["owner_decision_id"]
     if a.get("provenance"):

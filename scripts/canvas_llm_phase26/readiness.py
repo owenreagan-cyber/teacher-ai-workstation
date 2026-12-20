@@ -13,17 +13,23 @@ def calculate_readiness(subjects: list[dict[str, Any]], resource_resolution: dic
     blocked_resources = len([item for item in resource_resolution.get("resolvedResources", []) if item.get("reviewState") == "blocked"])
     pages_ready = len(production_packet.get("pages", []))
     assignment_items = production_packet.get("assignments", []) or []
-    assignments_previewed = sum(
-        1 for item in assignment_items
-        if policy.auto_prepare_allowed(
-            policy.classify_assignment(
-                title=item.get("title") or "",
-                group=item.get("group") or item.get("assignment_group"),
-            ),
+    def _allowed(item: dict[str, Any]) -> bool:
+        title = item.get("title") or ""
+        group = item.get("group") or item.get("assignment_group")
+        kind = policy.classify_assignment(title=title, group=group)
+        return policy.auto_prepare_allowed(
+            kind,
             course=item.get("course_id"),
-            group=item.get("group") or item.get("assignment_group"),
+            group=group,
+            proposed={
+                "course": item.get("course_id"),
+                "kind": kind,
+                "title": title,
+                "assignment_group": group,
+            },
         )
-    )
+
+    assignments_previewed = sum(1 for item in assignment_items if _allowed(item))
     approved_subjects = len([item for item in approval_panel.get("subjectApprovals", []) if item.get("status") == "approved" and item.get("active")])
     due_time_blocker = 1 if due_time_unresolved else 0
 

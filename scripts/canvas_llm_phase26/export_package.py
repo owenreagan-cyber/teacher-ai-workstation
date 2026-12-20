@@ -57,8 +57,19 @@ def build_export_package(packet: dict[str, Any], export_root: Path) -> dict[str,
     export_index = 0
     for assignment in packet.get("productionPacket", {}).get("assignments", []):
         group = assignment.get("group") or assignment.get("assignment_group")
-        kind = policy.classify_assignment(title=assignment.get("title") or "", group=group)
-        if not policy.auto_prepare_allowed(kind, course=assignment.get("course_id"), group=group):
+        title = assignment.get("title") or ""
+        kind = policy.classify_assignment(title=title, group=group)
+        if not policy.auto_prepare_allowed(
+            kind,
+            course=assignment.get("course_id"),
+            group=group,
+            proposed={
+                "course": assignment.get("course_id"),
+                "kind": kind,
+                "title": title,
+                "assignment_group": group,
+            },
+        ):
             continue
         export_index += 1
         write_text(week_dir / "assignments" / f"assignment-{export_index:02d}.txt", f"{assignment.get('title')}\n\n{assignment.get('body_text') or assignment.get('bodyText')}")

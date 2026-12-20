@@ -270,6 +270,27 @@ with tempfile.TemporaryDirectory() as tmp:
             assert failed_snap["records"][0]["lifecycle_state"] == scheduling.FAILED
             assert failed_snap["records"][0]["verification_outcome"] == "UNKNOWN"
             assert failed_snap["errors"]
+        # Non-finite numeric IDs (1e999 / Infinity / NaN) fail closed, no crash.
+        for numeric in ("1e999", "Infinity", "NaN"):
+            corrupt.write_text(
+                '[{"record_id":"x","course_id":%s,"announcement_id":1,"title":"t",'
+                '"content_path":"/tmp/x","intended_delayed_post_at":"2026-11-15T21:00:00Z",'
+                '"lifecycle_state":"SCHEDULED_PENDING"}]' % numeric
+            )
+            loaded = mon.load_records()
+            assert loaded and loaded[0]["lifecycle_state"] == scheduling.FAILED
+            assert loaded[0]["verification_outcome"] in ("UNKNOWN", "STATE_CORRUPT")
+            rendered = mon.render_status(mon.offline_status())
+            assert "Invalid monitor record" in rendered
+            failed_snap = mon.run_monitor(
+                loaded,
+                fetch=lambda cid, aid: (_ for _ in ()).throw(
+                    AssertionError("invalid numeric record must not GET")),
+                now=LATER,
+            )
+            assert failed_snap["records"][0]["lifecycle_state"] == scheduling.FAILED
+            assert failed_snap["get_count"] == 0
+            assert "Student visibility: INDEPENDENTLY VERIFIED" not in rendered
         # Non-object record entries fail closed and render without crashing.
         corrupt.write_text("[1]")
         loaded = mon.load_records()

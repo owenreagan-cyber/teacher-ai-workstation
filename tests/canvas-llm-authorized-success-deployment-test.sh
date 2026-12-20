@@ -28,6 +28,8 @@ from scripts.canvas_llm_intake import assignment_reconciliation as ar
 
 DUE = "2026-11-16T23:59:00-05:00"
 FIXTURE_NOW = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
+TEST_CLOCK = policy.isolated_test_clock(FIXTURE_NOW)
+TEST_CLOCK.__enter__()
 AUTHORIZED_SPECS = [
     live.LiveAssignmentSpec(
         "SM5: Lesson 49 Homework", 26404, "math", "Homework/Class Work",
@@ -146,7 +148,8 @@ def expected_payload(spec):
         "counts_toward_final_grade": spec.counts_toward_final_grade,
         "published": True,
     }
-    validation = policy.validate_live_assignment_payload(payload, now=FIXTURE_NOW)
+    validation = policy.validate_live_assignment_payload(
+        payload, now=FIXTURE_NOW, test_mode=True)
     assert validation["ok"], (spec.title, validation["blockers"])
     return validation["normalized_payload"]
 
@@ -455,6 +458,7 @@ assert past_spec_client.calls == []
 assert transport.MOCK_LIVE_STORE["pages"] == {}
 assert transport.MOCK_LIVE_STORE["assignments"] == {}
 print("PASS malformed/past-due spec blocks before page creation (no partial writes)")
+TEST_CLOCK.__exit__(None, None, None)
 
 print("PASS authorized-success deployment fixture complete")
 PY

@@ -425,7 +425,7 @@ def execute_live_deployment(
             'due_at': getattr(spec, 'due_at', ''),
             'counts_toward_final_grade': getattr(spec, 'counts_toward_final_grade', None),
             'published': True,
-        }, now=now)
+        }, now=now, test_mode=test_mode)
         if not validation['ok']:
             if 'assignment_policy' in validation['blockers']:
                 preflight_blockers.append('assignment_policy')

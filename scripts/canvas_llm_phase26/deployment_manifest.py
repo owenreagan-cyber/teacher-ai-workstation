@@ -12,8 +12,17 @@ def build_deployment_manifest(week_code: str, production_packet: dict[str, Any],
         title = assignment.get("title") or ""
         group = assignment.get("group") or assignment.get("assignment_group")
         kind = policy.classify_assignment(title=title, group=group)
-        if not policy.auto_prepare_allowed(kind, course=assignment.get("course_id"),
-                                           group=group):
+        if not policy.auto_prepare_allowed(
+            kind,
+            course=assignment.get("course_id"),
+            group=group,
+            proposed={
+                "course": assignment.get("course_id"),
+                "kind": kind,
+                "title": title,
+                "assignment_group": group,
+            },
+        ):
             policy_operations.append({
                 "type": "assignment",
                 "title": title,

@@ -762,7 +762,15 @@ def _assignment_policy_allows(subject: str, item: dict[str, Any]) -> bool:
     group = item.get("assignment_group") or ""
     kind = assignment_policy.classify_assignment(title=title, group=group)
     course = item.get("course_id")
-    if not assignment_policy.auto_prepare_allowed(kind, course=course, group=group):
+    proposed = {
+        "course": course,
+        "kind": kind,
+        "title": title,
+        "assignment_group": group,
+    }
+    if not assignment_policy.auto_prepare_allowed(
+        kind, course=course, group=group, proposed=proposed
+    ):
         return False
     if assignment_policy.assignment_course_binding_errors(
         title=title, group=group, course_id=course, kind=kind

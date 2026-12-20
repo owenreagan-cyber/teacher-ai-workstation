@@ -1003,7 +1003,7 @@ def _policy_filter_specs(specs):
             if subject=='math': kind='math_homework' if role=='homework' else 'math_classwork'
             elif subject=='reading': kind='reading_homework' if role=='homework' else 'reading_classwork'
         course=course_by_subject.get(subject)
-        group=policy.default_group(kind, course_id=course)
+        group=policy.default_group(kind, course_id=course, title=title)
         if kind=='spelling_test':
             number=None
             import re as _re
@@ -1015,7 +1015,8 @@ def _policy_filter_specs(specs):
                 la=dict(spec); la['title']=targets['languageArts']['assessment']['title']; la['subject']='language-arts'; la['row']=dict(spec.get('row') or {}, subject='language-arts')
                 filtered.extend([rs,la])
             continue
-        if policy.auto_prepare_allowed(kind, course=course, group=group):
+        proposed={'course':course,'kind':kind,'title':title,'assignment_group':group}
+        if policy.auto_prepare_allowed(kind, course=course, group=group, proposed=proposed):
             filtered.append(spec)
     return filtered
 def instructional_grade_count(specs,subject):

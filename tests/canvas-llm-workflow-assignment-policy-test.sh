@@ -350,10 +350,12 @@ assert any('Spelling Test' in d.title for d in drafts)
 # ----------------------------------------------------- entrypoint 3: writer
 VALID_DUE = '2026-11-16T23:59:00-05:00'
 FIXTURE_NOW = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
+test_clock = policy.isolated_test_clock(FIXTURE_NOW)
+test_clock.__enter__()
 homework = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Homework', description='#12-30 evens',
     assignment_group='Homework/Class Work', due_at=VALID_DUE, approved=False,
-    now=FIXTURE_NOW,
+    client=None, test_mode=True, now=FIXTURE_NOW,
 )
 assert 'assignment_policy' not in homework.blockers, homework.blockers
 assert 'settings:' not in ' '.join(homework.blockers), homework.blockers
@@ -361,19 +363,20 @@ assert 'teacher_approval_missing' in homework.blockers, homework.blockers
 blocked = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Quiz', description='x',
     assignment_group='Homework/Class Work', due_at=VALID_DUE, approved=False,
-    now=FIXTURE_NOW,
+    test_mode=True, now=FIXTURE_NOW,
 )
 assert 'assignment_policy' in blocked.blockers, blocked.blockers
 bad_settings = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Homework', description='x',
     assignment_group='Homework/Class Work', points=50,
-    due_at=VALID_DUE, approved=False, now=FIXTURE_NOW,
+    due_at=VALID_DUE, approved=False, test_mode=True, now=FIXTURE_NOW,
 )
 assert any('settings:' in b for b in bad_settings.blockers), bad_settings.blockers
 allowed = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Written Assessment 99', description='x',
     assignment_group='Written Assessments',
-    due_at='2026-11-19T23:59:00-05:00', approved=False, now=FIXTURE_NOW,
+    due_at='2026-11-19T23:59:00-05:00', approved=False, test_mode=True,
+    now=FIXTURE_NOW,
 )
 assert 'assignment_policy' not in allowed.blockers, allowed.blockers
 assert 'settings:' not in ' '.join(allowed.blockers), allowed.blockers
@@ -457,12 +460,14 @@ valid_payload = {
     'due_at': '2026-11-16T23:59:00-05:00', 'counts_toward_final_grade': True,
     'published': True,
 }
-validated = policy.validate_live_assignment_payload(valid_payload, now=FIXTURE_NOW)
+validated = policy.validate_live_assignment_payload(
+    valid_payload, now=FIXTURE_NOW, test_mode=True)
 assert validated['ok'], validated
 assert validated['normalized_payload']['due_at'] == '2026-11-16T23:59:00-05:00'
 # Explicit UTC representation of the exact 23:59 ET instant normalizes to ET.
 utc_validated = policy.validate_live_assignment_payload(dict(
-    valid_payload, due_at='2026-11-17T04:59:00Z'), now=FIXTURE_NOW)
+    valid_payload, due_at='2026-11-17T04:59:00Z'), now=FIXTURE_NOW,
+    test_mode=True)
 assert utc_validated['ok'], utc_validated
 assert utc_validated['normalized_payload']['due_at'] == '2026-11-16T23:59:00-05:00'
 valid_result = canvas_writer.create_assignment_live(
@@ -484,7 +489,7 @@ assert call_kwargs['counts_toward_final_grade'] is True
 assert call_kwargs['published'] is True
 
 # History/Science chapter tests pass only in the contract group Assignments.
-HISTORY_NOW = datetime(2027, 1, 11, 12, 0, tzinfo=timezone.utc)
+HISTORY_NOW = FIXTURE_NOW
 for title, course_id, due_at in (
     ('HIST4: Chapter 3 Test', 28165, '2027-01-11T23:59:00-05:00'),
     ('SCI4: Chapter 1 Test', 28166, '2027-01-12T23:59:00-05:00'),
@@ -508,6 +513,7 @@ for title, course_id, due_at in (
     assert bad.write_status == 'BLOCKED'
     assert any(b.startswith('course_binding:') for b in bad.blockers), bad.blockers
     assert bad_client.calls == 0
+test_clock.__exit__(None, None, None)
 
 # Dual-course Spelling binding preserved through intake normalization.
 from scripts.canvas_llm_phase3 import pacing_reading as prd_binding

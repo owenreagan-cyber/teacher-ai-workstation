@@ -470,6 +470,7 @@ def create_assignment_live(
         assignment_kind=assignment_kind,
         owner_approval=owner_approval,
         now=now,
+        test_mode=test_mode,
     )
     if not validation["ok"]:
         return CanvasWriteResult(

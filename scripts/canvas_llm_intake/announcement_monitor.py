@@ -8,6 +8,7 @@ No Canvas writes and no scheduler installation.
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -48,11 +49,43 @@ def _parse(ts: str | None) -> datetime | None:
         parsed = datetime.fromisoformat(
             ts.strip().replace("Z", "+00:00").replace("z", "+00:00")
         )
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
     if parsed.tzinfo is None:
         return None
     return parsed
+
+
+_MAX_CANVAS_ID = 2**63 - 1
+
+
+def _valid_numeric_id(value: Any) -> int | None:
+    """Return a positive finite integer Canvas ID, or None.
+
+    JSON permits ``NaN``/``Infinity`` and numeric literals such as ``1e999``
+    can overflow float-to-int conversion. Every such value fails closed.
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        candidate = value
+    elif isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            return None
+        candidate = int(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text or not text.isdigit():
+            return None
+        try:
+            candidate = int(text)
+        except (ValueError, OverflowError):
+            return None
+    else:
+        return None
+    if candidate <= 0 or candidate > _MAX_CANVAS_ID:
+        return None
+    return candidate
 
 
 def default_records() -> list[dict[str, Any]]:
@@ -129,11 +162,10 @@ def _record_validation_error(record: Any) -> str | None:
         return str(record["error"])
     if record.get("course_id") in (None, "") or record.get("announcement_id") in (None, ""):
         return "missing course_id or announcement_id"
-    try:
-        int(record.get("course_id"))
-        int(record.get("announcement_id"))
-    except (TypeError, ValueError):
-        return "course_id/announcement_id must be numeric"
+    if _valid_numeric_id(record.get("course_id")) is None:
+        return "course_id must be a positive finite numeric ID"
+    if _valid_numeric_id(record.get("announcement_id")) is None:
+        return "announcement_id must be a positive finite numeric ID"
     if not isinstance(record.get("title"), str) or not record["title"].strip():
         return "title must be a non-empty string"
     if not isinstance(record.get("content_path"), str) or not record["content_path"].strip():
@@ -200,7 +232,7 @@ def load_records() -> list[dict[str, Any]]:
         records = default_records()
         save_records(records)
         return records
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, TypeError, OverflowError) as exc:
         return [_state_error_record(f"state unreadable: {type(exc).__name__}: {exc}")]
 
 
@@ -297,9 +329,7 @@ def _duplicate_check(
             return {**base, "status": "UNAVAILABLE",
                     "error": "duplicate_check_unavailable: non-string announcement title",
                     "get_attempts": attempts}
-        try:
-            int(item.get("id"))
-        except (TypeError, ValueError):
+        if _valid_numeric_id(item.get("id")) is None:
             return {**base, "status": "UNAVAILABLE",
                     "error": "duplicate_check_unavailable: non-numeric announcement id",
                     "get_attempts": attempts}

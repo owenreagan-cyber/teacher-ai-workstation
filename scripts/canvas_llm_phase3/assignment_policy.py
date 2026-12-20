@@ -29,9 +29,11 @@ This module never calls Canvas and performs no writes.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import re
 import sys
+from contextlib import contextmanager
 from datetime import date, datetime, time as dtime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -164,18 +166,126 @@ def routing_contract() -> dict[str, Any]:
     return json.loads(ROUTING_CONTRACT_PATH.read_text(encoding="utf-8"))
 
 
-def _course_routing(course_id: Any) -> dict[str, Any] | None:
+_ISOLATED_TEST_CLOCK: contextvars.ContextVar[datetime | None] = contextvars.ContextVar(
+    "taw_canvas_assignment_isolated_test_clock", default=None
+)
+_ISOLATED_CLOCK_ERROR = (
+    "validation clock injection is only permitted in isolated test execution"
+)
+
+
+@contextmanager
+def isolated_test_clock(now: datetime):
+    """Explicit test-only clock seam for deterministic assignment fixtures.
+
+    Production validation never accepts a caller-supplied clock. A historical
+    clock is honored only when an isolated test context is active AND the
+    caller explicitly opts into ``test_mode=True`` on the write/validation
+    boundary. Entering this context alone never authorizes a production write.
+    """
+    if not isinstance(now, datetime) or now.tzinfo is None:
+        raise ValueError("isolated test clock must be a timezone-aware datetime")
+    token = _ISOLATED_TEST_CLOCK.set(now)
+    try:
+        yield now
+    finally:
+        _ISOLATED_TEST_CLOCK.reset(token)
+
+
+def resolve_validation_clock(
+    now: Any = None, *, test_mode: bool = False
+) -> tuple[datetime | None, list[str]]:
+    """Resolve the trusted validation clock.
+
+    With no injected ``now`` the real UTC clock is always used. Injected clocks
+    fail closed unless the call is explicitly isolated test execution: both an
+    active :func:`isolated_test_clock` context and ``test_mode=True`` are
+    required. A fake client by itself never authorizes a historical clock.
+    """
+    if now is None:
+        return datetime.now(timezone.utc), []
+    if not isinstance(now, datetime) or now.tzinfo is None:
+        return None, ["validation clock must be a timezone-aware datetime"]
+    if test_mode is not True:
+        return None, [_ISOLATED_CLOCK_ERROR]
+    isolated = _ISOLATED_TEST_CLOCK.get()
+    if isolated is None:
+        return None, [
+            "validation clock injection requires an active isolated_test_clock context"
+        ]
+    if now.astimezone(timezone.utc) != isolated.astimezone(timezone.utc):
+        return None, ["validation clock does not match the active isolated test clock"]
+    return now, []
+
+
+def _course_contract_entry(course_id: Any) -> dict[str, Any] | None:
+    if isinstance(course_id, bool):
+        return None
     try:
         cid = int(course_id)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     for course in (routing_contract().get("courses") or {}).values():
-        try:
-            if int(course.get("courseId")) == cid:
-                routing = course.get("routing")
-                return routing if isinstance(routing, dict) else {}
-        except (TypeError, ValueError):
+        if not isinstance(course, dict):
             continue
+        raw_id = course.get("courseId")
+        if isinstance(raw_id, bool):
+            continue
+        try:
+            if int(raw_id) == cid:
+                return course
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return None
+
+
+def _dual_course_ela_spelling_group() -> str:
+    policy = auto_prepare_policy()["spellingDualCourse"]["languageArts"]
+    return str(policy["assessmentGroup"])
+
+
+def _is_dual_course_ela_spelling(
+    course_id: Any, kind: str, title: str | None = None
+) -> bool:
+    if isinstance(course_id, bool) or normalize_kind(kind) != "spelling_test":
+        return False
+    try:
+        cid = int(course_id)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    la = auto_prepare_policy()["spellingDualCourse"]["languageArts"]
+    if cid != int(la["courseId"]):
+        return False
+    if not isinstance(title, str) or not title.strip():
+        return False
+    return title.strip().upper().startswith("ELA4A SPELLING TEST")
+
+
+def course_routing_group(
+    course_id: Any, kind: str, *, title: str | None = None
+) -> str | None:
+    """Return the canonical contract group for an exact course/kind or None.
+
+    The routing contract is authoritative for the actual target course. A
+    missing route, a forbidden ``autoCreateOnlyFor`` kind, or a mismatched
+    course fails closed (``None``). The established owner-policy dual-course
+    ELA4A spelling exception remains explicitly scoped to course 28171.
+    """
+    normalized = normalize_kind(kind)
+    course = _course_contract_entry(course_id)
+    if course is None:
+        return None
+    if _is_dual_course_ela_spelling(course_id, normalized, title):
+        return _dual_course_ela_spelling_group()
+    only = course.get("autoCreateOnlyFor")
+    if only is not None and normalized not in set(only):
+        return None
+    routing = course.get("routing")
+    if not isinstance(routing, dict):
+        return None
+    entry = routing.get(normalized)
+    if isinstance(entry, dict) and entry.get("group"):
+        return str(entry["group"])
     return None
 
 
@@ -205,20 +315,23 @@ def approved_instructional_dates() -> frozenset[str]:
     return frozenset(approved)
 
 
-def normalize_due_at(due_at: Any, *, now: datetime | None = None) -> tuple[str | None, list[str]]:
+def normalize_due_at(
+    due_at: Any, *, now: datetime | None = None, test_mode: bool = False
+) -> tuple[str | None, list[str]]:
     """Validate and normalize an actual Canvas due_at timestamp.
 
     Returns ``(canonical_et_local_iso, errors)``. The timestamp must be an
     explicit ISO-8601 datetime with a timezone, resolve to 23:59:00 in
     America/New_York on an approved instructional date, not rely on an
-    unresolvable DST fold, and not be in the past relative to the supplied
-    timezone-aware write clock. Canonical output is explicit America/New_York
-    offset (``-04:00`` or ``-05:00``).
+    unresolvable DST fold, and not be in the past relative to the trusted
+    write clock. Production always uses the real current time; an injected
+    historical clock is rejected unless it is explicit isolated test
+    execution. Canonical output is explicit America/New_York offset
+    (``-04:00`` or ``-05:00``).
     """
-    if now is None:
-        now = datetime.now(timezone.utc)
-    if not isinstance(now, datetime) or now.tzinfo is None:
-        return None, ["validation clock must be a timezone-aware datetime"]
+    now, clock_errors = resolve_validation_clock(now, test_mode=test_mode)
+    if clock_errors:
+        return None, clock_errors
     if not isinstance(due_at, str) or not due_at.strip():
         return None, ["due_at is required and must be a non-empty ISO timestamp"]
     text = due_at.strip()
@@ -305,7 +418,9 @@ def assignment_course_binding_errors(
     canonical_kind = normalize_kind(kind) if kind else classify_assignment(
         title=title, group=group
     )
-    expected_group = default_group(canonical_kind, course_id=course_id)
+    expected_group = default_group(
+        canonical_kind, course_id=course_id, title=title
+    )
     if expected_group is not None and str(group or "") != str(expected_group):
         errors.append(
             f"assignment_group mismatch for {canonical_kind}: "
@@ -316,6 +431,10 @@ def assignment_course_binding_errors(
             errors.append("ELA4A spelling assessment must target course 28171")
         if upper_title.startswith("RM4: SPELLING TEST") and course_id != 26442:
             errors.append("RM4 spelling assessment must target course 26442")
+        if course_id == 28171 and not upper_title.startswith("ELA4A SPELLING TEST"):
+            errors.append(
+                "Language Arts spelling assessment must be an ELA4A Spelling Test"
+            )
     return errors
 
 
@@ -325,6 +444,7 @@ def validate_live_assignment_payload(
     assignment_kind: str | None = None,
     owner_approval: dict[str, Any] | None = None,
     now: datetime | None = None,
+    test_mode: bool = False,
 ) -> dict[str, Any]:
     """Validate the exact assignment payload destined for Canvas.
 
@@ -399,7 +519,9 @@ def validate_live_assignment_payload(
         ):
             blockers.append(f"course_binding:{error}")
 
-    canonical_due, due_errors = normalize_due_at(due_at, now=now)
+    canonical_due, due_errors = normalize_due_at(
+        due_at, now=now, test_mode=test_mode
+    )
     blockers.extend(f"settings:{e}" for e in due_errors)
 
     settings = {
@@ -457,20 +579,19 @@ def is_scoped_kind(kind: str) -> bool:
     return normalize_kind(kind) in _SCOPED_KINDS
 
 
-def default_group(kind: str, *, course_id: int | None = None) -> str | None:
+def default_group(
+    kind: str, *, course_id: int | None = None, title: str | None = None
+) -> str | None:
     """Canonical assignment group for a policy kind, when unambiguous.
 
-    When ``course_id`` is supplied, the authoritative routing contract is
-    consulted first so History/Science chapter tests resolve to ``Assignments``
-    while Language Arts chapter tests resolve to ``Assessments``.
+    When ``course_id`` is supplied, the authoritative routing contract is the
+    only source of truth: an unrouted or forbidden course/kind combination
+    returns ``None`` (fail closed). Without a course, the policy's legacy
+    subject-agnostic mapping is preserved for planning helpers.
     """
     normalized = normalize_kind(kind)
     if course_id is not None:
-        routing = _course_routing(course_id)
-        if routing is not None:
-            entry = routing.get(normalized)
-            if isinstance(entry, dict) and entry.get("group"):
-                return entry["group"]
+        return course_routing_group(course_id, normalized, title=title)
     spec = scoped_kind_spec(normalized)
     if spec:
         return spec.get("group")
@@ -740,24 +861,53 @@ def auto_prepare_allowed(
     """Return True for an auto-prepare kind or a valid owner override.
 
     Scoped kinds are verified against the canonical course and assignment
-    group when the caller supplies them. A mismatched course or group fails
-    closed even when the kind name is allowed.
+    group when the caller supplies them. For every course-scoped check the
+    canonical routing contract controls permitted kinds/groups, including
+    History/Science ``autoCreateOnlyFor``. Unrouted course/kind combinations
+    fail closed unless a complete structured owner approval matches the exact
+    object. A mismatched course or group fails closed even when the kind name
+    is allowed.
     """
     normalized = normalize_kind(kind)
+    proposed_dict = proposed if isinstance(proposed, dict) else {}
+    proposed_title = proposed_dict.get("title")
+    if not isinstance(proposed_title, str):
+        proposed_title = None
     if normalized in _SCOPED_KINDS:
         spec = scoped_kind_spec(normalized)
         if not spec:
             return False
-        if course is not None and _norm_course(course) != _norm_course(spec.get("courseId")):
-            return False
+        if course is not None:
+            if _norm_course(course) != _norm_course(spec.get("courseId")):
+                return False
+            routed = course_routing_group(
+                course, normalized, title=proposed_title
+            )
+            if routed is None or str(routed) != str(spec.get("group")):
+                return False
         if group not in (None, "") and str(group) != str(spec.get("group")):
             return False
         return True
     if normalized in allowed_kinds():
-        return True
+        if course is not None:
+            routed = course_routing_group(
+                course, normalized, title=proposed_title
+            )
+            if routed is not None:
+                if group not in (None, "") and str(group) != str(routed):
+                    return False
+                return True
+            # Unrouted subject/kind combination: fall through to the
+            # structured owner-approval exception only.
+        else:
+            if group not in (None, ""):
+                fallback = default_group(normalized)
+                if fallback is not None and str(group) != str(fallback):
+                    return False
+            return True
     if approval is None:
         return False
-    ok, _errors = validate_owner_override(approval, proposed or {"kind": normalized})
+    ok, _errors = validate_owner_override(approval, proposed_dict or {"kind": normalized})
     return ok
 
 

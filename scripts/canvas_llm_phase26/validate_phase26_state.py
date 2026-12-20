@@ -9,10 +9,16 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from scripts.canvas_llm_phase22.phase22_workstation import WorkstationDB  # noqa: E402
-from scripts.canvas_llm_phase26.pipeline import (  # noqa: E402
-    build_workstation_packet,
-    validate_workstation_packet,
-)
+from scripts.canvas_planner.state_root import StateRootError  # noqa: E402
+
+try:
+    from scripts.canvas_llm_phase26.pipeline import (  # noqa: E402
+        build_workstation_packet,
+        validate_workstation_packet,
+    )
+except StateRootError as exc:
+    print(f"FAIL: {exc}", file=sys.stderr)
+    raise SystemExit(2)
 
 
 def print_validation(validation: dict) -> None:

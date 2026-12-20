@@ -25,9 +25,11 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
 m7g_dir="assistant/teacher-knowledge-vault/m7g"
-m7g_out_dir=".local/teacher-knowledge-vault/working-catalog"
+m7g_out_dir="${tkv_state_root}/working-catalog"
 import_script="scripts/teacher-knowledge-vault-m7g-persistent-working-catalog-import.sh"
 backup_script="scripts/teacher-knowledge-vault-m7g-persistent-working-catalog-backup.sh"
 cleanup_script="scripts/teacher-knowledge-vault-m7g-persistent-working-catalog-cleanup.sh"
@@ -97,7 +99,9 @@ check_doc_contains "${cleanup_script}" "arbitrary path arguments are not accepte
 check_doc_contains "${cleanup_script}" ".local/teacher-knowledge-vault/working-catalog" "cleanup fixed path only"
 
 section 'M7g Import Backup Cleanup Proof (Fixed Path)'
-bash "${cleanup_script}" >/dev/null 2>&1 || true
+if ! bash "${cleanup_script}" >/dev/null 2>&1; then
+  fail 'pre-proof cleanup failed'
+fi
 if bash "${import_script}" >/dev/null 2>&1; then
   pass 'import command succeeded on fixed fixtures'
 else
@@ -110,11 +114,11 @@ check_doc_contains "${m7g_out_dir}/import-summary.json" '"do_not_scan_blocked_co
 check_doc_contains "${m7g_out_dir}/import-summary.json" '"production_write": false' "summary production_write false"
 check_doc_contains "${m7g_out_dir}/import-summary.json" '"catalog_mode": "persistent_working_prototype"' "summary catalog mode"
 if command -v python3 >/dev/null 2>&1 && [[ -f "${m7g_out_dir}/working-catalog.sqlite" ]]; then
-  dns_idx="$(python3 -c "import sqlite3; c=sqlite3.connect('${m7g_out_dir}/working-catalog.sqlite'); print(c.execute('SELECT indexable FROM blocked_records WHERE block_reason=\"do_not_scan_blocked\"').fetchone()[0])" 2>/dev/null || echo fail)"
+  dns_idx="$(python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); print(c.execute("SELECT indexable FROM blocked_records WHERE block_reason = ?", ("do_not_scan_blocked",)).fetchone()[0])' "${m7g_out_dir}/working-catalog.sqlite" 2>/dev/null || echo fail)"
   [[ "${dns_idx}" == "0" ]] && pass '99_DO_NOT_SCAN blocked record is non-indexable' || fail 'DNS record must be non-indexable'
-  teacher_idx="$(python3 -c "import sqlite3; c=sqlite3.connect('${m7g_out_dir}/working-catalog.sqlite'); print(c.execute('SELECT restricted_indexable FROM resources WHERE manual_inventory_id=\"fake-m7b-man-007\"').fetchone()[0])" 2>/dev/null || echo fail)"
+  teacher_idx="$(python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); print(c.execute("SELECT restricted_indexable FROM resources WHERE manual_inventory_id = ?", ("fake-m7b-man-007",)).fetchone()[0])' "${m7g_out_dir}/working-catalog.sqlite" 2>/dev/null || echo fail)"
   [[ "${teacher_idx}" == "1" ]] && pass 'teacher-only record has restricted_indexable flag' || fail 'teacher-only must be restricted_indexable'
-  catalog_mode="$(python3 -c "import sqlite3; c=sqlite3.connect('${m7g_out_dir}/working-catalog.sqlite'); print(c.execute('SELECT catalog_mode FROM catalog_metadata').fetchone()[0])" 2>/dev/null || echo fail)"
+  catalog_mode="$(python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); print(c.execute("SELECT catalog_mode FROM catalog_metadata").fetchone()[0])' "${m7g_out_dir}/working-catalog.sqlite" 2>/dev/null || echo fail)"
   [[ "${catalog_mode}" == "persistent_working_prototype" ]] && pass 'catalog_metadata catalog_mode is persistent_working_prototype' || fail 'catalog_mode must be persistent_working_prototype'
 fi
 if bash "${backup_script}" >/dev/null 2>&1; then
@@ -156,7 +160,7 @@ fi
 
 section 'Production Registry Parked-State Proof'
 if [[ -f "${production_registry_path}" ]] && command -v python3 >/dev/null 2>&1; then
-  record_count="$(python3 -c "import json; d=json.load(open('${production_registry_path}')); print(len(d.get('records',[])))" 2>/dev/null || echo 0)"
+  record_count="$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); print(len(d.get("records", [])))' "${production_registry_path}" 2>/dev/null || echo 0)"
   [[ "${record_count}" == "1" ]] && pass 'production registry records count exactly 1' || fail "production registry records count must be 1 (got ${record_count})"
   [[ -f "${sentinel}" ]] && pass 'BLOCKED-NO-WRITES.sentinel intact' || fail 'BLOCKED-NO-WRITES.sentinel missing'
 else

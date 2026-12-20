@@ -10,7 +10,9 @@ echo "Running Teacher Knowledge Vault M2b repo staging metadata discovery tests.
 discovery_script="scripts/teacher-knowledge-vault-m2b-repo-staging-metadata-discovery.sh"
 import_script="scripts/teacher-knowledge-vault-m2b-repo-staging-metadata-import.sh"
 cleanup_script="scripts/teacher-knowledge-vault-m2b-repo-staging-metadata-cleanup.sh"
-m2b_out=".local/teacher-knowledge-vault/m2b"
+state_root="${TAW_STATE_ROOT:-$repo_root/.local}"
+m2b_out="${state_root}/teacher-knowledge-vault/m2b"
+m7g_db="${state_root}/teacher-knowledge-vault/working-catalog/working-catalog.sqlite"
 staging="assistant/teacher-knowledge-vault/m2b/fake-staging-folder"
 
 bash "${cleanup_script}" >/dev/null 2>&1 || true
@@ -45,11 +47,11 @@ fi
 echo "PASS: import rejects arbitrary path arguments"
 
 bash "${import_script}" >/dev/null 2>&1 || { echo "FAIL: import exited nonzero"; exit 1; }
-[[ -f ".local/teacher-knowledge-vault/working-catalog/working-catalog.sqlite" ]] || { echo "FAIL: M7g catalog missing"; exit 1; }
+[[ -f "${m7g_db}" ]] || { echo "FAIL: M7g catalog missing"; exit 1; }
 grep -Fq -- '"metadata_records_imported": 7' "${m2b_out}/import-summary.json" || { echo "FAIL: expected 7 imported records"; exit 1; }
 
 if command -v python3 >/dev/null 2>&1; then
-  python3 - ".local/teacher-knowledge-vault/working-catalog/working-catalog.sqlite" <<'PY' || { echo "FAIL: sqlite policy checks failed"; exit 1; }
+  python3 - "${m7g_db}" <<'PY' || { echo "FAIL: sqlite policy checks failed"; exit 1; }
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 assert c.execute("SELECT indexable FROM blocked_records WHERE block_reason='do_not_scan_blocked' AND batch_id='fake-m2b-batch-001'").fetchone()[0] == 0

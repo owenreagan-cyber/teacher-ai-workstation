@@ -25,11 +25,13 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
 m2b_dir="assistant/teacher-knowledge-vault/m2b"
 staging_dir="${m2b_dir}/fake-staging-folder"
-m2b_out_dir=".local/teacher-knowledge-vault/m2b"
-m7g_db=".local/teacher-knowledge-vault/working-catalog/working-catalog.sqlite"
+m2b_out_dir="${tkv_state_root}/m2b"
+m7g_db="${tkv_state_root}/working-catalog/working-catalog.sqlite"
 discovery_script="scripts/teacher-knowledge-vault-m2b-repo-staging-metadata-discovery.sh"
 import_script="scripts/teacher-knowledge-vault-m2b-repo-staging-metadata-import.sh"
 cleanup_script="scripts/teacher-knowledge-vault-m2b-repo-staging-metadata-cleanup.sh"
@@ -87,7 +89,9 @@ else
 fi
 
 section 'M2b Discovery Import Cleanup Proof'
-bash "${cleanup_script}" >/dev/null 2>&1 || true
+if ! bash "${cleanup_script}" >/dev/null 2>&1; then
+  fail 'pre-proof cleanup failed'
+fi
 if bash "${discovery_script}" >/dev/null 2>&1; then
   pass 'discovery command succeeded on fixed staging fixtures'
 else
@@ -105,9 +109,9 @@ fi
 check_doc_contains "${m2b_out_dir}/import-summary.json" '"metadata_records_imported": 7' "7 records imported"
 check_doc_contains "${m2b_out_dir}/import-summary.json" '"do_not_scan_blocked_count": 1' "dns blocked in summary"
 if command -v python3 >/dev/null 2>&1 && [[ -f "${m7g_db}" ]]; then
-  dns_idx="$(python3 -c "import sqlite3; c=sqlite3.connect('${m7g_db}'); print(c.execute('SELECT indexable FROM blocked_records WHERE block_reason=\"do_not_scan_blocked\" AND batch_id=\"fake-m2b-batch-001\"').fetchone()[0])" 2>/dev/null || echo fail)"
+  dns_idx="$(python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); print(c.execute("SELECT indexable FROM blocked_records WHERE block_reason = ? AND batch_id = ?", ("do_not_scan_blocked", "fake-m2b-batch-001")).fetchone()[0])' "${m7g_db}" 2>/dev/null || echo fail)"
   [[ "${dns_idx}" == "0" ]] && pass '99_DO_NOT_SCAN blocked record is non-indexable' || fail 'DNS record must be non-indexable'
-  teacher_idx="$(python3 -c "import sqlite3; c=sqlite3.connect('${m7g_db}'); r=c.execute('SELECT restricted_indexable FROM source_items WHERE batch_id=\"fake-m2b-batch-001\" AND restricted_indexable=1').fetchone(); print(r[0] if r else fail)" 2>/dev/null || echo fail)"
+  teacher_idx="$(python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); r = c.execute("SELECT restricted_indexable FROM source_items WHERE batch_id = ? AND restricted_indexable = 1", ("fake-m2b-batch-001",)).fetchone(); print(r[0] if r else "fail")' "${m7g_db}" 2>/dev/null || echo fail)"
   [[ "${teacher_idx}" == "1" ]] && pass 'teacher-only record has restricted_indexable flag' || fail 'teacher-only must be restricted_indexable'
 fi
 bash "${cleanup_script}" >/dev/null 2>&1 && pass 'cleanup after proof succeeded' || fail 'cleanup failed'
@@ -129,7 +133,7 @@ fi
 
 section 'Production Registry Parked-State Proof'
 if [[ -f "${production_registry_path}" ]] && command -v python3 >/dev/null 2>&1; then
-  record_count="$(python3 -c "import json; d=json.load(open('${production_registry_path}')); print(len(d.get('records',[])))" 2>/dev/null || echo 0)"
+  record_count="$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); print(len(d.get("records", [])))' "${production_registry_path}" 2>/dev/null || echo 0)"
   [[ "${record_count}" == "1" ]] && pass 'production registry records count exactly 1' || fail "production registry records count must be 1 (got ${record_count})"
   [[ -f "${sentinel}" ]] && pass 'BLOCKED-NO-WRITES.sentinel intact' || fail 'BLOCKED-NO-WRITES.sentinel missing'
 else

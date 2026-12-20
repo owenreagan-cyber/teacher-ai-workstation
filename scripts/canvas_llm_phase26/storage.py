@@ -9,25 +9,58 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from scripts.canvas_planner.state_root import StateRootError, validate_explicit_state_root
+
 from .models import compact
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LOCAL_ROOT = REPO_ROOT / ".local/canvas-llm/phase-26-unified-weekly-production"
-FALLBACK_LOCAL_ROOT = Path(tempfile.gettempdir()) / "teacher-ai-workstation" / "canvas-llm" / "phase-26-unified-weekly-production"
+PHASE26_LOCAL_ROOT_ENV = "PHASE26_LOCAL_ROOT"
+STATE_ROOT_ENV = "TAW_STATE_ROOT"
 
 
 def resolve_local_root() -> Path:
-    root = Path(os.environ.get("PHASE26_LOCAL_ROOT") or DEFAULT_LOCAL_ROOT)
+    """Resolve the Phase 26 state directory without silent persistent fallbacks.
+
+    Precedence:
+      1. PHASE26_LOCAL_ROOT (phase-specific override, validated).
+      2. TAW_STATE_ROOT (canonical state root, validated) under canvas-llm/phase-26-unified-weekly-production.
+      3. Historical checkout-relative default (unchanged).
+    """
+    if PHASE26_LOCAL_ROOT_ENV in os.environ:
+        root = validate_explicit_state_root(os.environ[PHASE26_LOCAL_ROOT_ENV], PHASE26_LOCAL_ROOT_ENV)
+    elif STATE_ROOT_ENV in os.environ:
+        base = validate_explicit_state_root(os.environ[STATE_ROOT_ENV], STATE_ROOT_ENV)
+        root = base / "canvas-llm" / "phase-26-unified-weekly-production"
+    else:
+        root = DEFAULT_LOCAL_ROOT
     try:
         root.mkdir(parents=True, exist_ok=True)
-        probe = root / ".write-check"
-        probe.write_text("ok", encoding="utf-8")
-        probe.unlink()
+        root = root.resolve(strict=True)
+        if not os.access(root, os.W_OK | os.X_OK):
+            raise OSError("directory is not writable")
+        try:
+            fd, probe_name = tempfile.mkstemp(prefix=".write-check.", dir=str(root))
+        except OSError as exc:
+            raise OSError(f"cannot create write probe: {exc}") from exc
+        try:
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write("ok")
+            except Exception:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                raise
+        finally:
+            try:
+                os.unlink(probe_name)
+            except FileNotFoundError:
+                pass
         return root
-    except Exception:
-        fallback = FALLBACK_LOCAL_ROOT
-        fallback.mkdir(parents=True, exist_ok=True)
-        return fallback
+    except OSError as exc:
+        raise StateRootError(f"Phase 26 state root is not writable: {root}: {exc}") from exc
 
 
 LOCAL_ROOT = resolve_local_root()
@@ -75,9 +108,8 @@ def quarantine_db(path: Path, reason: str) -> Path:
     target_dir = LOCAL_ROOT / "quarantine" / stamp
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
-    except Exception:
-        target_dir = Path(tempfile.gettempdir()) / "teacher-ai-workstation" / "canvas-llm" / "phase-26-unified-weekly-production" / "quarantine" / stamp
-        target_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise StateRootError(f"Phase 26 quarantine directory is not writable: {target_dir}: {exc}") from exc
     target = target_dir / f"{path.stem}-{compact(reason)[:24]}.sqlite3"
     try:
         shutil.move(str(path), str(target))

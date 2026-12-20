@@ -12,8 +12,10 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
-M7G_OUT_DIR=".local/teacher-knowledge-vault/working-catalog"
+M7G_OUT_DIR="${tkv_state_root}/working-catalog"
 M7G_DB="${M7G_OUT_DIR}/working-catalog.sqlite"
 M7G_BACKUP_DIR="${M7G_OUT_DIR}/backups"
 M7G_SUMMARY="${M7G_OUT_DIR}/import-summary.json"

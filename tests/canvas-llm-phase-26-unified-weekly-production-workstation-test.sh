@@ -1,10 +1,40 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "${repo_root}"
+
+local_manifest() {
+  if [[ -d .local ]]; then
+    python3 - <<'PY'
+import hashlib
+from pathlib import Path
+root = Path(".local")
+entries = [root, *sorted(root.rglob("*"), key=lambda p: str(p))]
+for path in entries:
+    st = path.lstat()
+    kind = "d" if path.is_dir() and not path.is_symlink() else "f" if path.is_file() and not path.is_symlink() else "l"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest() if kind == "f" else ""
+    print(kind, int(st.st_mtime_ns), str(path), digest)
+PY
+  fi
+}
+local_before="$(local_manifest)"
+
 echo "Running Canvas LLM Phase 26 unified weekly production workstation tests..."
 M=scripts/canvas_llm_phase26/phase26_workstation.py
 V=scripts/canvas_llm_phase26/validate_phase26_state.py
 T=$(mktemp -d "${TMPDIR:-/tmp}/phase26.XXXXXX")
+if [[ -n "${PHASE26_LOCAL_ROOT+x}" ]]; then
+  export PHASE26_LOCAL_ROOT
+  LOCAL_ROOT="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve())' "${PHASE26_LOCAL_ROOT}")"
+elif [[ -n "${TAW_STATE_ROOT+x}" ]]; then
+  # Do not shadow the canonical TAW_STATE_ROOT; storage derives the Phase 26 root.
+  LOCAL_ROOT="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve())' "${TAW_STATE_ROOT}/canvas-llm/phase-26-unified-weekly-production")"
+else
+  export PHASE26_LOCAL_ROOT="$T/local-root"
+  LOCAL_ROOT="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve())' "${PHASE26_LOCAL_ROOT}")"
+fi
 trap 'rm -rf "$T"' EXIT
 
 PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/teacher-ai-workstation-pycache" python3 -m py_compile \
@@ -20,7 +50,7 @@ PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/teacher-ai-workstation-pycache" python3 -m 
   scripts/canvas_llm_phase26/deployment_manifest.py
 
 DEMO="$T/phase26-demo.json"
-PHASE26_LOCAL_ROOT="$T/local-root" python3 "$M" build-demo --week Q1W5 --output "$DEMO"
+python3 "$M" build-demo --week Q1W5 --output "$DEMO"
 
 python3 - "$DEMO" <<'PY'
 import json
@@ -85,7 +115,6 @@ fi
 python3 "$V" "$DEMO" | grep -q '^PASS: manifest.preview Deployment manifest preview is available$'
 python3 "$V" "$DEMO" | grep -q '^FAIL: 0$'
 
-LOCAL_ROOT="$T/local-root"
 cleanup() {
   rm -rf "$T"
 }
@@ -99,6 +128,7 @@ from pathlib import Path
 from scripts.canvas_llm_phase26 import storage
 
 root = Path(sys.argv[1])
+assert storage.LOCAL_ROOT == root, (storage.LOCAL_ROOT, root)
 conn = storage.connect(root / "workstation.db")
 try:
     storage.set_selected_week_code(conn, "Q1W1")
@@ -133,6 +163,8 @@ finally:
     pass
 
 quarantine_root = storage.LOCAL_ROOT / "quarantine"
+assert storage.LOCAL_ROOT == root, (storage.LOCAL_ROOT, root)
+assert quarantine_root == root / "quarantine"
 assert quarantine_root.exists()
 assert any(quarantine_root.rglob("*corrupt-db*.sqlite3")) or any(quarantine_root.rglob("*readonly-db*.sqlite3"))
 print("PASS local-state and quarantine recovery")
@@ -251,4 +283,14 @@ if git ls-files '.local/*' | grep -q .; then
 fi
 
 echo "PASS: no .local artifacts tracked"
+
+local_after="$(local_manifest)"
+if [[ "${local_before}" != "${local_after}" ]]; then
+  echo "FAIL: repository .local changed during Phase 26 test"
+  if ! diff <(printf '%s\n' "${local_before}") <(printf '%s\n' "${local_after}"); then
+    :
+  fi
+  exit 1
+fi
+echo "PASS: repository .local unchanged during Phase 26 test"
 echo "PASS: Phase 26 unified weekly production workstation tests complete"

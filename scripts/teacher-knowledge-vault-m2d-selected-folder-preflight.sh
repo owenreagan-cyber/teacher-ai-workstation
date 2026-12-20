@@ -12,9 +12,11 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
 M2D_APPROVED_FOLDER="/Users/owen/Projects/teacher-ai-workstation-local-test/m2d-tiny-folder"
-M2D_OUT_DIR=".local/teacher-knowledge-vault/m2d"
+M2D_OUT_DIR="${tkv_state_root}/m2d"
 M2D_PREFLIGHT="${M2D_OUT_DIR}/preflight-approval-packet.json"
 
 section 'Teacher Knowledge Vault M2d Selected Folder Preflight (Step 1)'
@@ -179,7 +181,7 @@ packet = {
     "symlink_traversal_allowed": False,
     "archive_expansion_allowed": False,
     "source_folder_writes_allowed": False,
-    "generated_report_path": ".local/teacher-knowledge-vault/m2d/selected-folder-metadata-report.json",
+    "generated_report_path": os.path.join(os.path.dirname(preflight_rel), "selected-folder-metadata-report.json"),
     "rollback_cleanup_plan_required": True,
     "review_valid_until": "2026-08-05T00:00:00Z",
     "created_at": created_at,

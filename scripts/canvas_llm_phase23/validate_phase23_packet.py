@@ -8,7 +8,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from scripts.canvas_llm_phase23.phase23_content_engine import validate_packet  # noqa: E402
+from scripts.canvas_planner.state_root import StateRootError  # noqa: E402
+
+try:
+    from scripts.canvas_llm_phase23.phase23_content_engine import validate_packet  # noqa: E402
+except StateRootError as exc:
+    if __name__ != "__main__":
+        raise
+    print(f"FAIL: {exc}", file=sys.stderr)
+    raise SystemExit(2)
 
 
 def main() -> int:

@@ -12,9 +12,11 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
 M2D_APPROVED_FOLDER="/Users/owen/Projects/teacher-ai-workstation-local-test/m2d-tiny-folder"
-M2D_OUT_DIR=".local/teacher-knowledge-vault/m2d"
+M2D_OUT_DIR="${tkv_state_root}/m2d"
 M2D_PREFLIGHT="${M2D_OUT_DIR}/preflight-approval-packet.json"
 M2D_REPORT="${M2D_OUT_DIR}/selected-folder-metadata-report.json"
 M2D_SCAN_PROOF="${M2D_OUT_DIR}/scan-proof.json"

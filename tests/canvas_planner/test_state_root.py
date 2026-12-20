@@ -20,9 +20,10 @@ class StateRootTest(unittest.TestCase):
 
     def test_fixture_override_controls_all_canvas_packet_roots(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"TAW_STATE_ROOT": tmp}):
-            self.assertEqual(configured_state_root(), Path(tmp))
-            self.assertEqual(intake_root(), Path(tmp) / "canvas-llm" / "intake")
-            self.assertEqual(deployment_root(), Path(tmp) / "canvas-llm" / "deployments")
+            expected = Path(tmp).resolve()
+            self.assertEqual(configured_state_root(), expected)
+            self.assertEqual(intake_root(), expected / "canvas-llm" / "intake")
+            self.assertEqual(deployment_root(), expected / "canvas-llm" / "deployments")
 
 
 if __name__ == "__main__":

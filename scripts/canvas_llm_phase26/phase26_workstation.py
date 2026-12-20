@@ -15,7 +15,14 @@ APP_DIR = REPO_ROOT / "apps/unified-weekly-production"
 APP_DATA = APP_DIR / "data/phase26-demo.json"
 sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.canvas_llm_phase26 import pipeline, storage  # noqa: E402
+from scripts.canvas_planner.state_root import StateRootError  # noqa: E402
+
+try:
+    from scripts.canvas_llm_phase26 import pipeline, storage  # noqa: E402
+except StateRootError as exc:
+    print(f"FAIL: {exc}", file=sys.stderr)
+    raise SystemExit(2)
+
 from scripts.canvas_llm_phase26.export_package import build_export_package, stable_hash  # noqa: E402
 from scripts.canvas_llm_phase26.validate_phase26_state import main as validate_main  # noqa: E402
 from scripts import local_http_guard  # noqa: E402

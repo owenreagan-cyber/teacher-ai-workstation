@@ -94,8 +94,13 @@ PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/teacher-ai-workstation-pycache" python3 -m 
 T=$(mktemp -d "${TMPDIR:-/tmp}/phase26-status.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 OUT="$T/phase26-demo.json"
+if [[ -n "${PHASE26_LOCAL_ROOT+x}" ]]; then
+  export PHASE26_LOCAL_ROOT
+else
+  export PHASE26_LOCAL_ROOT="$T/local-root"
+fi
 
-PHASE26_LOCAL_ROOT="$T/local-root" python3 "$M" build-demo --week Q1W5 --output "$OUT" >/tmp/p26build.txt 2>&1 && pass "workstation packet builds" || { cat /tmp/p26build.txt; fail "workstation packet build fails"; }
+python3 "$M" build-demo --week Q1W5 --output "$OUT" >/tmp/p26build.txt 2>&1 && pass "workstation packet builds" || { cat /tmp/p26build.txt; fail "workstation packet build fails"; }
 python3 "$V" "$OUT" >"$T/validate.txt" 2>&1 && pass "workstation packet validates" || { cat "$T/validate.txt"; fail "workstation packet validation fails"; }
 
 grep -q '^PASS: due-time.resolved Canvas assignment due-time resolved by owner policy (same-day 11:59 p.m. local)$' "$T/validate.txt" && pass "due-time resolved by owner policy" || fail "due-time resolved PASS missing"

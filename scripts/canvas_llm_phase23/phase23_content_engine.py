@@ -22,16 +22,33 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 APP_DIR = REPO_ROOT / "apps/weekly-content-production"
 APP_DATA_DIR = APP_DIR / "data"
 APP_DATA_PATH = APP_DATA_DIR / "phase23-demo.json"
-LOCAL_ROOT = Path(os.environ.get("PHASE23_LOCAL_ROOT") or (REPO_ROOT / ".local/canvas-llm/phase-23-weekly-content-production"))
-LOCAL_PACKET_STORE = LOCAL_ROOT / "packet-store.json"
-LOCAL_STATE_DIR = LOCAL_ROOT / "state"
-LOCAL_STATE_QUARANTINE_DIR = LOCAL_ROOT / "quarantine" / "state"
 FIXTURE_PATH = REPO_ROOT / "fixtures/canvas-llm/phase-23/synthetic-weekly-content.json"
 ALLOWED_APPROVAL_STATES = {"draft", "reviewed", "approved"}
 
 sys.path.insert(0, str(REPO_ROOT))
+from scripts.canvas_planner.state_root import validate_explicit_state_root  # noqa: E402
 from scripts.canvas_llm_phase22 import phase22_workstation as phase22  # noqa: E402
 from scripts import local_http_guard  # noqa: E402
+
+
+def resolve_phase23_local_root() -> Path:
+    """Resolve Phase 23 local state without silent persistent fallbacks.
+
+    Precedence: PHASE23_LOCAL_ROOT, then TAW_STATE_ROOT/canvas-llm/phase-23-weekly-content-production,
+    then the historical checkout-relative default.
+    """
+    if "PHASE23_LOCAL_ROOT" in os.environ:
+        return validate_explicit_state_root(os.environ["PHASE23_LOCAL_ROOT"], "PHASE23_LOCAL_ROOT")
+    if "TAW_STATE_ROOT" in os.environ:
+        base = validate_explicit_state_root(os.environ["TAW_STATE_ROOT"], "TAW_STATE_ROOT")
+        return base / "canvas-llm" / "phase-23-weekly-content-production"
+    return REPO_ROOT / ".local/canvas-llm/phase-23-weekly-content-production"
+
+
+LOCAL_ROOT = resolve_phase23_local_root()
+LOCAL_PACKET_STORE = LOCAL_ROOT / "packet-store.json"
+LOCAL_STATE_DIR = LOCAL_ROOT / "state"
+LOCAL_STATE_QUARANTINE_DIR = LOCAL_ROOT / "quarantine" / "state"
 
 # Write guard (scripts/local_http_guard.py): loopback Host on every request;
 # same-origin, this start's token, JSON, and <= 1 MB on writes.

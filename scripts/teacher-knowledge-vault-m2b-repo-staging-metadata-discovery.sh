@@ -12,9 +12,11 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
 M2B_STAGING="assistant/teacher-knowledge-vault/m2b/fake-staging-folder"
-M2B_OUT_DIR=".local/teacher-knowledge-vault/m2b"
+M2B_OUT_DIR="${tkv_state_root}/m2b"
 M2B_REPORT="${M2B_OUT_DIR}/repo-staging-metadata-report.json"
 
 section 'Teacher Knowledge Vault M2b Repo Staging Metadata Discovery'

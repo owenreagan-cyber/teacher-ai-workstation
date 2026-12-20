@@ -12,9 +12,11 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
-M2B_OUT_DIR=".local/teacher-knowledge-vault/m2b"
-M7G_DB=".local/teacher-knowledge-vault/working-catalog/working-catalog.sqlite"
+M2B_OUT_DIR="${tkv_state_root}/m2b"
+M7G_DB="${tkv_state_root}/working-catalog/working-catalog.sqlite"
 BATCH_ID="fake-m2b-batch-001"
 
 section 'Teacher Knowledge Vault M2b Repo Staging Metadata Cleanup'
@@ -39,7 +41,8 @@ else
 fi
 
 if command -v python3 >/dev/null 2>&1 && [[ -f "${M7G_DB}" ]]; then
-  python3 - "${repo_root}/${M7G_DB}" "${BATCH_ID}" <<'PY'
+  m7g_db_full="$(taw_abs_from_repo "${repo_root}" "${M7G_DB}")"
+  python3 - "${m7g_db_full}" "${BATCH_ID}" <<'PY'
 import sqlite3, sys
 db, batch_id = sys.argv[1:3]
 conn = sqlite3.connect(db)

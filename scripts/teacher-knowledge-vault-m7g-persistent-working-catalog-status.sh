@@ -25,9 +25,11 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
 m7g_dir="assistant/teacher-knowledge-vault/m7g"
-m7g_out_dir=".local/teacher-knowledge-vault/working-catalog"
+m7g_out_dir="${tkv_state_root}/working-catalog"
 import_script="scripts/teacher-knowledge-vault-m7g-persistent-working-catalog-import.sh"
 backup_script="scripts/teacher-knowledge-vault-m7g-persistent-working-catalog-backup.sh"
 cleanup_script="scripts/teacher-knowledge-vault-m7g-persistent-working-catalog-cleanup.sh"
@@ -97,7 +99,9 @@ check_doc_contains "${cleanup_script}" "arbitrary path arguments are not accepte
 check_doc_contains "${cleanup_script}" ".local/teacher-knowledge-vault/working-catalog" "cleanup fixed path only"
 
 section 'M7g Import Backup Cleanup Proof (Fixed Path)'
-bash "${cleanup_script}" >/dev/null 2>&1 || true
+if ! bash "${cleanup_script}" >/dev/null 2>&1; then
+  fail 'pre-proof cleanup failed'
+fi
 if bash "${import_script}" >/dev/null 2>&1; then
   pass 'import command succeeded on fixed fixtures'
 else

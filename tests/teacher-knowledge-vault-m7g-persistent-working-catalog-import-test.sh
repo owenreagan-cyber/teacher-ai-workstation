@@ -10,7 +10,8 @@ echo "Running Teacher Knowledge Vault M7g persistent working catalog import test
 import_script="scripts/teacher-knowledge-vault-m7g-persistent-working-catalog-import.sh"
 backup_script="scripts/teacher-knowledge-vault-m7g-persistent-working-catalog-backup.sh"
 cleanup_script="scripts/teacher-knowledge-vault-m7g-persistent-working-catalog-cleanup.sh"
-m7g_out=".local/teacher-knowledge-vault/working-catalog"
+state_root="${TAW_STATE_ROOT:-$repo_root/.local}"
+m7g_out="${state_root}/teacher-knowledge-vault/working-catalog"
 
 bash "${cleanup_script}" >/dev/null 2>&1 || true
 

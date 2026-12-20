@@ -25,11 +25,13 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
 m2b_dir="assistant/teacher-knowledge-vault/m2b"
 staging_dir="${m2b_dir}/fake-staging-folder"
-m2b_out_dir=".local/teacher-knowledge-vault/m2b"
-m7g_db=".local/teacher-knowledge-vault/working-catalog/working-catalog.sqlite"
+m2b_out_dir="${tkv_state_root}/m2b"
+m7g_db="${tkv_state_root}/working-catalog/working-catalog.sqlite"
 discovery_script="scripts/teacher-knowledge-vault-m2b-repo-staging-metadata-discovery.sh"
 import_script="scripts/teacher-knowledge-vault-m2b-repo-staging-metadata-import.sh"
 cleanup_script="scripts/teacher-knowledge-vault-m2b-repo-staging-metadata-cleanup.sh"
@@ -87,7 +89,9 @@ else
 fi
 
 section 'M2b Discovery Import Cleanup Proof'
-bash "${cleanup_script}" >/dev/null 2>&1 || true
+if ! bash "${cleanup_script}" >/dev/null 2>&1; then
+  fail 'pre-proof cleanup failed'
+fi
 if bash "${discovery_script}" >/dev/null 2>&1; then
   pass 'discovery command succeeded on fixed staging fixtures'
 else

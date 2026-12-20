@@ -25,9 +25,11 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -z "${repo_root}" ]] && repo_root="$(cd "${script_dir}/.." && pwd -P)"
 cd "${repo_root}"
+source "${script_dir}/state-root.sh"
+tkv_state_root="$(taw_tkv_state_root "${repo_root}")" || exit 2
 
 M2D_APPROVED_FOLDER="/Users/owen/Projects/teacher-ai-workstation-local-test/m2d-tiny-folder"
-M2D_OUT_DIR=".local/teacher-knowledge-vault/m2d"
+M2D_OUT_DIR="${tkv_state_root}/m2d"
 m2d_dir="assistant/teacher-knowledge-vault/m2d"
 preflight_script="scripts/teacher-knowledge-vault-m2d-selected-folder-preflight.sh"
 scan_script="scripts/teacher-knowledge-vault-m2d-selected-folder-metadata-scan.sh"
@@ -80,7 +82,9 @@ else
 fi
 
 section 'M2d Preflight Scan Preview Cleanup Proof'
-bash "${cleanup_script}" >/dev/null 2>&1 || true
+if ! bash "${cleanup_script}" >/dev/null 2>&1; then
+  fail 'pre-proof cleanup failed'
+fi
 bash "${preflight_script}" >/dev/null 2>&1 && pass 'Step 1 preflight succeeded' || fail 'Step 1 preflight failed'
 [[ -f "${M2D_OUT_DIR}/preflight-approval-packet.json" ]] && pass 'preflight approval packet generated' || fail 'preflight packet missing'
 bash "${scan_script}" >/dev/null 2>&1 && pass 'Step 2 metadata scan succeeded' || fail 'Step 2 metadata scan failed'

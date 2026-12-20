@@ -38,8 +38,32 @@ assert "Study Guide" not in json.dumps(temp)
 assert "Reminders &amp; Resources" not in json.dumps(temp.get("pages", []))
 assert all("Homework" in page.get("body_html", "") for page in temp.get("pages", []))
 demo_text = json.dumps(temp)
-assert "RM4: Spelling Test 6" in demo_text
 assert "SPELL Test" not in demo_text
+# Inspect actual assignment objects (not substrings elsewhere in the packet).
+assignments = temp.get("assignments", [])
+by_title = {item["title"]: item for item in assignments}
+spelling_assignments = [item for item in assignments if "Spelling Test" in item["title"]]
+assert sorted(item["title"] for item in spelling_assignments) == [
+    "ELA4A Spelling Test 6 - Assessment",
+    "RM4: Spelling Test 6 - Assessment",
+], spelling_assignments
+assert not any("Spelling Test 4" in item["title"] for item in assignments)
+for title, subject, course_id, group in (
+    ("RM4: Spelling Test 6 - Assessment", "reading", 26442, "Assessments"),
+    ("ELA4A Spelling Test 6 - Assessment", "language-arts", 28171, "Assessments"),
+    ("SM5: Written Assessment 18", "math", 26404, "Written Assessments"),
+    ("SM5: Fact Assessment 18", "math", 26404, "Fact Assessments"),
+    ("RM4: Mastery Test 13", "reading", 26442, "Assessments"),
+    ("RM4: Fluency Checkout 13", "reading", 26442, "Check Out"),
+    ("RM4: Mastery Test 14", "reading", 26442, "Assessments"),
+):
+    item = by_title[title]
+    assert item["subject"] == subject, (title, item)
+    assert item["course_id"] == course_id, (title, item)
+    assert item["group"] == group, (title, item)
+for item in assignments:
+    assert item.get("course_id") in {26404, 26442, 28171}, item
+    assert "Tests/Assessments" not in {a.get("group") for a in assignments}
 print("PASS demo packet matches committed artifact shape")
 PY
 
@@ -566,7 +590,37 @@ for week_code, subject, title, date, test in (
     drafts = p23.build_assignments(p23.canonical_week(week_code), entries)
     assert len(drafts) == 1, (week_code, drafts)
     assert drafts[0].title == title and drafts[0].group == 'Assignments', drafts[0]
+    assert drafts[0].course_id == (28165 if subject == 'history' else 28166), drafts[0]
 print('PASS History/Science chapter tests route to Assignments')
+
+# Phase 23 spelling generation preserves exact numbers and rejects forbidden subjects.
+from scripts.canvas_llm_phase3 import assignment_policy as policy
+for number in (5, 6, 35, 56):
+    entries = [p23.PacingEntry(
+        date='2026-08-19', weekday='Wednesday', subject='spelling',
+        title=f'RM4: Spelling Test {number}', entry_type='test', test=str(number),
+    )]
+    drafts = p23.build_assignments(p23.canonical_week('Q1W5'), entries)
+    assert len(drafts) == 2, (number, drafts)
+    by_title = {d.title: d for d in drafts}
+    assert sorted(by_title) == [
+        f'ELA4A Spelling Test {number} - Assessment',
+        f'RM4: Spelling Test {number} - Assessment',
+    ], (number, sorted(by_title))
+    assert by_title[f'RM4: Spelling Test {number} - Assessment'].course_id == 26442
+    assert by_title[f'ELA4A Spelling Test {number} - Assessment'].course_id == 28171
+    assert all(d.group == 'Assessments' for d in drafts)
+for forbidden_subject, prefix, week_code, date in (
+    ('history', 'HIST4:', 'Q3W1', '2027-01-12'),
+    ('science', 'SCI4:', 'Q2W4', '2026-11-03'),
+):
+    entries = [p23.PacingEntry(
+        date=date, weekday='Tuesday', subject=forbidden_subject,
+        title=f'{prefix} Spelling Test 5 - Assessment', entry_type='test', test='5',
+    )]
+    drafts = p23.build_assignments(p23.canonical_week(week_code), entries)
+    assert drafts == [], (forbidden_subject, drafts)
+print('PASS spelling numbers preserved; forbidden subject spellings blocked')
 PY
 
 echo "PASS: Canvas LLM Phase 23 weekly content production engine tests complete"

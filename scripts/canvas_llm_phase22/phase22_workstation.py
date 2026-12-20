@@ -981,6 +981,75 @@ def selected_graded_assignment_specs(rows,week_meta=None):
     return _policy_filter_specs(specs)
 
 
+_RM4_SPELLING_TITLE_RE=re.compile(r'^RM4:\s*Spelling\s+Test\s+(\d+)(?:\s*-\s*Assessment)?$',re.I)
+_ELA4A_SPELLING_TITLE_RE=re.compile(r'^ELA4A\s+Spelling\s+Test\s+(\d+)(?:\s*-\s*Assessment)?$',re.I)
+_SPELLING_STRUCTURED_KEYS=('test','tests','test_number','testNumber','assessment_number','assessmentNumber')
+_SPELLING_ROW_KEYS=('tests','test','test_number','testNumber','assessment_number','assessmentNumber')
+
+
+def _authorized_spelling_test_number(spec,title):
+    """Return the exact spelling-test number for a genuine authorized spec.
+
+    Only Reading/Spelling (``RM4:``) and Language Arts (``ELA4A``) spelling
+    sources are eligible. Forbidden subjects (History, Science, Math, unknown)
+    and generic spelling-like titles fail closed. Structured source fields are
+    authoritative; an explicit ``Spelling Test <number>`` title pattern is
+    accepted, and conflicting structured/title numbers fail closed. The first
+    arbitrary digit in a title (for example the ``4`` in ``RM4``) is never
+    used.
+    """
+    subject=compact(spec.get('subject') or '').lower()
+    if subject in {'spelling','reading'}:
+        match=_RM4_SPELLING_TITLE_RE.match(title)
+    elif subject=='language-arts':
+        match=_ELA4A_SPELLING_TITLE_RE.match(title)
+    else:
+        return None
+    if not match:
+        return None
+    title_number=int(match.group(1))
+    if title_number<=0:
+        return None
+    row=spec.get('row') if isinstance(spec.get('row'),dict) else {}
+    payload=spec.get('payload') if isinstance(spec.get('payload'),dict) else {}
+    metadata=payload.get('metadata') if isinstance(payload.get('metadata'),dict) else {}
+    structured=set()
+    invalid=False
+    for container,keys in (
+        (spec,_SPELLING_STRUCTURED_KEYS),
+        (row,_SPELLING_ROW_KEYS),
+        (payload,_SPELLING_STRUCTURED_KEYS),
+        (metadata,_SPELLING_STRUCTURED_KEYS),
+    ):
+        if not isinstance(container,dict):
+            continue
+        for key in keys:
+            if key not in container:
+                continue
+            value=container.get(key)
+            if value is None or (isinstance(value,str) and not value.strip()):
+                continue
+            if isinstance(value,bool):
+                invalid=True
+                continue
+            if isinstance(value,int):
+                number=value
+            elif isinstance(value,str) and value.strip().isdigit():
+                number=int(value.strip())
+            else:
+                invalid=True
+                continue
+            if number<=0:
+                invalid=True
+            else:
+                structured.add(number)
+    if invalid:
+        return None
+    if structured and structured!={title_number}:
+        return None
+    return title_number
+
+
 def _policy_filter_specs(specs):
     """Canonical 2026-11-17 Math/Reading policy gate.
 
@@ -988,7 +1057,8 @@ def _policy_filter_specs(specs):
     workbook/comprehension work leave this builder as gradebook objects.
     Quizzes, activities, worksheets, investigations, projects, ordinary
     practice, Language Arts classroom practice, and unknown objects do not.
-    Spelling is expanded into the dual-course set.
+    Only genuine authorized Reading/Spelling and Language Arts spelling
+    sources expand into the dual-course set, preserving exact test numbers.
     """
     from scripts.canvas_llm_phase3 import assignment_policy as policy
     course_by_subject={'math':26404,'reading':26442,'spelling':26442,'language-arts':28171,'history':28165,'science':28166}
@@ -1005,15 +1075,13 @@ def _policy_filter_specs(specs):
         course=course_by_subject.get(subject)
         group=policy.default_group(kind, course_id=course, title=title)
         if kind=='spelling_test':
-            number=None
-            import re as _re
-            m=_re.search(r'(\d+)', title)
-            if m: number=int(m.group(1))
-            if number:
-                targets=policy.spelling_targets(number)
-                rs=dict(spec); rs['title']=targets['readingSpelling']['assessment']['title']; rs['subject']='reading'; rs['row']=dict(spec.get('row') or {}, subject='reading')
-                la=dict(spec); la['title']=targets['languageArts']['assessment']['title']; la['subject']='language-arts'; la['row']=dict(spec.get('row') or {}, subject='language-arts')
-                filtered.extend([rs,la])
+            number=_authorized_spelling_test_number(spec,title)
+            if not number:
+                continue
+            targets=policy.spelling_targets(number)
+            rs=dict(spec); rs['title']=targets['readingSpelling']['assessment']['title']; rs['subject']='reading'; rs['row']=dict(spec.get('row') or {}, subject='reading')
+            la=dict(spec); la['title']=targets['languageArts']['assessment']['title']; la['subject']='language-arts'; la['row']=dict(spec.get('row') or {}, subject='language-arts')
+            filtered.extend([rs,la])
             continue
         proposed={'course':course,'kind':kind,'title':title,'assignment_group':group}
         if policy.auto_prepare_allowed(kind, course=course, group=group, proposed=proposed):

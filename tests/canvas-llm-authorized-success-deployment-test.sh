@@ -94,11 +94,12 @@ GROUP_NAMES = {
 }
 
 
-class RecordingClient:
-    """Fake Canvas client that records every write-bearing call."""
+class RecordingClient(transport.MockPhase22CanvasClient):
+    """Known isolated mock Canvas client that records every write-bearing call."""
     transport = "mock"
 
     def __init__(self, fail_title=None):
+        super().__init__()
         self.delegate = transport.MockPhase22CanvasClient()
         self.calls = []
         self.fail_title = fail_title

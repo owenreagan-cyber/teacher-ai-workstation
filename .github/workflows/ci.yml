@@ -69,6 +69,8 @@ jobs:
           bash -n tests/canvas-llm-workflow-assignment-policy-test.sh
           bash -n tests/canvas-llm-authorized-success-deployment-test.sh
           bash -n tests/canvas-llm-pr507-three-defect-regression-test.sh
+          bash -n tests/canvas-llm-pr507-final-remediation-test.sh
+          bash -n tests/canvas-llm-phase-26-unified-weekly-production-workstation-test.sh
           bash -n tests/canvas-llm-live-canvas-transport-test.sh
           bash -n tests/canvas-llm-live-q1w2-deployment-test.sh
           bash -n tests/canvas-llm-weekly-guardrails-test.sh
@@ -185,6 +187,8 @@ jobs:
           bash tests/canvas-llm-workflow-assignment-policy-test.sh
           bash tests/canvas-llm-authorized-success-deployment-test.sh
           bash tests/canvas-llm-pr507-three-defect-regression-test.sh
+          bash tests/canvas-llm-pr507-final-remediation-test.sh
+          bash tests/canvas-llm-phase-26-unified-weekly-production-workstation-test.sh
           bash tests/canvas-llm-announcement-monitor-test.sh
           bash tests/canvas-llm-announcement-lifecycle-test.sh
           bash tests/canvas-llm-asap-scheduling-test.sh

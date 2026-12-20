@@ -691,11 +691,51 @@ def _publication_status(record: dict[str, Any],
     return "UNCONFIRMED"
 
 
-def _visibility_status(record: dict[str, Any]) -> str:
-    if record.get("lifecycle_state") == scheduling.POSTED_VERIFIED and \
-            _has_authoritative_visibility_evidence(record):
-        return "INDEPENDENTLY VERIFIED"
-    return "NOT INDEPENDENTLY VERIFIED"
+VISIBILITY_FRESHNESS_HOURS = 24
+
+
+def _format_age(delta: timedelta) -> str:
+    seconds = max(0, int(delta.total_seconds()))
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes}m"
+    hours = minutes // 60
+    if hours < 48:
+        return f"{hours}h"
+    return f"{hours // 24} days"
+
+
+def _visibility_status(
+    record: dict[str, Any],
+    *,
+    now: datetime | None = None,
+    offline: bool = False,
+) -> str:
+    if record.get("lifecycle_state") != scheduling.POSTED_VERIFIED or \
+            not _has_authoritative_visibility_evidence(record):
+        return "NOT INDEPENDENTLY VERIFIED"
+    verified_raw = record.get("last_verified_at")
+    verified_at = _parse(verified_raw)
+    if verified_at is None:
+        return ("INDEPENDENTLY VERIFIED as of unknown time — freshness unconfirmed; "
+                "not freshly verified")
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    delta = reference - verified_at
+    age_text = _format_age(delta)
+    stale = delta > timedelta(hours=VISIBILITY_FRESHNESS_HOURS)
+    if offline or stale:
+        qualifier = (
+            "offline snapshot — not freshly verified"
+            if offline else "historical observation — not freshly verified"
+        )
+        return (f"INDEPENDENTLY VERIFIED as of {verified_raw} — {qualifier}; "
+                f"last verified {age_text} ago")
+    return (f"INDEPENDENTLY VERIFIED as of {verified_raw}; "
+            f"last verified {age_text} ago")
 
 
 def _content_status(record: dict[str, Any]) -> str:
@@ -737,6 +777,8 @@ def render_status(snapshot: dict[str, Any]) -> str:
     if not isinstance(raw_records, list):
         raw_records = [raw_records] if raw_records is not None else []
     records = [_normalize_record(item) for item in raw_records]
+    view_time = _parse(snapshot.get("generated_at")) or datetime.now(timezone.utc)
+    offline = snapshot.get("offline") is True
     groups = {state: [] for state in scheduling.LIFECYCLE_STATES}
     upcoming = []
     for record in records:
@@ -789,7 +831,8 @@ def render_status(snapshot: dict[str, Any]) -> str:
         lines.append(f"    Canvas publication: "
                      f"{_publication_status(record, observation)}")
         lines.append(f"    Release observed: {_release_observed_detail(observation)}")
-        lines.append(f"    Student visibility: {_visibility_status(record)}")
+        lines.append(f"    Student visibility: "
+                     f"{_visibility_status(record, now=view_time, offline=offline)}")
         lines.append(f"    Content integrity: {_content_status(record)}")
         lines.append(f"    Duplicate check: {_duplicate_status(record)}")
         lines.append(f"    Lifecycle: {record.get('lifecycle_state')}")
@@ -830,6 +873,7 @@ def offline_status() -> dict[str, Any]:
     ]
     return {"generated_at": datetime.now(timezone.utc).isoformat(),
             "records": records, "get_count": 0,
+            "offline": True,
             "skipped_due_to_cooldown_or_horizon": len(records),
             "errors": errors}
 

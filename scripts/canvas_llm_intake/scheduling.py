@@ -101,9 +101,14 @@ def authoritative_release_evidence_valid(
     ev_course = evidence.get("course_id")
     if ev_announcement in (None, "") or ev_course in (None, ""):
         return False
-    if announcement_id is not None and str(ev_announcement).strip() != str(announcement_id).strip():
+    # Missing expected identity must fail closed: evidence cannot promote a
+    # lifecycle record to POSTED_VERIFIED without an explicit announcement and
+    # course binding to compare against.
+    if announcement_id in (None, "") or course_id in (None, ""):
         return False
-    if course_id is not None and str(ev_course).strip() != str(course_id).strip():
+    if str(ev_announcement).strip() != str(announcement_id).strip():
+        return False
+    if str(ev_course).strip() != str(course_id).strip():
         return False
     if title is not None and evidence.get("title") not in (None, ""):
         if str(evidence.get("title")).strip() != str(title).strip():

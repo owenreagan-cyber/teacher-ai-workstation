@@ -52,11 +52,30 @@ assert state(published=True, delayed_post_at=PAST, fresh_readback=True) == sched
 assert state(published=True, delayed_post_at=PAST, fresh_readback=True,
              authoritative_release_evidence={"authoritative": True,
                                              "source": "student_visibility_confirmed"}) == sched.DELIVERY_UNVERIFIED
+bound_evidence = {"authoritative": True,
+                  "source": "student_visibility_confirmed",
+                  "announcement_id": 1,
+                  "course_id": 26404}
+# Correct expected identity binds the evidence and promotes POSTED_VERIFIED.
 assert state(published=True, delayed_post_at=PAST, fresh_readback=True,
-             authoritative_release_evidence={"authoritative": True,
-                                             "source": "student_visibility_confirmed",
-                                             "announcement_id": 1,
-                                             "course_id": 26404}) == sched.POSTED_VERIFIED
+             authoritative_release_evidence=bound_evidence,
+             announcement_id=1, course_id=26404) == sched.POSTED_VERIFIED
+# Missing expected identity fails closed (never POSTED_VERIFIED).
+assert state(published=True, delayed_post_at=PAST, fresh_readback=True,
+             authoritative_release_evidence=bound_evidence,
+             announcement_id=None, course_id=26404) == sched.DELIVERY_UNVERIFIED
+assert state(published=True, delayed_post_at=PAST, fresh_readback=True,
+             authoritative_release_evidence=bound_evidence,
+             announcement_id=1, course_id=None) == sched.DELIVERY_UNVERIFIED
+assert state(published=True, delayed_post_at=PAST, fresh_readback=True,
+             authoritative_release_evidence=bound_evidence) == sched.DELIVERY_UNVERIFIED
+# Wrong expected announcement or course identity rejects the evidence.
+assert state(published=True, delayed_post_at=PAST, fresh_readback=True,
+             authoritative_release_evidence=bound_evidence,
+             announcement_id=2, course_id=26404) == sched.DELIVERY_UNVERIFIED
+assert state(published=True, delayed_post_at=PAST, fresh_readback=True,
+             authoritative_release_evidence=bound_evidence,
+             announcement_id=1, course_id=26442) == sched.DELIVERY_UNVERIFIED
 # Missing / drift / duplicate.
 assert state(exists=False) == sched.FAILED
 assert state(content_matches=False) == sched.FAILED

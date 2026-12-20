@@ -483,6 +483,7 @@ class AssignmentDraft:
     warnings: list[str] = field(default_factory=list)
     provenance: list[dict[str, Any]] = field(default_factory=list)
     selection_metadata: dict[str, Any] = field(default_factory=dict)
+    course_id: int | None = None
 
 
 @dataclass
@@ -1127,19 +1128,11 @@ def build_assignments(week: InstructionalWeek, entries: list[PacingEntry]) -> li
             practice_start = max(1, int(entry.test or 1) - 4)
             body_text = f"Practice Lessons {practice_start} through {int(entry.test or 1) - 1}."
         due_fields = same_day_due_fields(entry.date)
-        group_name = "Tests/Assessments" if meta.get("gradeCategory") == "assessment" else "Assignments"
-        routed_group = policy.default_group(kind, course_id=course, title=title)
-        if entry.subject in {"history", "science"} and routed_group:
-            # Authoritative routing contract: History/Science tests use Assignments.
-            group_name = routed_group
-        elif policy.is_scoped_kind(kind):
-            group_name = routed_group or group_name
-        elif title.startswith(("RM4: Spelling Test", "ELA4A Spelling Test")):
-            group_name = "Assessments"
-        elif entry.subject in {"math", "reading"} and meta.get("gradeCategory") == "assessment":
-            group_name = "Tests/Assessments"
-        elif entry.subject == "spelling":
-            group_name = "Assessments"
+        # One authoritative routing decision: the canonical course/kind group
+        # resolved above for every supported assignment (not a legacy label).
+        if not group:
+            continue
+        group_name = group
         selection_metadata = dict(meta)
         assignments.append(
             AssignmentDraft(
@@ -1149,6 +1142,7 @@ def build_assignments(week: InstructionalWeek, entries: list[PacingEntry]) -> li
                 body_text=body_text,
                 body_html=f"<p>{html.escape(body_text)}</p>",
                 group=group_name,
+                course_id=course,
                 points=100,
                 grade_display="Percentage",
                 submission_type="On Paper",

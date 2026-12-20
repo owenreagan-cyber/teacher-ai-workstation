@@ -29,12 +29,31 @@ from pathlib import Path
 
 def scrub(path):
     obj = json.loads(Path(path).read_text(encoding="utf-8"))
-    obj["generatedAt"] = "__normalized__"
-    obj["packetId"] = "__normalized__"
-    obj["localState"]["weekState"]["updated_at"] = "__normalized__"
-    return obj
+    def normalize(value):
+        if isinstance(value, dict):
+            cleaned = {}
+            for key, item in value.items():
+                if key in {"generatedAt", "createdAt", "updated_at",
+                           "selected_at", "last_generated_at"}:
+                    cleaned[key] = "__timestamp__"
+                elif key in {"packetId", "packetHash", "packet_hash", "packageHash"}:
+                    cleaned[key] = "__hash__"
+                elif key == "savedPath":
+                    cleaned[key] = "__export_path__"
+                elif (key == "sourceRef" and isinstance(item, str)
+                      and "/phase26-phase25-" in item):
+                    cleaned[key] = "__temp_phase25__/" + item.rsplit("/", 1)[-1]
+                else:
+                    cleaned[key] = normalize(item)
+            return cleaned
+        if isinstance(value, list):
+            return [normalize(item) for item in value]
+        return value
+    return normalize(obj)
 
 temp = scrub(sys.argv[1])
+committed = scrub("apps/unified-weekly-production/data/phase26-demo.json")
+assert temp == committed, "committed phase26-demo.json is stale versus fresh generation"
 assert temp["schemaVersion"] == 1
 assert temp["weekCode"] == "Q1W5"
 assert temp["validation"]["failCount"] == 0
@@ -43,11 +62,16 @@ assert temp["weekSelection"]["quarterWeekCounts"] == {"Q1": 9, "Q2": 9, "Q3": 9,
 assert temp["weekSelection"]["weeks"][0]["code"] == "Q1W1"
 assert temp["weekSelection"]["weeks"][-1]["code"] == "Q4W10"
 assert temp["productionPacket"]["weekCode"] == "Q1W5"
+production_assignments = temp["productionPacket"]["assignments"]
+assert production_assignments, "production packet has no assignments"
+assert temp["readiness"]["assignmentsPreviewed"] == len(production_assignments)
+assert temp["deploymentManifestPreview"]["policyOperations"] == []
+assert all(a.get("course_id") in {26404, 26442, 28171} for a in production_assignments)
 assert any(item["title"] == "Reading Test 14" for item in temp["productionPacket"]["assessmentReminders"])
 assert any(item["event"] == "Reading Test 14" for item in temp["exceptionInbox"])
 assert temp["deploymentManifestPreview"]["mode"] == "preview-only"
 assert temp["deploymentManifestPreview"]["operations"]
-print("PASS demo packet shape")
+print("PASS demo packet shape and committed artifact freshness")
 PY
 
 python3 "$V" "$DEMO" | grep -q '^PASS: due-time.resolved Canvas assignment due-time resolved by owner policy (same-day 11:59 p.m. local)$'

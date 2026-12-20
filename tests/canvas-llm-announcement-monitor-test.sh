@@ -430,7 +430,40 @@ snap = mon.run_monitor(
     list_announcements=inventory([target_row()]),
     authoritative_release_evidence=bound_evidence)
 assert snap["records"][0]["lifecycle_state"] == scheduling.POSTED_VERIFIED
-assert "Student visibility: INDEPENDENTLY VERIFIED" in mon.render_status(snap)
+assert "Student visibility: INDEPENDENTLY VERIFIED as of " in mon.render_status(snap)
+
+# Offline stale snapshot must identify freshness/history, never claim current verification.
+stale_verified = dict(
+    reading,
+    lifecycle_state=scheduling.POSTED_VERIFIED,
+    last_verified_at="2026-11-15T23:00:00Z",
+    intended_delayed_post_at="2026-11-15T21:00:00Z",
+    lifecycle_evidence={"student_visibility_verified": True,
+                        "release_evidence": dict(bound_evidence)},
+)
+assert mon._normalize_record(stale_verified)["lifecycle_state"] == scheduling.POSTED_VERIFIED
+stale_render = mon.render_status({
+    "generated_at": "2026-12-20T12:00:00Z",
+    "offline": True,
+    "records": [stale_verified],
+    "get_count": 0,
+    "errors": [],
+})
+assert "Student visibility: INDEPENDENTLY VERIFIED as of 2026-11-15T23:00:00Z" in stale_render
+assert "offline snapshot" in stale_render.lower()
+assert "not freshly verified" in stale_render.lower()
+assert "last verified" in stale_render.lower() and "days ago" in stale_render.lower()
+with tempfile.TemporaryDirectory() as stale_tmp:
+    original_stale_path = mon.RECORDS_PATH
+    try:
+        mon.RECORDS_PATH = Path(stale_tmp) / "records.json"
+        mon.RECORDS_PATH.write_text(json.dumps([stale_verified]))
+        offline_render = mon.render_status(mon.offline_status())
+        assert "offline snapshot" in offline_render.lower()
+        assert "not freshly verified" in offline_render.lower()
+        assert "days ago" in offline_render.lower()
+    finally:
+        mon.RECORDS_PATH = original_stale_path
 for bad_evidence in (
     {"authoritative": True, "source": "student_visibility_confirmed"},
     dict(bound_evidence, announcement_id=999999),

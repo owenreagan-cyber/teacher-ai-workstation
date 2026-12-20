@@ -381,6 +381,21 @@ def execute_live_deployment(
     )
     audit_log = audit.DeploymentAuditLog()
 
+    # Historical clock injection is authorized only for the known isolated
+    # in-memory mock transport. Fail closed before any connection check, page
+    # write, assignment write, or transport call.
+    if now is not None:
+        trusted_client = (
+            transport.is_isolated_mock_transport(client)
+            if client is not None
+            else test_mode is True
+        )
+        if not trusted_client:
+            report.blockers.append(
+                'validation clock injection requires an isolated mock transport'
+            )
+            return report
+
     try:
         conn = check_connection(test_mode=test_mode)
         report.connection_ready = conn.ready_for_live

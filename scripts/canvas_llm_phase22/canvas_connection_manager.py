@@ -657,6 +657,21 @@ class Phase22LiveCanvasClient:
         return self.request('PUT', f'/api/v1/courses/{course_id}/pages/{page_ref}', data=data)
 
 
+def is_isolated_mock_transport(client: Any) -> bool:
+    """Return True only for the known in-memory test transport class.
+
+    Historical clock injection is valid only against this concrete isolated
+    fake transport family. A caller-supplied ``test_mode`` flag, a duck-typed
+    ``transport == 'mock'`` label, an ``is_mock`` property, or a live client
+    adapter never satisfies this trust boundary.
+    """
+    return (
+        isinstance(client, MockPhase22CanvasClient)
+        and not isinstance(client, Phase22LiveCanvasClient)
+        and getattr(client, 'transport', None) == 'mock'
+    )
+
+
 def get_transport_client(*, test_mode: bool = False) -> MockPhase22CanvasClient | Phase22LiveCanvasClient:
     if test_mode or is_live_transport_test_mode():
         return MockPhase22CanvasClient()

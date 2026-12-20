@@ -329,10 +329,41 @@ assert 'SM5: Lesson 32 Classwork' in titles, titles
 assert 'SM5: Written Assessment 5' in titles and 'SM5: Fact Assessment 5' in titles
 assert 'RM4: Mastery Test 4' in titles and 'RM4: Fluency Checkout 4' in titles
 assert 'RM4: Monday Workbook Classwork \u2014 Lesson 37' in titles, titles
-assert 'RM4: Spelling Test 4 - Assessment' in titles
-assert 'ELA4A Spelling Test 4 - Assessment' in titles
+assert 'RM4: Spelling Test 35 - Assessment' in titles
+assert 'ELA4A Spelling Test 35 - Assessment' in titles
 assert not any('Classroom Practice' in t for t in titles)
-assert len([t for t in titles if 'Spelling Test' in t]) == 2
+spelling_specs = [s for s in specs if 'Spelling Test' in s['title']]
+assert len(spelling_specs) == 2
+assert sorted((s['subject'], s['title']) for s in spelling_specs) == [
+    ('language-arts', 'ELA4A Spelling Test 35 - Assessment'),
+    ('reading', 'RM4: Spelling Test 35 - Assessment'),
+]
+assert all('Spelling Test 35' in s['title'] for s in spelling_specs)
+assert not any('Spelling Test 4 -' in s['title'] for s in spelling_specs)
+# Exact spelling numbers are preserved across structured source values.
+for source_test in ('5', '6', '35', '56'):
+    spelling_rows = [{'subject': 'spelling', 'weekday': 'Friday', 'entry_date': '2026-10-16',
+             'lesson': '', 'tests': source_test,
+             'title': f'Spelling Test {source_test}', 'notes': ''}]
+    got = p22.selected_graded_assignment_specs(spelling_rows, {'quarter': 2, 'code': 'Q2W1'})
+    got_titles = [s['title'] for s in got]
+    assert got_titles == [
+        f'RM4: Spelling Test {source_test} - Assessment',
+        f'ELA4A Spelling Test {source_test} - Assessment',
+    ], (source_test, got_titles)
+    assert [s['subject'] for s in got] == ['reading', 'language-arts']
+    assert all(s['row']['tests'] == source_test for s in got)
+# Forbidden cross-subject spelling sources are rejected and never expanded.
+for forbidden_subject, prefix in (('history', 'HIST4:'), ('science', 'SCI4:'),
+                                  ('math', 'SM5:')):
+    forbidden_rows = [{'subject': forbidden_subject, 'weekday': 'Friday', 'entry_date': '2026-10-16',
+             'lesson': '', 'tests': '5',
+             'title': f'{prefix} Spelling Test 5 - Assessment', 'notes': ''}]
+    got = p22.selected_graded_assignment_specs(forbidden_rows, {'quarter': 2, 'code': 'Q2W1'})
+    got_titles = [s['title'] for s in got]
+    assert not any('Spelling Test' in t for t in got_titles), (forbidden_subject, got_titles)
+    assert not any(s['subject'] in {'reading', 'language-arts'} or
+                   s['title'].startswith(('RM4:', 'ELA4A')) for s in got), (forbidden_subject, got)
 
 # ------------------------------------------------- entrypoint 2: draft gen
 week_meta = {'code': 'Q1W2', 'startsOn': '2026-08-10', 'endsOn': '2026-08-14'}

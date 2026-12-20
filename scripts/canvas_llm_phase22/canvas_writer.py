@@ -483,6 +483,24 @@ def create_assignment_live(
             gate_state='BLOCKED',
             blockers=validation["blockers"],
         )
+    # Historical clock injection is authorized only against the known
+    # isolated in-memory test transport. Reject live/production transports or
+    # unknown caller-supplied clients before any write gate or transport call.
+    if now is not None:
+        effective_client = client
+        if effective_client is None and test_mode is True:
+            effective_client = transport.get_transport_client(test_mode=True)
+        if not transport.is_isolated_mock_transport(effective_client):
+            return CanvasWriteResult(
+                target_type='assignment',
+                target_id=p22.stable_id('assignment', course_id, title),
+                course_id=course_id,
+                title=title,
+                body_hash=body_hash(title, description),
+                write_status='BLOCKED',
+                gate_state='BLOCKED',
+                blockers=['validation clock injection requires an isolated mock transport'],
+            )
     # Transmit exactly the payload that passed validation.
     validated = validation["normalized_payload"]
     cfg = _live_connection_config()

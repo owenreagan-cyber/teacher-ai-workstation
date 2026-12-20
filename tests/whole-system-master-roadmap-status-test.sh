@@ -23,6 +23,10 @@ grep -q 'implementation status: INTEGRATED / MERGED (software only)' "${tmp}" ||
 grep -q 'production Canvas publishing in PR #507 release: NOT PERFORMED' "${tmp}" || { echo "FAIL: missing PR #507 production publishing distinction"; cat "${tmp}"; rm -f "${tmp}"; exit 1; }
 grep -q 'PR #507 merge commit evidence' "${tmp}" || { echo "FAIL: missing PR #507 merge commit evidence check"; cat "${tmp}"; rm -f "${tmp}"; exit 1; }
 grep -q 'PR #507 certification CI evidence' "${tmp}" || { echo "FAIL: missing PR #507 CI evidence check"; cat "${tmp}"; rm -f "${tmp}"; exit 1; }
+grep -q 'PR #507 lifecycle statuses complete: implementation, certification, merge, branch cleanup, post-merge validation; production publishing not performed' "${tmp}" || { echo "FAIL: missing PR #507 lifecycle status check"; cat "${tmp}"; rm -f "${tmp}"; exit 1; }
+grep -q 'Chief of Staff README PR #507 status' "${tmp}" || { echo "FAIL: missing CHIEF-OF-STAFF PR #507 status check"; cat "${tmp}"; rm -f "${tmp}"; exit 1; }
+grep -q 'AGENTS.md PR #507 verified integration status' "${tmp}" || { echo "FAIL: missing AGENTS.md PR #507 status check"; cat "${tmp}"; rm -f "${tmp}"; exit 1; }
+grep -q 'DECISIONS.md D-029 software integration vs production publishing' "${tmp}" || { echo "FAIL: missing DECISIONS.md D-029 check"; cat "${tmp}"; rm -f "${tmp}"; exit 1; }
 rm -f "${tmp}"
 
 if grep -Fq -- 'feat/canvas-announcements-on-main' "${status_script}"; then

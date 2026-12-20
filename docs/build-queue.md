@@ -432,6 +432,7 @@ Future lesson-planning follow-ons are documentation/status-only unless explicitl
 - Lovable Classroom App Builder Integration: planning only — future / approval-gated; see `docs/master-build-roadmap.md` Program G1. Not connected.
 - Secrets/capability broker reserved for a later phase.
 - OpenSCAD optional warning may remain unless Owen chooses to install it.
+- Phase 26 test local-state isolation hardening is tracked separately as a proposed test-hardening improvement in `docs/proposals/index.md`; do not reopen PR #507 to address it.
 
 ## Rule
 

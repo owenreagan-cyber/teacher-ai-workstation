@@ -30,6 +30,7 @@ Classify safe future enhancements discovered during whole-system coherence maint
 | Safe local document indexing planning refinement | Clarify indexing boundaries without scanning | Low |
 | Markdown frontmatter Owen review worksheet | Human decision doc for field promotion — no schema | Low |
 | Per-app classroom utility Owen mission worksheets | One candidate at a time from matrix | Low |
+| Phase 26 test local-state isolation hardening | Ensure Phase 26 test/status commands honor temporary state roots and never write repo `.local/`; tracked separately from PR #507 | Low |
 
 ## Owen Decision Needed
 

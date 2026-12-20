@@ -55,6 +55,18 @@ Default posture:
 
 Repo root: `~/Projects/teacher-ai-workstation`
 
+### Current Verified Integration Status
+
+PR #507 Canvas announcement and assignment infrastructure is integrated on `main`
+at merge commit `ba6445f697077135a9bca53894b74aef34d7381c` (certified head
+`3a8f28be3f9a86c3e4b6d176fb51a2c23038a909`). Implementation, independent DeepSeek
+certification, merge, branch cleanup, and post-merge validation are COMPLETE.
+Actual Canvas production publishing was **NOT PERFORMED BY THIS RELEASE** and
+remains separately approval-gated. Canonical record:
+`docs/programs/canvas-llm/pr507-announcement-assignment-integration-closeout.md`.
+Read-only proof: `bin/chief-of-staff --whole-system-master-roadmap-status`.
+This status does not authorize live Canvas writes or production publishing.
+
 ## Global Guidance vs Implementation Approval
 
 `AGENTS.md` is **global guidance only**. Reading or following this file does **not**:

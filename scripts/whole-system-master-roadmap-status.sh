@@ -133,6 +133,12 @@ pass 'implementation status: INTEGRATED / MERGED (software only)'
 pass 'production Canvas publishing in PR #507 release: NOT PERFORMED'
 check_doc_contains "${integration_record}" "canvas_announcement_assignment_integration_pr507_merged" "PR #507 integration closure marker"
 check_doc_contains "${integration_record}" "INTEGRATED / MERGED" "PR #507 integrated status"
+check_doc_contains "${integration_record}" "Implementation: COMPLETE" "PR #507 implementation complete"
+check_doc_contains "${integration_record}" "Independent certification: COMPLETE" "PR #507 independent certification complete"
+check_doc_contains "${integration_record}" "Merge: COMPLETE" "PR #507 merge complete"
+check_doc_contains "${integration_record}" "Branch cleanup: COMPLETE" "PR #507 branch cleanup complete"
+check_doc_contains "${integration_record}" "Post-merge validation: COMPLETE" "PR #507 post-merge validation complete"
+check_doc_contains "${integration_record}" "Actual Canvas production publishing: NOT PERFORMED BY THIS RELEASE" "PR #507 production publishing not performed"
 check_doc_contains "${integration_record}" "PR #507" "PR number"
 check_doc_contains "${integration_record}" "ba6445f697077135a9bca53894b74aef34d7381c" "PR #507 merge commit evidence"
 check_doc_contains "${integration_record}" "3a8f28be3f9a86c3e4b6d176fb51a2c23038a909" "PR #507 certified head evidence"
@@ -165,6 +171,15 @@ check_doc_contains assistant/memory/active-priorities.md "PR #507 Canvas announc
 check_doc_contains docs/teacher-workstation-capability-map.md "Canvas announcement and assignment infrastructure (PR #507)" "capability map PR #507 integration"
 check_doc_contains docs/chief-of-staff/FPK_CANVAS_PROJECT.md "PR #507 integration status" "FPK Canvas project PR #507 status"
 check_doc_contains docs/programs/canvas-llm/current-handoff.md "ba6445f697077135a9bca53894b74aef34d7381c" "current handoff PR #507 merge commit"
+check_doc_contains CHIEF-OF-STAFF.md "Current verified Canvas integration status (PR #507)" "Chief of Staff README PR #507 status"
+check_doc_contains CHIEF-OF-STAFF.md "Actual Canvas production publishing: NOT PERFORMED BY THIS RELEASE" "Chief of Staff README production distinction"
+check_doc_contains AGENTS.md "PR #507 Canvas announcement and assignment infrastructure is integrated on" "AGENTS.md PR #507 verified integration status"
+check_doc_contains AGENTS.md "This status does not authorize live Canvas writes or production publishing." "AGENTS.md non-authorization boundary"
+check_doc_contains docs/DECISIONS.md "D-029" "DECISIONS.md D-029 software integration vs production publishing"
+check_doc_contains docs/DECISIONS.md "Canvas software integration is not production publishing" "DECISIONS.md production publishing distinction"
+check_doc_contains docs/chief-of-staff-command-index-v1.md "includes PR #507 integration evidence and production-publishing distinction" "command index PR #507 status description"
+check_doc_contains docs/proposals/index.md "Phase 26 test local-state isolation hardening" "Phase 26 test isolation proposal tracked separately"
+pass 'PR #507 lifecycle statuses complete: implementation, certification, merge, branch cleanup, post-merge validation; production publishing not performed'
 for integration_file in \
   scripts/canvas_llm_phase3/assignment_policy.py \
   scripts/canvas_llm_phase3/announcement_scheduling.py \

@@ -16,6 +16,15 @@ software integration and merge evidence only. It does not authorize Canvas
 production publishing, live announcements, live assignment creation, or any
 future Canvas mutation.
 
+## 0. PR #507 lifecycle status
+
+- Implementation: COMPLETE
+- Independent certification: COMPLETE
+- Merge: COMPLETE
+- Branch cleanup: COMPLETE
+- Post-merge validation: COMPLETE
+- Actual Canvas production publishing: NOT PERFORMED BY THIS RELEASE
+
 ## 1. Verified release identity
 
 | Fact | Value |
@@ -153,6 +162,9 @@ reports this integrated record through local repository evidence only.
 
 ## 7. Cross-references
 
+- `AGENTS.md`
+- `CHIEF-OF-STAFF.md`
+- `docs/DECISIONS.md` (D-029: Canvas software integration is not production publishing)
 - `docs/programs/canvas-llm/current-handoff.md`
 - `docs/chief-of-staff/FPK_CANVAS_PROJECT.md`
 - `docs/master-build-roadmap.md`
@@ -161,5 +173,6 @@ reports this integrated record through local repository evidence only.
 - `docs/teacher-workstation-capability-map.md`
 - `assistant/memory/active-priorities.md`
 - `assistant/memory/projects.md`
+- `docs/proposals/index.md` (separate Phase 26 test local-state isolation hardening proposal)
 - `bin/chief-of-staff --whole-system-master-roadmap-status`
 - `bin/chief-of-staff --canvas-llm-phase-26-unified-weekly-production-workstation-status`

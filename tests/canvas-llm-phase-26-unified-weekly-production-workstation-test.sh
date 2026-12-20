@@ -43,6 +43,9 @@ def scrub(path):
                 elif (key == "sourceRef" and isinstance(item, str)
                       and "/phase26-phase25-" in item):
                     cleaned[key] = "__temp_phase25__/" + item.rsplit("/", 1)[-1]
+                elif (key == "sourceRef" and isinstance(item, str)
+                      and "/fixtures/" in item):
+                    cleaned[key] = "fixtures/" + item.split("/fixtures/", 1)[1]
                 else:
                     cleaned[key] = normalize(item)
             return cleaned

@@ -62,12 +62,18 @@ UNVERIFIED = "UNVERIFIED"
 
 
 def _parse(ts: str | None) -> datetime | None:
-    if not ts:
+    """Parse an explicit-timezone ISO timestamp; naive or malformed -> None."""
+    if not isinstance(ts, str) or not ts.strip():
         return None
     try:
-        return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(
+            ts.strip().replace("Z", "+00:00").replace("z", "+00:00")
+        )
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -179,6 +185,24 @@ def evaluate_announcement_lifecycle(
     the exact course, announcement id, and title before claiming identity.
     """
     now = now or datetime.now(timezone.utc)
+    invalid_fields = [
+        name for name, value in (
+            ("delayed_post_at", delayed_post_at),
+            ("posted_at", posted_at),
+            ("created_at", created_at),
+            ("intended_release_at", intended_release_at),
+        )
+        if value not in (None, "") and _parse(value) is None
+    ]
+    if invalid_fields:
+        return {
+            "state": FAILED,
+            "evidence": {
+                "now": now.isoformat() if now.tzinfo else None,
+                "reason": "invalid timestamp: " + ", ".join(invalid_fields),
+                "invalid_fields": invalid_fields,
+            },
+        }
     delayed = _parse(delayed_post_at)
     release = _parse(intended_release_at or delayed_post_at)
     observation = observe_release(

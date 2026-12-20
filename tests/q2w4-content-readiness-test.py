@@ -86,9 +86,10 @@ def test_shurley_74_cp27_and_repeated_cp27():
         },
     }
     report = pt.translate_subject_week(week, "language_arts")
-    cp27 = [a for a in report["assignments"] if a["title"] == "Classroom Practice 27"]
-    assert len(cp27) == 1, cp27
-    assert cp27[0]["due_date"] == "2026-11-04"
+    # 2026-11-17 owner policy: Classroom Practice is agenda-only, not a gradebook draft.
+    assert report["assignments"] == [], report["assignments"]
+    assert any("Classroom Practice 27" in day.get("lines", [])
+               for day in report["days"].values())
     assert all(day.get("at_home") is None for day in report["days"].values())
 
 

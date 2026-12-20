@@ -74,6 +74,17 @@ print('PASS no fake fallback')
 PY
 
 bin/chief-of-staff --canvas-live-transport-status | grep -q 'ENABLED'
-(CANVAS_LLM_LIVE_TRANSPORT_TEST=1 CANVAS_LLM_LIVE_Q1W2_APPROVED=1 bin/chief-of-staff --c2c2-q1w2-live-status 2>&1 || true) | grep -q 'LIVE'
+set +e
+c2c2_out="$(CANVAS_LLM_LIVE_TRANSPORT_TEST=1 CANVAS_LLM_LIVE_Q1W2_APPROVED=1 bin/chief-of-staff --c2c2-q1w2-live-status 2>&1)"
+c2c2_rc=$?
+set -e
+if [[ "${c2c2_rc}" -eq 0 ]]; then
+  echo "FAIL: legacy c2c2 status unexpectedly succeeded despite policy-blocked assignments" >&2
+  printf '%s\n' "${c2c2_out}" >&2
+  exit 1
+fi
+grep -q '0 CREATED' <<<"${c2c2_out}"
+grep -q 'Verification:' <<<"${c2c2_out}"
+grep -q 'Transport:' <<<"${c2c2_out}"
 
 echo "PASS Canvas LLM live Canvas transport tests complete"

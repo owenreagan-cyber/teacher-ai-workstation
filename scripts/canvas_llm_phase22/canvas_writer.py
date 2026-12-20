@@ -451,22 +451,25 @@ def create_assignment_live(
 ) -> CanvasWriteResult:
     """Create a Canvas assignment through live API transport (ASSIGNMENT_CREATE)."""
     from scripts.canvas_llm_phase3 import assignment_policy as policy
-    kind = assignment_kind or policy.classify_assignment(title=title, group=assignment_group)
-    proposed = {'course': course_id, 'kind': kind, 'title': title}
-    allowed = policy.auto_prepare_allowed(kind, course=course_id, group=assignment_group,
-                                          approval=owner_approval, proposed=proposed)
-    settings = {
+
+    proposed_payload = {
+        'course_id': course_id,
+        'title': title,
+        'description': description,
+        'assignment_group': assignment_group,
         'points_possible': points,
         'grading_type': grading_type,
-        'submission_types': submission_type,
-        'omit_from_final_grade': not bool(counts_toward_final_grade),
-        'due_time': '23:59',
-        'timezone': 'America/New_York',
+        'submission_type': submission_type,
+        'due_at': due_at,
+        'counts_toward_final_grade': counts_toward_final_grade,
+        'published': published,
     }
-    if due_at:
-        settings['due_date'] = due_at
-    settings_violations = policy.validate_assignment_settings(settings)
-    if not allowed or settings_violations:
+    validation = policy.validate_live_assignment_payload(
+        proposed_payload,
+        assignment_kind=assignment_kind,
+        owner_approval=owner_approval,
+    )
+    if not validation["ok"]:
         return CanvasWriteResult(
             target_type='assignment',
             target_id=p22.stable_id('assignment', course_id, title),
@@ -475,8 +478,10 @@ def create_assignment_live(
             body_hash=body_hash(title, description),
             write_status='BLOCKED',
             gate_state='BLOCKED',
-            blockers=['assignment_policy'] + [f'settings:{v}' for v in settings_violations],
+            blockers=validation["blockers"],
         )
+    # Transmit exactly the payload that passed validation.
+    validated = validation["normalized_payload"]
     cfg = _live_connection_config()
     log = audit_log or audit.DeploymentAuditLog()
     target_id = p22.stable_id('assignment', course_id, title)
@@ -527,16 +532,16 @@ def create_assignment_live(
     api = client or transport.get_transport_client(test_mode=test_mode)
     try:
         created = api.create_assignment(
-            course_id,
-            title=title,
-            description=description,
-            assignment_group=assignment_group,
-            points=points,
-            grading_type=grading_type,
-            submission_type=submission_type,
-            due_at=due_at,
-            counts_toward_final_grade=counts_toward_final_grade,
-            published=published,
+            validated['course_id'],
+            title=validated['title'],
+            description=validated['description'],
+            assignment_group=validated['assignment_group'],
+            points=validated['points_possible'],
+            grading_type=validated['grading_type'],
+            submission_type=validated['submission_type'],
+            due_at=validated['due_at'],
+            counts_toward_final_grade=validated['counts_toward_final_grade'],
+            published=validated['published'],
         )
     except transport.CanvasTransportError as exc:
         return _transport_blocked(

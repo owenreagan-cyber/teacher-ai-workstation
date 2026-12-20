@@ -31,16 +31,35 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+import sys
+from datetime import date, datetime, time as dtime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
+from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 WORKFLOW_PATH = (REPO_ROOT / "docs" / "programs" / "canvas-llm"
                  / "weekly-canvas-production-workflow-2026-2027.json")
 
 AUTHORITY = "OWNER_APPROVED_POLICY"
 OWNER_IDENTITY = "Owen Reagan"
+POLICY_TIMEZONE = "America/New_York"
+POLICY_DUE_TIME = dtime(23, 59, 0)
+_DUE_AT_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?"
+    r"(?:Z|z|[+-]\d{2}:\d{2})$"
+)
+_TITLE_COURSE_PREFIXES = (
+    ("SM5:", 26404),
+    ("RM4:", 26442),
+    ("ELA4A", 28171),
+    ("ELA4:", 28171),
+    ("HIST4:", 28165),
+    ("SCI4:", 28166),
+)
 
 # Canonical kind aliases -> policy kind.
 _ALIASES = {
@@ -120,6 +139,262 @@ def load_workflow() -> dict[str, Any]:
 
 def auto_prepare_policy() -> dict[str, Any]:
     return load_workflow()["assignmentStandard"]["autoPrepare"]
+
+
+@lru_cache(maxsize=1)
+def approved_course_ids() -> frozenset[int]:
+    """Return the owner-approved production course IDs from the workflow contract."""
+    workflow = load_workflow()
+    ids = set()
+    for course in workflow.get("courses") or []:
+        try:
+            ids.add(int(course["courseId"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return frozenset(ids)
+
+
+@lru_cache(maxsize=1)
+def approved_instructional_dates() -> frozenset[str]:
+    """Return the ISO dates inside the owner-approved instructional weeks.
+
+    The canonical calendar gives Monday-Friday week ranges. Weekends and dates
+    outside those weeks are not approved assignment due dates.
+    """
+    from scripts.instructional_weeks import load_weeks
+
+    approved: set[str] = set()
+    for week in load_weeks():
+        starts_on = week.get("startsOn")
+        ends_on = week.get("endsOn")
+        if not starts_on or not ends_on:
+            continue
+        start = date.fromisoformat(starts_on)
+        end = date.fromisoformat(ends_on)
+        cursor = start
+        from datetime import timedelta as _timedelta
+        while cursor <= end:
+            if cursor.weekday() < 5:
+                approved.add(cursor.isoformat())
+            cursor += _timedelta(days=1)
+    return frozenset(approved)
+
+
+def normalize_due_at(due_at: Any) -> tuple[str | None, list[str]]:
+    """Validate and normalize an actual Canvas due_at timestamp.
+
+    Returns ``(canonical_etalocal_iso, errors)``. The timestamp must be an
+    explicit ISO-8601 datetime with a timezone, resolve to 23:59:00 in
+    America/New_York on an approved instructional date, and not rely on an
+    unresolvable DST fold. Canonical output is explicit America/New_York
+    offset (``-04:00`` or ``-05:00``).
+    """
+    errors: list[str] = []
+    if not isinstance(due_at, str) or not due_at.strip():
+        return None, ["due_at is required and must be a non-empty ISO timestamp"]
+    text = due_at.strip()
+    if not _DUE_AT_RE.match(text):
+        return None, [
+            "due_at must be ISO-8601 with an explicit timezone "
+            "(YYYY-MM-DDTHH:MM:SS-05:00 or Z)"
+        ]
+    try:
+        parsed = datetime.fromisoformat(
+            text.replace("Z", "+00:00").replace("z", "+00:00")
+        )
+    except ValueError:
+        return None, ["due_at is not a valid ISO-8601 timestamp"]
+    if parsed.tzinfo is None:
+        return None, ["due_at is missing an explicit timezone"]
+
+    tz = ZoneInfo(POLICY_TIMEZONE)
+    local = parsed.astimezone(tz)
+    local_naive = local.replace(tzinfo=None)
+    fold0 = local_naive.replace(tzinfo=tz, fold=0)
+    fold1 = local_naive.replace(tzinfo=tz, fold=1)
+
+    # A wall time in the spring-forward gap does not exist in America/New_York.
+    if (
+        fold0.astimezone(timezone.utc).astimezone(tz).replace(tzinfo=None) != local_naive
+        or fold1.astimezone(timezone.utc).astimezone(tz).replace(tzinfo=None) != local_naive
+    ):
+        return None, ["due_at is a nonexistent DST local time"]
+
+    # A fall-back wall time is ambiguous unless the input provides an explicit
+    # offset (or UTC instant) that resolves the fold.
+    if fold0.utcoffset() != fold1.utcoffset():
+        explicit_offsets = {fold0.utcoffset(), fold1.utcoffset(), timezone.utc.utcoffset(None)}
+        if parsed.utcoffset() not in explicit_offsets:
+            return None, ["due_at is an ambiguous DST timestamp without a resolving offset"]
+
+    allowed_et_offsets = {fold0.utcoffset(), fold1.utcoffset()}
+    if parsed.utcoffset() != timezone.utc.utcoffset(None) and parsed.utcoffset() not in allowed_et_offsets:
+        return None, [
+            "due_at timezone offset does not match America/New_York for this date"
+        ]
+
+    if (
+        local.time().replace(microsecond=0) != POLICY_DUE_TIME
+        or local.second != 0
+        or local.microsecond != 0
+    ):
+        return None, [
+            "due_at must resolve to 23:59:00 America/New_York (same instructional day)"
+        ]
+    if local.date().isoformat() not in approved_instructional_dates():
+        return None, [
+            "due_at date is outside the owner-approved 2026-2027 instructional calendar"
+        ]
+    return local.replace(microsecond=0).isoformat(), []
+
+
+def assignment_course_binding_errors(
+    *,
+    title: str,
+    group: str,
+    course_id: Any,
+    kind: str | None = None,
+) -> list[str]:
+    """Reject cross-course or wrong-group assignment identity drift."""
+    errors: list[str] = []
+    if not isinstance(course_id, int) or isinstance(course_id, bool):
+        return ["course_id must be an integer"]
+    if course_id not in approved_course_ids():
+        return [f"course_id {course_id} is not an owner-approved Canvas course"]
+    upper_title = (title or "").strip().upper()
+    for prefix, required_course in _TITLE_COURSE_PREFIXES:
+        if upper_title.startswith(prefix):
+            if course_id != required_course:
+                errors.append(
+                    f"course_id mismatch for title prefix {prefix}: "
+                    f"expected {required_course}, got {course_id}"
+                )
+            break
+    canonical_kind = normalize_kind(kind) if kind else classify_assignment(
+        title=title, group=group
+    )
+    expected_group = default_group(canonical_kind)
+    if expected_group is not None and str(group or "") != str(expected_group):
+        errors.append(
+            f"assignment_group mismatch for {canonical_kind}: "
+            f"expected {expected_group!r}, got {group!r}"
+        )
+    if canonical_kind == "spelling_test":
+        if upper_title.startswith("ELA4A SPELLING TEST") and course_id != 28171:
+            errors.append("ELA4A spelling assessment must target course 28171")
+        if upper_title.startswith("RM4: SPELLING TEST") and course_id != 26442:
+            errors.append("RM4 spelling assessment must target course 26442")
+    return errors
+
+
+def validate_live_assignment_payload(
+    payload: dict[str, Any],
+    *,
+    assignment_kind: str | None = None,
+    owner_approval: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Validate the exact assignment payload destined for Canvas.
+
+    Returns ``{"ok": bool, "blockers": [...], "normalized_payload": {...}}``.
+    The caller must transmit the normalized payload unchanged after success.
+    """
+    blockers: list[str] = []
+    if not isinstance(payload, dict):
+        return {"ok": False, "blockers": ["payload must be an object"], "normalized_payload": None}
+
+    title = payload.get("title")
+    description = payload.get("description")
+    group = payload.get("assignment_group")
+    course_id = payload.get("course_id")
+    points = payload.get("points_possible")
+    grading_type = payload.get("grading_type")
+    submission_type = payload.get("submission_type")
+    due_at = payload.get("due_at")
+    counts = payload.get("counts_toward_final_grade")
+    published = payload.get("published")
+
+    if not isinstance(title, str) or not title.strip():
+        blockers.append("settings:title is required")
+    if not isinstance(description, str):
+        blockers.append("settings:description must be a string")
+    if not isinstance(group, str) or not group.strip():
+        blockers.append("settings:assignment_group is required")
+    if not isinstance(points, (int, float)) or isinstance(points, bool) or float(points) != 100.0:
+        blockers.append("settings:points_possible must be 100")
+    if not isinstance(grading_type, str) or grading_type.strip().lower() != "percent":
+        blockers.append("settings:grading_type must be percent")
+    if submission_type != "on_paper":
+        blockers.append("settings:submission_type must be on_paper")
+    if not isinstance(counts, bool) or counts is not True:
+        blockers.append("settings:omit_from_final_grade must be false")
+    if not isinstance(published, bool):
+        blockers.append("settings:published must be a boolean")
+
+    canonical_kind = classify_assignment(title=title or "", group=group or "")
+    if assignment_kind is not None:
+        supplied = normalize_kind(assignment_kind)
+        if supplied != canonical_kind:
+            blockers.append(
+                f"assignment_kind conflict: supplied {supplied!r}, "
+                f"canonical title/group classification is {canonical_kind!r}"
+            )
+    proposed = {
+        "course": course_id,
+        "kind": canonical_kind,
+        "title": title,
+        "assignment_group": group,
+    }
+    if not auto_prepare_allowed(
+        canonical_kind,
+        course=course_id,
+        group=group,
+        approval=owner_approval,
+        proposed=proposed,
+    ):
+        blockers.append("assignment_policy")
+    for error in assignment_course_binding_errors(
+        title=title or "",
+        group=group or "",
+        course_id=course_id,
+        kind=canonical_kind,
+    ):
+        blockers.append(f"course_binding:{error}")
+
+    canonical_due, due_errors = normalize_due_at(due_at)
+    blockers.extend(f"settings:{e}" for e in due_errors)
+
+    settings = {
+        "points_possible": points,
+        "grading_type": grading_type,
+        "submission_types": [submission_type],
+        "omit_from_final_grade": False if counts is True else (not bool(counts)),
+        "due_time": "23:59",
+        "timezone": POLICY_TIMEZONE,
+    }
+    if canonical_due:
+        settings["due_date"] = canonical_due[:10]
+    blockers.extend(f"settings:{e}" for e in validate_assignment_settings(settings))
+
+    normalized = {
+        "course_id": course_id,
+        "title": title,
+        "description": description,
+        "assignment_group": group,
+        "points_possible": 100,
+        "grading_type": "percent",
+        "submission_type": "on_paper",
+        "due_at": canonical_due,
+        "counts_toward_final_grade": True,
+        "published": published,
+    }
+    # Preserve exact values only when canonical types matched; blockers still
+    # fail closed for callers when any check failed.
+    return {
+        "ok": not blockers,
+        "blockers": list(dict.fromkeys(blockers)),
+        "normalized_payload": normalized,
+        "kind": canonical_kind,
+    }
 
 
 def allowed_kinds() -> list[str]:
@@ -439,24 +714,41 @@ def _submission_types(value: Any) -> list[str]:
 def validate_assignment_settings(item: dict[str, Any]) -> list[str]:
     """Return violations of the universal assignment invariants.
 
-    Missing optional fields are tolerated so planning objects can be filtered
-    before normalization. Any present field must match exactly.
+    Missing optional fields are tolerated for planning objects, but every
+    present field must match the owner policy exactly. Malformed values and
+    non-instructional dates fail closed.
     """
+    if not isinstance(item, dict):
+        return ["assignment settings must be an object"]
     violations: list[str] = []
-    if "points_possible" in item and item.get("points_possible") not in (100, 100.0):
-        violations.append("points_possible must be 100")
+    if "points_possible" in item:
+        value = item.get("points_possible")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or float(value) != 100.0:
+            violations.append("points_possible must be 100")
     if "grading_type" in item and str(item.get("grading_type") or "").lower() != "percent":
         violations.append("grading_type must be percent")
-    if "submission_types" in item and "on_paper" not in _submission_types(item.get("submission_types")):
-        violations.append("submission_types must include on_paper")
-    if "omit_from_final_grade" in item and bool(item.get("omit_from_final_grade")) is not False:
+    if "submission_types" in item:
+        submission = _submission_types(item.get("submission_types"))
+        if submission != ["on_paper"]:
+            violations.append("submission_types must be exactly on_paper")
+    if "omit_from_final_grade" in item and item.get("omit_from_final_grade") is not False:
         violations.append("omit_from_final_grade must be false")
     if "due_time" in item and str(item.get("due_time") or "") not in ("23:59", "11:59 PM"):
         violations.append("due_time must be 23:59 / 11:59 PM")
-    if "timezone" in item and str(item.get("timezone") or "") != "America/New_York":
+    if "timezone" in item and str(item.get("timezone") or "") != POLICY_TIMEZONE:
         violations.append("timezone must be America/New_York")
-    if "due_date" in item and not str(item.get("due_date") or "").strip():
-        violations.append("due_date is required")
+    if "due_date" in item:
+        raw_date = str(item.get("due_date") or "").strip()
+        if not raw_date:
+            violations.append("due_date is required")
+        else:
+            try:
+                parsed_date = date.fromisoformat(raw_date)
+            except ValueError:
+                violations.append("due_date must be a valid ISO date")
+            else:
+                if parsed_date.isoformat() not in approved_instructional_dates():
+                    violations.append("due_date is outside the approved instructional calendar")
     return violations
 
 

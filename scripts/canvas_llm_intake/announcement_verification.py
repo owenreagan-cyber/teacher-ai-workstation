@@ -11,20 +11,44 @@ from urllib.parse import urlsplit
 from . import scheduling
 
 KNOWN_CANVAS_ATTRS = ("data-api-endpoint", "data-api-returntype")
-_FILE_PATH_RE = re.compile(r"/(?:courses/(?P<course>\d+)/)?files/(?P<file>\d+)(?:/|$)")
+_FILE_PATH_RE = re.compile(
+    r"^/(?:courses/(?P<course>\d+)/)?files/(?P<file>\d+)(?:/.*)?$"
+)
+_TRUSTED_CANVAS_HOSTS = {"instructure.com", "localhost", "127.0.0.1"}
+
+
+def _trusted_canvas_host(host: str | None) -> bool:
+    normalized = (host or "").strip().lower().rstrip(".")
+    if not normalized:
+        return False
+    return normalized in _TRUSTED_CANVAS_HOSTS or normalized.endswith(".instructure.com")
+
+
+def _canonical_file_match(url: str):
+    """Return the path regex match only for trusted Canvas origins/forms."""
+    if not isinstance(url, str) or not url:
+        return None
+    parts = urlsplit(url)
+    if parts.scheme or parts.netloc:
+        if parts.scheme.lower() not in ("http", "https"):
+            return None
+        if not _trusted_canvas_host(parts.hostname):
+            return None
+    return _FILE_PATH_RE.match(parts.path)
 
 
 def normalize_canvas_file_url(url: str, course_id: int | str | None = None) -> str:
-    """Canonicalize a Canvas file URL to ``canvas-file://<course>/<file>``.
+    """Canonicalize a trusted Canvas file URL to ``canvas-file://<course>/<file>``.
 
     Canvas rewrites ``/files/ID/download`` to
     ``/courses/COURSE/files/ID/download`` on readback. Both identify the same
     file. Query strings (including verifiers) are not part of identity.
+    Untrusted external hosts and non-canonical paths are returned unchanged so
+    they fail semantic comparison instead of being treated as equivalent.
     """
     if not url:
         return ""
-    parts = urlsplit(url)
-    match = _FILE_PATH_RE.search(parts.path)
+    match = _canonical_file_match(url)
     if not match:
         return url
     course = match.group("course") or (str(course_id) if course_id is not None else "")
@@ -35,8 +59,7 @@ def extract_file_refs(html: str) -> list[dict[str, Any]]:
     refs = []
     for match in re.finditer(r'(?:href|src)="([^"]+)"', html or ""):
         url = html_lib.unescape(match.group(1))
-        parts = urlsplit(url)
-        file_match = _FILE_PATH_RE.search(parts.path)
+        file_match = _canonical_file_match(url)
         if file_match:
             refs.append({
                 "file_id": file_match.group("file"),
@@ -201,9 +224,10 @@ def verify_scheduled_announcement(
 
 
 def command_self_test() -> int:
-    local = '<p><a href="https://x/files/6120828/download?verifier=1">PDF</a></p>'
-    live = ('<p><a href="https://x/courses/26404/files/6120828/download?verifier=1" '
-            'data-api-endpoint="https://x/api/v1/courses/26404/files/6120828" '
+    local = ('<p><a href="https://canvas.instructure.com/files/6120828/download?verifier=1">'
+             'PDF</a></p>')
+    live = ('<p><a href="https://canvas.instructure.com/courses/26404/files/6120828/download?verifier=1" '
+            'data-api-endpoint="https://canvas.instructure.com/api/v1/courses/26404/files/6120828" '
             'data-api-returntype="File">PDF</a></p>')
     result = compare_announcement_html(local, live, course_id=26404,
                                        required_file_ids=["6120828"])
@@ -217,6 +241,24 @@ def command_self_test() -> int:
     other = compare_announcement_html(local, live.replace("courses/26404", "courses/28171"),
                                       course_id=26404)
     assert not other["ok"]
+
+    # External hosts with matching /files/ID paths are not equivalent Canvas URLs.
+    for spoof in (
+        "https://evil.example/files/6120828/download?verifier=1",
+        "https://evil.example/courses/26404/files/6120828/download?verifier=1",
+        "https://evil.example/phish/files/6120828",
+    ):
+        spoofed = f'<p><a href="{spoof}">PDF</a></p>'
+        assert not compare_announcement_html(
+            local, spoofed, course_id=26404, required_file_ids=["6120828"]
+        )["ok"], spoof
+
+    # Relative canonical Canvas paths remain allowed.
+    relative = '<p><a href="/files/6120828/download">PDF</a></p>'
+    live_relative = '<p><a href="/courses/26404/files/6120828/download">PDF</a></p>'
+    assert compare_announcement_html(
+        relative, live_relative, course_id=26404, required_file_ids=["6120828"]
+    )["ok"]
 
     print("PASS announcement verification self-test")
     return 0

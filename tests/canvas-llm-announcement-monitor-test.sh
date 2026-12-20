@@ -5,16 +5,13 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
 echo "Running announcement monitor tests..."
-# Offline fixture seed: use local Q2W6 preview evidence when present, otherwise
-# copy the committed synthetic fixture into the ignored .local test area.
-FIXTURE_PKG="tests/fixtures/canvas-llm/q2w6-deployment-preview"
-LOCAL_PKG=".local/canvas-llm/q2w6-deployment-preview"
-mkdir -p "${LOCAL_PKG}/announcements"
-for name in reading-assessment-reminder.html math-assessment-reminder.html; do
-  if [[ ! -f "${LOCAL_PKG}/announcements/${name}" ]]; then
-    cp "${FIXTURE_PKG}/announcements/${name}" "${LOCAL_PKG}/announcements/${name}"
-  fi
-done
+# Isolated test state: use the committed fixture and a temporary monitor root.
+T="$(mktemp -d "${TMPDIR:-/tmp}/announcement-monitor.XXXXXX")"
+trap 'rm -rf "$T"' EXIT
+export TAW_CANVAS_ANNOUNCEMENT_PREVIEW_PKG="${REPO_ROOT}/tests/fixtures/canvas-llm/q2w6-deployment-preview"
+export TAW_ANNOUNCEMENT_MONITOR_ROOT="${T}/monitor"
+export TAW_Q2W6_MONITOR_SNAPSHOT="${T}/q2w6-monitor-latest.json"
+RECORDS_FILE="${TAW_ANNOUNCEMENT_MONITOR_ROOT}/records.json"
 PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/teacher-ai-workstation-pycache" \
   python3 -m py_compile scripts/canvas_llm_intake/announcement_monitor.py
 python3 -m scripts.canvas_llm_intake.announcement_monitor --self-test
@@ -22,6 +19,7 @@ python3 -m scripts.canvas_llm_intake.announcement_monitor --self-test
 python3 - <<'PY'
 import json
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -41,16 +39,36 @@ assert all(r["intended_delayed_post_at"] == "2026-11-15T21:00:00Z" for r in reco
 reading = records[0]
 local = Path(reading["content_path"]).read_text()
 
+def inventory(rows):
+    def _list(cid):
+        return rows
+    return _list
+
+def target_row(rec=None, **overrides):
+    base = rec or reading
+    row = {"id": base["announcement_id"], "title": base["title"],
+           "course_id": base["course_id"]}
+    row.update(overrides)
+    return row
+
+def listing_for(records):
+    by_course = {}
+    for rec in records:
+        by_course.setdefault(rec["course_id"], []).append(target_row(rec))
+    return lambda cid: by_course.get(cid, [])
+
 def live_ok(cid, aid):
     return {"title": reading["title"], "message": local, "published": True,
             "delayed_post_at": reading["intended_delayed_post_at"],
             "posted_at": "2026-11-15T16:19:40Z",
             "created_at": "2026-11-15T16:19:40Z"}
 
-# Upcoming detection and scheduled pending.
-snap = mon.run_monitor([reading], fetch=live_ok, now=NOW)
-assert snap["get_count"] == 1
+# Upcoming detection and scheduled pending (requires verified identity).
+snap = mon.run_monitor([reading], fetch=live_ok,
+                       list_announcements=listing_for([reading]), now=NOW)
+assert snap["get_count"] == 2
 assert snap["records"][0]["lifecycle_state"] == scheduling.SCHEDULED_PENDING
+assert snap["records"][0]["verification_outcome"] == "SCHEDULED_OK"
 assert "UPCOMING" in mon.render_status(snap)
 assert "CANVAS WRITES: 0" in mon.render_status(snap)
 
@@ -59,22 +77,26 @@ assert "CANVAS WRITES: 0" in mon.render_status(snap)
 listing_calls = {"n": 0}
 def listing_ok(cid):
     listing_calls["n"] += 1
-    return [{"id": reading["announcement_id"], "title": reading["title"]}]
+    return [{"id": reading["announcement_id"], "title": reading["title"],
+             "course_id": reading["course_id"]}]
 snap = mon.run_monitor([reading], fetch=live_ok,
                        list_announcements=listing_ok, now=NOW)
 assert listing_calls["n"] == 1
 assert snap["get_count"] == 2, snap["get_count"]
 
-def live_matching(rec):
-    text = Path(rec["content_path"]).read_text()
+def live_matching_for(records):
+    by_id = {r["announcement_id"]: r for r in records}
     def _fetch(cid, aid):
-        return {"title": rec["title"], "message": text, "published": True,
+        rec = by_id[aid]
+        return {"title": rec["title"],
+                "message": Path(rec["content_path"]).read_text(), "published": True,
                 "delayed_post_at": rec["intended_delayed_post_at"],
                 "posted_at": rec["created_at"], "created_at": rec["created_at"]}
     return _fetch
 
-snap = mon.run_monitor(mon.default_records(), fetch=live_matching(reading),
-                       list_announcements=listing_ok, now=NOW)
+all_records = mon.default_records()
+snap = mon.run_monitor(all_records, fetch=live_matching_for(all_records),
+                       list_announcements=listing_for(all_records), now=NOW)
 assert snap["get_count"] == 4, snap["get_count"]
 
 # No polling for distant future.
@@ -86,7 +108,8 @@ assert snap["get_count"] == 0
 
 # Release time passes: fresh GET, unverified without authoritative evidence.
 LATER = datetime(2026, 11, 15, 23, 0, tzinfo=timezone.utc)
-snap = mon.run_monitor([reading], fetch=live_ok, now=LATER)
+snap = mon.run_monitor([reading], fetch=live_ok,
+                       list_announcements=inventory([target_row()]), now=LATER)
 assert snap["records"][0]["lifecycle_state"] == scheduling.DELIVERY_UNVERIFIED
 assert any("cannot conclusively establish" in x or "cannot establish" in x
            for x in snap["records"][0]["evidence_limitations"])
@@ -99,16 +122,6 @@ def released_fetch(cid, aid):
             "delayed_post_at": reading["intended_delayed_post_at"],
             "posted_at": "2026-11-15T21:00:01Z",
             "created_at": reading["created_at"]}
-
-def inventory(rows):
-    def _list(cid):
-        return rows
-    return _list
-
-def target_row(**overrides):
-    row = {"id": reading["announcement_id"], "title": reading["title"]}
-    row.update(overrides)
-    return row
 
 snap = mon.run_monitor([reading], fetch=released_fetch, now=LATER,
                        list_announcements=inventory([target_row()]))
@@ -134,7 +147,7 @@ for line in ("Canvas publication: CONFIRMED",
     assert line in rendered, line
 
 # Identity: zero matches never verifies identity or release.
-for rows in ([], [{"id": 999999, "title": "Unrelated"}]):
+for rows in ([], [{"id": 999999, "title": "Unrelated", "course_id": reading["course_id"]}]):
     snap = mon.run_monitor([reading], fetch=released_fetch, now=LATER,
                            list_announcements=inventory(rows))
     checked = snap["records"][0]
@@ -181,7 +194,73 @@ assert checked["lifecycle_evidence"]["release_observed"] is False
 assert snap["get_count"] == 4
 assert any("duplicate_check_unavailable" in e for e in snap["errors"])
 assert "Verification errors: none" not in mon.render_status(snap)
-assert checked["lifecycle_state"] != scheduling.POSTED_VERIFIED
+assert checked["lifecycle_state"] == scheduling.FAILED
+assert checked["verification_outcome"] != "SCHEDULED_OK"
+
+# Missing duplicate check before release is never SCHEDULED_OK.
+snap = mon.run_monitor([reading], fetch=live_ok, now=NOW,
+                       list_announcements=broken_listing)
+checked = snap["records"][0]
+assert checked["lifecycle_state"] == scheduling.FAILED
+assert checked["verification_outcome"] != "SCHEDULED_OK"
+assert checked["verification_errors"]
+
+# Missing course context in the inventory is UNAVAILABLE, never verified identity.
+snap = mon.run_monitor([reading], fetch=released_fetch, now=LATER,
+                       list_announcements=inventory([
+                           {"id": reading["announcement_id"], "title": reading["title"]}]))
+checked = snap["records"][0]
+assert checked["duplicate_check"]["status"] == "UNAVAILABLE"
+assert checked["duplicate_check"]["identity_ok"] is False
+assert checked["lifecycle_state"] == scheduling.FAILED
+assert checked["lifecycle_evidence"]["release_observed"] is False
+
+# Malformed live API payloads fail closed without crashing the monitor.
+for bad_payload in (
+    "not-an-object",
+    ["not", "an", "object"],
+    {"title": reading["title"], "message": 123, "published": True,
+     "delayed_post_at": reading["intended_delayed_post_at"],
+     "posted_at": "2026-11-15T21:00:01Z", "created_at": reading["created_at"]},
+    {"title": reading["title"], "message": local, "published": True,
+     "delayed_post_at": "2026-11-15T21:00:00",
+     "posted_at": "2026-11-15T21:00:01Z", "created_at": reading["created_at"]},
+):
+    snap = mon.run_monitor([reading], fetch=lambda cid, aid, p=bad_payload: p,
+                           list_announcements=inventory([target_row()]), now=LATER)
+    checked = snap["records"][0]
+    assert checked["lifecycle_state"] == scheduling.FAILED, bad_payload
+    assert checked["verification_outcome"] == "INVALID_API_PAYLOAD", checked
+    assert "INVALID_API_PAYLOAD" in checked["verification_outcome"]
+
+# Invalid record timestamps fail closed without a Canvas call.
+bad_record = dict(reading, intended_delayed_post_at="2026-11-15T21:00:00")
+snap = mon.run_monitor([bad_record], fetch=lambda cid, aid: (_ for _ in ()).throw(
+    AssertionError("invalid record must not fetch")), now=LATER)
+checked = snap["records"][0]
+assert checked["lifecycle_state"] == scheduling.FAILED
+assert checked["verification_outcome"] == "UNKNOWN"
+assert "Invalid monitor record" in checked["alert"]
+assert snap["get_count"] == 0
+
+# Corrupt monitor state JSON returns an explicit state error, never a crash.
+with tempfile.TemporaryDirectory() as tmp:
+    original_records_path = mon.RECORDS_PATH
+    try:
+        corrupt = Path(tmp) / "records.json"
+        mon.RECORDS_PATH = corrupt
+        for content in ("{", "null", '{"not": "a list"}'):
+            corrupt.write_text(content)
+            loaded = mon.load_records()
+            assert loaded and loaded[0]["verification_outcome"] == "STATE_CORRUPT"
+            rendered = mon.render_status(mon.offline_status())
+            assert "Monitor state error" in rendered
+            failed_snap = mon.run_monitor(loaded, fetch=lambda cid, aid: None, now=LATER)
+            assert failed_snap["records"][0]["lifecycle_state"] == scheduling.FAILED
+            assert failed_snap["records"][0]["verification_outcome"] == "UNKNOWN"
+            assert failed_snap["errors"]
+    finally:
+        mon.RECORDS_PATH = original_records_path
 
 # String ids are accepted; identity still requires exactly one intended row.
 snap = mon.run_monitor([reading], fetch=released_fetch, now=LATER,
@@ -402,13 +481,14 @@ seed_snap = mon.run_monitor(
     seed_records,
     fetch=_historical_fetch(seed_records),
     list_announcements=lambda cid: [
-        {"id": r["announcement_id"], "title": r["title"]}
+        {"id": r["announcement_id"], "title": r["title"],
+         "course_id": r["course_id"]}
         for r in seed_records if r["course_id"] == cid
     ],
     now=datetime(2026, 11, 15, 23, 0, tzinfo=timezone.utc),
 )
 mon.save_records(seed_snap["records"])
-records_file = Path('.local/canvas-llm/announcement-monitor/records.json')
+records_file = mon.RECORDS_PATH
 assert records_file.exists()
 saved = json.loads(records_file.read_text())
 assert {r['announcement_id'] for r in saved} == {168496, 168497}
@@ -461,7 +541,7 @@ PY
 out="$(bin/chief-of-staff --announcement-status --offline)"
 grep -q "CANVAS ANNOUNCEMENT STATUS" <<<"$out"
 grep -q "CANVAS WRITES: 0" <<<"$out"
-grep -q "168496" .local/canvas-llm/announcement-monitor/records.json
-grep -q "168497" .local/canvas-llm/announcement-monitor/records.json
+grep -q "168496" "${RECORDS_FILE}"
+grep -q "168497" "${RECORDS_FILE}"
 
 echo "PASS announcement monitor tests complete"

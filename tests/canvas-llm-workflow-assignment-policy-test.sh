@@ -325,27 +325,138 @@ assert any('Lesson' in d.title and 'Homework' in d.title for d in drafts)
 assert any('Spelling Test' in d.title for d in drafts)
 
 # ----------------------------------------------------- entrypoint 3: writer
+VALID_DUE = '2026-11-16T23:59:00-05:00'
 homework = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Homework', description='#12-30 evens',
-    assignment_group='Homework/Class Work', approved=False,
+    assignment_group='Homework/Class Work', due_at=VALID_DUE, approved=False,
 )
 assert 'assignment_policy' not in homework.blockers, homework.blockers
+assert 'settings:' not in ' '.join(homework.blockers), homework.blockers
 assert 'teacher_approval_missing' in homework.blockers, homework.blockers
 blocked = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Quiz', description='x',
-    assignment_group='Homework/Class Work', approved=False,
+    assignment_group='Homework/Class Work', due_at=VALID_DUE, approved=False,
 )
 assert 'assignment_policy' in blocked.blockers, blocked.blockers
 bad_settings = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Lesson 49 Homework', description='x',
-    assignment_group='Homework/Class Work', points=50, approved=False,
+    assignment_group='Homework/Class Work', points=50,
+    due_at=VALID_DUE, approved=False,
 )
 assert any('settings:' in b for b in bad_settings.blockers), bad_settings.blockers
 allowed = canvas_writer.create_assignment_live(
     course_id=26404, title='SM5: Written Assessment 99', description='x',
-    assignment_group='Written Assessments', approved=False,
+    assignment_group='Written Assessments',
+    due_at='2026-11-19T23:59:00-05:00', approved=False,
 )
-assert 'assignment_policy' not in allowed.blockers
+assert 'assignment_policy' not in allowed.blockers, allowed.blockers
+assert 'settings:' not in ' '.join(allowed.blockers), allowed.blockers
+
+# ------------------------------------------------- actual payload validation
+class NoWriteClient:
+    transport = 'mock'
+    def create_assignment(self, *args, **kwargs):
+        raise AssertionError('invalid payload must not reach Canvas write transport')
+
+invalid_cases = [
+    dict(due_at=''),
+    dict(due_at='not-a-date'),
+    dict(due_at='2020-01-01T23:59:00-05:00'),
+    dict(due_at='2026-11-17T23:59:00-08:00'),
+    dict(due_at='2026-11-17T23:59:00'),
+    dict(due_at='2026-11-22T23:59:00-05:00'),  # weekend, outside instructional calendar
+    dict(due_at='2026-11-16T23:58:00-05:00'),
+]
+for case in invalid_cases:
+    result = canvas_writer.create_assignment_live(
+        course_id=26404, title='SM5: Lesson 49 Homework', description='x',
+        assignment_group='Homework/Class Work', approved=True,
+        client=NoWriteClient(), test_mode=True, **case,
+    )
+    assert result.write_status == 'BLOCKED', (case, result.to_dict())
+    assert any(b.startswith('settings:') for b in result.blockers), (case, result.blockers)
+
+for label, kwargs in (
+    ('kind_override_conflict', dict(
+        title='SM5: Lesson 49 Quiz', assignment_kind='written_assessment')),
+    ('group_mismatch', dict(
+        title='SM5: Lesson 49 Homework', assignment_group='Homework')),
+    ('course_mismatch', dict(
+        title='SM5: Lesson 49 Homework', course_id=26442)),
+    ('spelling_cross_course', dict(
+        title='ELA4A Spelling Test 56 - Assessment', course_id=26442,
+        assignment_group='Assessments')),
+    ('missing_due', dict(due_at='')),
+    ('bad_settings_submission', dict(submission_type='online_url')),
+):
+    base = dict(course_id=26404, title='SM5: Lesson 49 Homework', description='x',
+                assignment_group='Homework/Class Work', due_at=VALID_DUE,
+                approved=True, client=NoWriteClient(), test_mode=True)
+    base.update(kwargs)
+    result = canvas_writer.create_assignment_live(**base)
+    assert result.write_status == 'BLOCKED', (label, result.to_dict())
+    assert result.blockers, (label, result.blockers)
+
+# Valid payload is normalized and the exact transmitted values match the validated payload.
+from scripts.canvas_llm_phase22 import canvas_connection_manager as transport_mod
+transport_mod.MOCK_LIVE_STORE['assignments'].clear()
+recorded = []
+class RecordingClient(transport_mod.MockPhase22CanvasClient):
+    def create_assignment(self, course_id, **kwargs):
+        recorded.append((course_id, dict(kwargs)))
+        return super().create_assignment(course_id, **kwargs)
+
+client = RecordingClient()
+valid_payload = {
+    'course_id': 26404, 'title': 'SM5: Lesson 49 Homework',
+    'description': '#12-30 evens', 'assignment_group': 'Homework/Class Work',
+    'points_possible': 100, 'grading_type': 'percent', 'submission_type': 'on_paper',
+    'due_at': '2026-11-16T23:59:00-05:00', 'counts_toward_final_grade': True,
+    'published': True,
+}
+validated = policy.validate_live_assignment_payload(valid_payload)
+assert validated['ok'], validated
+assert validated['normalized_payload']['due_at'] == '2026-11-16T23:59:00-05:00'
+# Explicit UTC representation of the exact 23:59 ET instant normalizes to ET.
+utc_validated = policy.validate_live_assignment_payload(dict(
+    valid_payload, due_at='2026-11-17T04:59:00Z'))
+assert utc_validated['ok'], utc_validated
+assert utc_validated['normalized_payload']['due_at'] == '2026-11-16T23:59:00-05:00'
+valid_result = canvas_writer.create_assignment_live(
+    course_id=26404, title='SM5: Lesson 49 Homework', description='#12-30 evens',
+    assignment_group='Homework/Class Work', due_at='2026-11-16T23:59:00-05:00',
+    approved=True, client=client, test_mode=True,
+)
+assert valid_result.write_status == 'WRITTEN', valid_result.to_dict()
+assert len(recorded) == 1
+call_course, call_kwargs = recorded[0]
+assert call_course == valid_payload['course_id']
+for key in ('title', 'description', 'assignment_group'):
+    assert call_kwargs[key] == valid_payload[key]
+assert call_kwargs['points'] == 100
+assert call_kwargs['grading_type'] == 'percent'
+assert call_kwargs['submission_type'] == 'on_paper'
+assert call_kwargs['due_at'] == validated['normalized_payload']['due_at']
+assert call_kwargs['counts_toward_final_grade'] is True
+assert call_kwargs['published'] is True
+
+# Dual-course Spelling binding preserved through intake normalization.
+from scripts.canvas_llm_phase3 import pacing_reading as prd_binding
+from scripts.canvas_llm_intake import intake as intake_binding
+spelling_set = prd_binding.spelling_assignment_set(56, '2026-11-20')
+assert [(a['title'], a['course']) for a in spelling_set] == [
+    ('RM4: Spelling Test 56 - Assessment', 26442),
+    ('ELA4A Spelling Test 56 - Assessment', 28171),
+]
+normalized_spelling = [intake_binding._normalize_assignment('reading_spelling', a)
+                       for a in spelling_set]
+assert [(a['course_id'], a['course']) for a in normalized_spelling] == [
+    (26442, 'reading_spelling'), (28171, 'language_arts')]
+assert all(intake_binding._assignment_policy_allows('reading_spelling', a)
+           for a in normalized_spelling)
+assert not intake_binding._assignment_policy_allows('reading_spelling', {
+    'title': 'ELA4A Spelling Test 56 - Assessment', 'course_id': 26442,
+    'assignment_group': 'Assessments'})
 
 # ------------------------------------------- entrypoint 4: phase26 manifest
 packet = {'packetId': 'test', 'assignments': [

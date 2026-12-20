@@ -81,17 +81,48 @@ for phrase in (
 ):
     assert phrase in MD, phrase
 
-# Q2W6 package intent (local staging when present, committed offline fixture otherwise).
-out = Path('.local/canvas-llm/q2w6-deployment-preview')
-if not (out / "scheduling/schedule-proposals.json").exists():
-    out = Path('tests/fixtures/canvas-llm/q2w6-deployment-preview')
+# Q2W6 committed synthetic fixture (isolated from mutable .local state).
+out = Path('tests/fixtures/canvas-llm/q2w6-deployment-preview')
 schedule = json.loads((out / "scheduling/schedule-proposals.json").read_text())
 assert len(schedule["weekly_asap_intents"]) == 4
+
+def expected_fixture_schedule(document):
+    evaluated = sched.resolve_asap_delivery(datetime.fromisoformat(document["generated_at"]))
+    return evaluated
+
+def fixture_errors(document, key):
+    expected = expected_fixture_schedule(document)
+    errors = []
+    for item in document[key]:
+        target = item.get("scheduling") if isinstance(item.get("scheduling"), dict) else item
+        if target.get("mode") != "ASAP_AFTER_MISSED_FRIDAY_DEADLINE":
+            continue
+        if target.get("action") != expected["action"]:
+            errors.append(f"action {target.get('action')} != {expected['action']}")
+        if target.get("scheduled_for") != expected["scheduled_for"]:
+            errors.append(f"scheduled_for {target.get('scheduled_for')} != {expected['scheduled_for']}")
+        if target.get("immediate") is not expected["immediate"]:
+            errors.append("immediate mismatch")
+    return errors
+
+expected_schedule = expected_fixture_schedule(schedule)
 for item in schedule["weekly_asap_intents"]:
     assert item["mode"] == "ASAP_AFTER_MISSED_FRIDAY_DEADLINE"
     assert item["recompute_at_deployment"] is True
     assert item["execution_requires_deployment_authorization"] is True
-    assert item["action"] in (sched.IMMEDIATE, sched.TODAY_0800, sched.NEXT_DAY_0800)
+    assert item["action"] == expected_schedule["action"]
+    assert item["scheduled_for"] == expected_schedule["scheduled_for"]
+    assert item["immediate"] is expected_schedule["immediate"]
+assert fixture_errors(schedule, "weekly_asap_intents") == []
+# Negative case: a contradictory fixture action must be detected.
+contradictory = json.loads(json.dumps(schedule))
+contradictory["weekly_asap_intents"][0]["action"] = sched.NEXT_DAY_0800
+if contradictory["weekly_asap_intents"][0]["action"] == expected_schedule["action"]:
+    contradictory["weekly_asap_intents"][0]["action"] = sched.TODAY_0800
+assert fixture_errors(contradictory, "weekly_asap_intents")
+assert schedule["timezone"] == "America/New_York"
+assert schedule["current_date"] == "2026-11-14"
+assert datetime.fromisoformat(schedule["generated_at"]).astimezone(TZ).date().isoformat() == schedule["current_date"]
 assert not any("replacement" in x["object"].lower() for x in schedule["owner_decision_required"])
 assert any(x["target"].startswith("2026-11-16T16:00") for x in schedule["proposed_not_scheduled"])
 assert any(x["target"].startswith("2026-11-17T16:00") for x in schedule["proposed_not_scheduled"])
@@ -99,6 +130,7 @@ assert any(x["target"].startswith("2026-11-17T16:00") for x in schedule["propose
 unresolved = json.loads((out / "unresolved.json").read_text())
 assert len(unresolved["owner_decisions_required"]) == 2
 assert all("reminder" in x["object"].lower() for x in unresolved["owner_decisions_required"])
+assert unresolved["canvas_writes"] == 0 and unresolved["preview_only"] is True
 
 manifest = json.loads((out / "manifest.json").read_text())
 weekly = [a for a in manifest["announcements"]
@@ -106,7 +138,13 @@ weekly = [a for a in manifest["announcements"]
 assert len(weekly) == 4
 assert all(a["scheduling"]["mode"] == "ASAP_AFTER_MISSED_FRIDAY_DEADLINE" for a in weekly)
 assert all(a["scheduling"]["execution_requires_deployment_authorization"] is True for a in weekly)
+assert fixture_errors(manifest, "announcements") == []
+assert datetime.fromisoformat(manifest["generated_at"]).astimezone(TZ).date().isoformat() == "2026-11-14"
 assert len({a["intended_title"] for a in manifest["announcements"]}) == 8
+# Negative: duplicate/invalid fixture entry is not silently accepted.
+bad_manifest = json.loads(json.dumps(manifest))
+bad_manifest["announcements"][0]["scheduling"]["scheduled_for"] = "2026-11-15T08:00:00-05:00"
+assert fixture_errors(bad_manifest, "announcements")
 
 print("PASS ASAP boundary cases (weekday + weekend)")
 print("PASS assessment reminders retain 16:00 policy")

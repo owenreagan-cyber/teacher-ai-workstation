@@ -8,6 +8,7 @@ No Canvas writes and no scheduler installation.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -25,11 +26,14 @@ from scripts.canvas_llm_intake.canvas_readonly import (  # noqa: E402
     CanvasTransportError,
 )
 
-MONITOR_ROOT = REPO / ".local" / "canvas-llm" / "announcement-monitor"
+MONITOR_ROOT = Path(os.environ.get("TAW_ANNOUNCEMENT_MONITOR_ROOT")
+                    or (REPO / ".local" / "canvas-llm" / "announcement-monitor"))
 RECORDS_PATH = MONITOR_ROOT / "records.json"
 SNAPSHOT_DIR = MONITOR_ROOT / "snapshots"
-Q2W6_SNAPSHOT = REPO / ".local" / "canvas-llm" / "q2w6-deployment" / "monitor" / "latest.json"
-PKG = REPO / ".local" / "canvas-llm" / "q2w6-deployment-preview"
+Q2W6_SNAPSHOT = Path(os.environ.get("TAW_Q2W6_MONITOR_SNAPSHOT")
+                    or (REPO / ".local" / "canvas-llm" / "q2w6-deployment" / "monitor" / "latest.json"))
+PKG = Path(os.environ.get("TAW_CANVAS_ANNOUNCEMENT_PREVIEW_PKG")
+           or (REPO / ".local" / "canvas-llm" / "q2w6-deployment-preview"))
 
 COOLDOWN_MINUTES = 15
 POST_RELEASE_COOLDOWN_MINUTES = 60
@@ -38,12 +42,17 @@ MAX_RETRIES = 2
 
 
 def _parse(ts: str | None) -> datetime | None:
-    if not ts:
+    if not isinstance(ts, str) or not ts.strip():
         return None
     try:
-        return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(
+            ts.strip().replace("Z", "+00:00").replace("z", "+00:00")
+        )
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed
 
 
 def default_records() -> list[dict[str, Any]]:
@@ -80,17 +89,93 @@ def default_records() -> list[dict[str, Any]]:
     return records
 
 
+def _state_error_record(message: str) -> dict[str, Any]:
+    return {
+        "record_id": "MONITOR-STATE-ERROR",
+        "course_id": None,
+        "announcement_id": None,
+        "title": "Monitor state error",
+        "content_path": "",
+        "intended_delayed_post_at": None,
+        "timezone": "America/New_York",
+        "last_verified_at": None,
+        "lifecycle_state": scheduling.FAILED,
+        "last_observed": {},
+        "verification_outcome": "STATE_CORRUPT",
+        "evidence_limitations": ["Monitor state could not be loaded; no Canvas call was made."],
+        "alert": message,
+        "error": message,
+    }
+
+
+def _record_validation_error(record: Any) -> str | None:
+    if not isinstance(record, dict):
+        return "record is not a JSON object"
+    if record.get("error"):
+        return str(record["error"])
+    if record.get("course_id") in (None, "") or record.get("announcement_id") in (None, ""):
+        return "missing course_id or announcement_id"
+    try:
+        int(record.get("course_id"))
+        int(record.get("announcement_id"))
+    except (TypeError, ValueError):
+        return "course_id/announcement_id must be numeric"
+    if not isinstance(record.get("title"), str) or not record["title"].strip():
+        return "title must be a non-empty string"
+    if not isinstance(record.get("content_path"), str) or not record["content_path"].strip():
+        return "content_path must be a non-empty string"
+    if "intended_delayed_post_at" not in record:
+        return "missing intended_delayed_post_at"
+    release = record.get("intended_delayed_post_at")
+    if release is not None and _parse(release) is None:
+        return "intended_delayed_post_at is not a timezone-aware ISO timestamp"
+    last = record.get("last_verified_at")
+    if last is not None and _parse(last) is None:
+        return "last_verified_at is not a timezone-aware ISO timestamp"
+    state = record.get("lifecycle_state")
+    if state is not None and state not in scheduling.LIFECYCLE_STATES:
+        return f"unknown lifecycle_state {state!r}"
+    return None
+
+
+def _invalid_record_result(record: Any, reason: str) -> dict[str, Any]:
+    base = dict(record) if isinstance(record, dict) else {}
+    base.setdefault("record_id", "INVALID-RECORD")
+    base.setdefault("course_id", None)
+    base.setdefault("announcement_id", None)
+    base["title"] = str(base.get("title") or "INVALID RECORD")
+    base["lifecycle_state"] = scheduling.FAILED
+    base["verification_outcome"] = "UNKNOWN"
+    base["alert"] = f"Invalid monitor record: {reason}"
+    base["last_observed"] = {}
+    base["evidence_limitations"] = [
+        "Monitor record failed validation; no Canvas call was made."
+    ]
+    base["invalid_reason"] = reason
+    return base
+
+
 def load_records() -> list[dict[str, Any]]:
-    if RECORDS_PATH.exists():
-        return json.loads(RECORDS_PATH.read_text())
-    records = default_records()
-    save_records(records)
-    return records
+    try:
+        if RECORDS_PATH.exists():
+            data = json.loads(RECORDS_PATH.read_text())
+            if not isinstance(data, list):
+                return [_state_error_record("records.json is not a JSON list")]
+            return data
+        records = default_records()
+        save_records(records)
+        return records
+    except (OSError, ValueError) as exc:
+        return [_state_error_record(f"state unreadable: {type(exc).__name__}: {exc}")]
 
 
 def save_records(records: list[dict[str, Any]]) -> None:
     MONITOR_ROOT.mkdir(parents=True, exist_ok=True)
-    RECORDS_PATH.write_text(json.dumps(records, indent=2) + "\n")
+    text = json.dumps(records, indent=2) + "\n"
+    json.loads(text)
+    tmp = RECORDS_PATH.with_suffix(".json.tmp")
+    tmp.write_text(text)
+    os.replace(tmp, RECORDS_PATH)
 
 
 RETRYABLE_CLIENT_STATUSES = frozenset({408, 429})
@@ -193,6 +278,10 @@ def _duplicate_check(
     for item in items:
         course_id = item.get("course_id")
         context_code = item.get("context_code")
+        if course_id is None and context_code is None:
+            return {**base, "status": "UNAVAILABLE",
+                    "error": "duplicate_check_unavailable: missing course context",
+                    "get_attempts": attempts}
         if course_id is not None and str(course_id) != str(expected_course):
             course_ok = False
         if context_code is not None and context_code != f"course_{expected_course}":
@@ -256,18 +345,57 @@ def verify_record(
         })
         return record
 
+    payload_error = None
+    if not isinstance(live, dict):
+        payload_error = "live announcement payload is not an object"
+    else:
+        for field in ("title", "message", "delayed_post_at", "posted_at", "created_at"):
+            value = live.get(field)
+            if value is not None and not isinstance(value, str):
+                payload_error = f"live announcement field {field} has invalid type"
+                break
+        if payload_error is None:
+            published_raw = live.get("published")
+            if not isinstance(published_raw, bool):
+                payload_error = "live announcement field published must be boolean"
+        if payload_error is None:
+            for field in ("delayed_post_at", "posted_at", "created_at"):
+                value = live.get(field)
+                if value not in (None, "") and _parse(value) is None:
+                    payload_error = f"live announcement field {field} is not a timezone-aware timestamp"
+                    break
+    if payload_error is not None:
+        record.update({
+            "lifecycle_state": scheduling.FAILED,
+            "verification_outcome": "INVALID_API_PAYLOAD",
+            "alert": payload_error,
+            "last_observed": {},
+            "fetch_errors": errors,
+        })
+        return record
+
     record["last_observed"] = {
         k: live.get(k) for k in ("title", "published", "delayed_post_at",
                                  "posted_at", "created_at")
     }
     title_ok = (live.get("title") or "") == record["title"]
     delayed_ok = (live.get("delayed_post_at") or "") == record["intended_delayed_post_at"]
+    try:
+        local_html = Path(record["content_path"]).read_text()
+    except OSError as exc:
+        record.update({
+            "lifecycle_state": scheduling.FAILED,
+            "verification_outcome": "CONTENT_UNREADABLE",
+            "alert": f"local content unreadable: {type(exc).__name__}",
+            "last_observed": {},
+            "fetch_errors": errors,
+        })
+        return record
     content = verify.compare_announcement_html(
-        Path(record["content_path"]).read_text(),
+        local_html,
         live.get("message") or "",
         course_id=int(record["course_id"]),
-        required_file_ids=[r["file_id"] for r in verify.extract_file_refs(
-            Path(record["content_path"]).read_text())],
+        required_file_ids=[r["file_id"] for r in verify.extract_file_refs(local_html)],
     )
 
     duplicate_check = _duplicate_check(record, list_announcements)
@@ -275,17 +403,31 @@ def verify_record(
     record["get_requests"] += listing_attempts
     record["get_breakdown"]["duplicate_listing_attempts"] = listing_attempts
     duplicates = duplicate_check["count"]
-    identity_verified = bool(title_ok and duplicate_check.get("identity_ok"))
-    if duplicate_check["error"]:
-        verification_errors = [duplicate_check["error"]]
-    elif duplicate_check["status"] == "OK" and not duplicate_check.get("identity_ok"):
-        verification_errors = [
+    duplicate_status = duplicate_check.get("status")
+    identity_verified = bool(
+        title_ok and duplicate_status == "OK" and duplicate_check.get("identity_ok")
+    )
+    verification_errors = []
+    if duplicate_check.get("error"):
+        verification_errors.append(duplicate_check["error"])
+    elif duplicate_status != "OK":
+        verification_errors.append(
+            f"duplicate_check_{str(duplicate_status or 'unavailable').lower()}: "
+            "announcement identity was not independently verified"
+        )
+    elif not duplicate_check.get("identity_ok"):
+        verification_errors.append(
             "identity_unverified: intended announcement not present exactly "
-            "once in course inventory"]
-    else:
-        verification_errors = []
+            "once in course inventory"
+        )
 
-    if not title_ok or not delayed_ok or not content["ok"] or (duplicates or 0) > 1:
+    if (
+        not title_ok
+        or not delayed_ok
+        or not content["ok"]
+        or (duplicates or 0) > 1
+        or not identity_verified
+    ):
         reasons = []
         if not title_ok:
             reasons.append("title drift")
@@ -295,6 +437,10 @@ def verify_record(
             reasons.extend(content["reasons"])
         if (duplicates or 0) > 1:
             reasons.append("duplicate identity")
+        if not identity_verified and duplicate_status == "UNAVAILABLE":
+            reasons.append("duplicate check unavailable")
+        elif not identity_verified and not (duplicates or 0) > 1:
+            reasons.append("identity unverified")
         record.update({
             "lifecycle_state": scheduling.FAILED,
             "verification_outcome": "FAILED_VERIFICATION",
@@ -304,6 +450,11 @@ def verify_record(
             "duplicate_check": duplicate_check,
             "verification_errors": verification_errors,
             "fetch_errors": errors,
+            "lifecycle_evidence": {
+                "release_observed": False,
+                "student_visibility_verified": False,
+            },
+            "publication_evidence": None,
         })
         return record
 
@@ -321,11 +472,12 @@ def verify_record(
         identity_verified=identity_verified,
         authoritative_release_evidence=authoritative_release_evidence,
     )
+    verification_outcome = result["state"]
+    if result["state"] == scheduling.SCHEDULED_PENDING and not verification_errors:
+        verification_outcome = "SCHEDULED_OK"
     record.update({
         "lifecycle_state": result["state"],
-        "verification_outcome": ("SCHEDULED_OK"
-                                 if result["state"] == scheduling.SCHEDULED_PENDING
-                                 else result["state"]),
+        "verification_outcome": verification_outcome,
         "alert": None,
         "content_check": content,
         "duplicate_count": duplicates,
@@ -368,11 +520,28 @@ def run_monitor(
     authoritative_release_evidence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
     updated = []
     get_count = 0
     skipped = 0
     errors: list[str] = []
+    if not isinstance(records, list):
+        failed = _invalid_record_result({}, "records input is not a list")
+        return {
+            "generated_at": now.isoformat(),
+            "records": [failed],
+            "get_count": 0,
+            "skipped_due_to_cooldown_or_horizon": 0,
+            "errors": [failed["alert"]],
+        }
     for record in records:
+        invalid_reason = _record_validation_error(record)
+        if invalid_reason is not None:
+            failed = _invalid_record_result(record, invalid_reason)
+            updated.append(failed)
+            errors.append(failed["alert"])
+            continue
         if not _needs_check(record, now):
             skipped += 1
             updated.append(record)
@@ -491,10 +660,13 @@ def _duplicate_status(record: dict[str, Any]) -> str:
 
 
 def render_status(snapshot: dict[str, Any]) -> str:
-    records = snapshot["records"]
+    records = snapshot.get("records") or []
     groups = {state: [] for state in scheduling.LIFECYCLE_STATES}
     upcoming = []
     for record in records:
+        if not isinstance(record, dict):
+            record = _invalid_record_result(record, "record is not an object")
+        record.setdefault("title", "UNKNOWN")
         groups.setdefault(record.get("lifecycle_state"), []).append(record)
         release = _parse(record.get("intended_delayed_post_at"))
         if release and release > datetime.now(timezone.utc) and \
@@ -587,9 +759,14 @@ def command_self_test() -> int:
                 "posted_at": "2026-11-15T16:19:40Z",
                 "created_at": "2026-11-15T16:19:40Z"}
 
-    snap = run_monitor([rec], fetch=ok_fetch, now=now)
+    def valid_listing(cid):
+        return [{"id": rec["announcement_id"], "title": rec["title"],
+                 "course_id": rec["course_id"]}]
+
+    snap = run_monitor([rec], fetch=ok_fetch,
+                       list_announcements=valid_listing, now=now)
     assert snap["records"][0]["lifecycle_state"] == scheduling.SCHEDULED_PENDING
-    assert snap["get_count"] == 1
+    assert snap["get_count"] == 2
 
     # Distant future is not polled.
     distant = dict(rec, intended_delayed_post_at="2026-12-15T21:00:00Z")
@@ -606,7 +783,7 @@ def command_self_test() -> int:
                 "posted_at": "2026-11-15T16:19:40Z",
                 "created_at": "2026-11-15T16:19:40Z"}
     snap = run_monitor([dict(rec, lifecycle_state=scheduling.SCHEDULED_PENDING)],
-                       fetch=released, now=after)
+                       fetch=released, list_announcements=valid_listing, now=after)
     assert snap["records"][0]["lifecycle_state"] == scheduling.DELIVERY_UNVERIFIED
     # posted_at still equals created_at: publication not confirmed.
     assert snap["records"][0]["lifecycle_evidence"]["release_observed"] is False
@@ -619,8 +796,7 @@ def command_self_test() -> int:
                 "created_at": "2026-11-15T16:19:40Z"}
     snap = run_monitor([dict(rec, lifecycle_state=scheduling.SCHEDULED_PENDING)],
                        fetch=released_posted, now=after,
-                       list_announcements=lambda cid: [
-                           {"id": rec["announcement_id"], "title": rec["title"]}])
+                       list_announcements=valid_listing)
     checked = snap["records"][0]
     assert checked["lifecycle_state"] == scheduling.DELIVERY_UNVERIFIED
     assert checked["duplicate_check"]["identity_ok"] is True

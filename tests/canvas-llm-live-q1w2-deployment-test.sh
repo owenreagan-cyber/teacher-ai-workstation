@@ -58,6 +58,9 @@ assert report.page_status == 'CREATED'
 # Legacy Q1W2 harness uses non-canonical bare lesson titles; they fail closed.
 assert report.assignments_created == 0
 assert 'assignment_policy' in report.blockers
+assert not any(record.object_type == 'assignment' for record in report.records)
+assert report.verification == 'PENDING'
+assert report.audit == 'PENDING'
 
 page = transport.MOCK_LIVE_STORE['pages'][next(item.object_id for item in report.records if item.object_type == 'page')]
 assert page['front_page'] is True
@@ -85,9 +88,9 @@ assert live.BLOCKED_OPERATIONS
 
 print('PASS connection')
 print('PASS duplicate scan')
-print('PASS page creation')
-print('PASS assignment creation')
-print('PASS grading states')
+print('PASS page creation and front-page protection')
+print('PASS legacy assignment policy rejection')
+print('PASS no legacy assignment writes')
 print('PASS announcement restrictions')
 print('PASS manual subjects')
 PY

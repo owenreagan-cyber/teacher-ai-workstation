@@ -760,17 +760,57 @@ def _assignment_policy_allows(subject: str, item: dict[str, Any]) -> bool:
     group = item.get("assignment_group") or ""
     kind = assignment_policy.classify_assignment(title=title, group=group)
     course = item.get("course_id")
-    return assignment_policy.auto_prepare_allowed(kind, course=course, group=group)
+    if not assignment_policy.auto_prepare_allowed(kind, course=course, group=group):
+        return False
+    if assignment_policy.assignment_course_binding_errors(
+        title=title, group=group, course_id=course, kind=kind
+    ):
+        return False
+    expected_course = _course_id(subject)
+    dual_spelling_ela = (
+        subject == "reading_spelling"
+        and isinstance(course, int)
+        and not isinstance(course, bool)
+        and course == 28171
+        and title.strip().upper().startswith("ELA4A SPELLING TEST")
+    )
+    if course != expected_course and not dual_spelling_ela:
+        return False
+    return True
+
+
+_COURSE_ID_TO_SUBJECT = {
+    26404: "math",
+    26442: "reading_spelling",
+    28171: "language_arts",
+    28165: "history",
+    28166: "science",
+    26429: "homeroom",
+}
 
 
 def _normalize_assignment(subject: str, a: dict[str, Any]) -> dict[str, Any]:
-    """Normalize a proposed assignment to the canonical intake schema."""
+    """Normalize a proposed assignment to the canonical intake schema.
+
+    Per-assignment source course binding is preserved so the dual-course
+    Spelling set stays in 26442 (Reading/Spelling) and 28171 (Language Arts).
+    """
     cid = _course_id(subject)
+    course_label = subject
+    raw_course = a.get("course_id", a.get("course"))
+    if raw_course is not None:
+        try:
+            raw_course_id = int(raw_course)
+        except (TypeError, ValueError):
+            raw_course_id = None
+        if raw_course_id is not None:
+            cid = raw_course_id
+            course_label = _COURSE_ID_TO_SUBJECT.get(raw_course_id, subject)
     due = a.get("due_date", "")
     group = a.get("assignment_group", "")
     kind = assignment_policy.classify_assignment(title=a.get("title", ""), group=group)
     item = {
-        "course": subject,
+        "course": course_label,
         "course_id": cid,
         "title": a.get("title", ""),
         "assignment_group": group,

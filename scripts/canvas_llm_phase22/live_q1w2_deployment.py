@@ -368,6 +368,8 @@ def execute_live_deployment(
     approved: bool = False,
     approved_by: str = 'teacher',
     test_mode: bool = False,
+    assignment_specs: list[LiveAssignmentSpec] | None = None,
+    client: Any | None = None,
 ) -> LiveDeploymentReport:
     report = LiveDeploymentReport(
         week_code=WEEK_CODE,
@@ -392,8 +394,9 @@ def execute_live_deployment(
         report.blockers.append('teacher_approval_required')
         return report
 
-    live_transport = transport.use_live_transport(test_mode=test_mode)
-    api_client = transport.get_transport_client(test_mode=test_mode) if live_transport else None
+    live_transport = transport.use_live_transport(test_mode=test_mode) or client is not None
+    api_client = client or (transport.get_transport_client(test_mode=test_mode) if live_transport else None)
+    specs = list(assignment_specs) if assignment_specs is not None else build_q1w2_assignment_specs()
 
     page_body = html_renderer.render_q1w2_weekly_agenda_html()
     _validate_operation('PAGE_CREATE')
@@ -443,7 +446,7 @@ def execute_live_deployment(
     report.records.append(page_record)
     report.page_status = 'CREATED' if page_record.verification == 'PASS' else 'FAIL'
 
-    for spec in build_q1w2_assignment_specs():
+    for spec in specs:
         _validate_operation('ASSIGNMENT_CREATE')
         _validate_assignment_context(spec)
         if live_transport:

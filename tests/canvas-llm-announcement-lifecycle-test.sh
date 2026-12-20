@@ -19,6 +19,7 @@ python3 -m scripts.canvas_llm_intake.write_ledger
 
 python3 - <<'PY'
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,10 +64,10 @@ assert state(published=False, teacher_approved=True) == sched.TEACHER_APPROVED
 assert sched.can_transition_to_draft(is_announcement=True, published=True) is False
 
 # HTML normalization: course-scoped rewrite and Canvas attrs are equivalent.
-local = ('<p><a href="https://x/files/6120828/download?verifier=v">Power Up D.pdf</a></p>'
+local = ('<p><a href="https://canvas.instructure.com/files/6120828/download?verifier=v">Power Up D.pdf</a></p>'
          '<p>40 division problems</p>')
-live = ('<p><a href="https://x/courses/26404/files/6120828/download?verifier=v" '
-        'data-api-endpoint="https://x/api/v1/courses/26404/files/6120828" '
+live = ('<p><a href="https://canvas.instructure.com/courses/26404/files/6120828/download?verifier=v" '
+        'data-api-endpoint="https://canvas.instructure.com/api/v1/courses/26404/files/6120828" '
         'data-api-returntype="File">Power Up D.pdf</a></p><p>40 division problems</p>')
 cmp = verify.compare_announcement_html(local, live, course_id=26404,
                                        required_file_ids=["6120828"])
@@ -78,6 +79,14 @@ assert not verify.compare_announcement_html(local, live.replace("26404", "28171"
                                             course_id=26404)["ok"]
 assert not verify.compare_announcement_html(local, live.replace("40 division", "20 division"),
                                             course_id=26404)["ok"]
+for spoof in (
+    "https://evil.example/files/6120828/download?verifier=v",
+    "https://evil.example/courses/26404/files/6120828/download?verifier=v",
+):
+    spoofed = re.sub(r'href="[^"]+"', f'href="{spoof}"', live)
+    assert not verify.compare_announcement_html(
+        local, spoofed, course_id=26404, required_file_ids=["6120828"]
+    )["ok"], spoof
 
 # Post-release verification: insufficient evidence stays unverified.
 record = verify.build_status_record(

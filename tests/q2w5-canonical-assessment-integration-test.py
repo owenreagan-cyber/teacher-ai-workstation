@@ -314,6 +314,14 @@ def test_weekly_release_hashes_homeroom_page_and_five_targets():
                 "ELA4: Chapter 7 Test",
             }, titles
             assert len(titles) == len(set(titles)), titles
+            by_title = {item["title"]: item for item in assignments}
+            assert by_title["RM4: Spelling Test 55 - Assessment"]["course_id"] == 26442
+            assert by_title["RM4: Spelling Test 55 - Assessment"]["course"] == "reading_spelling"
+            assert by_title["ELA4A Spelling Test 55 - Assessment"]["course_id"] == 28171
+            assert by_title["ELA4A Spelling Test 55 - Assessment"]["course"] == "language_arts"
+            assert {item["course_id"] for item in assignments if item["title"].startswith("SM5:")} == {26404}
+            assert {item["course_id"] for item in assignments if item["title"].startswith("RM4:")} == {26442}
+            assert by_title["ELA4: Chapter 7 Test"]["course_id"] == 28171
             assert all(item["points_possible"] == 100 for item in assignments)
             assert all(item["grading_type"] == "percent" for item in assignments)
             assert all("on_paper" in item["submission_types"] for item in assignments)

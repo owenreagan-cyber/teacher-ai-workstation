@@ -23,6 +23,7 @@ from v3_support import (
     row_checksums,
     schema_objects,
     stored_version,
+    table_names,
     task_columns,
 )
 
@@ -186,12 +187,7 @@ class V2FixtureMigrationTests(V3Test):
         self.path = database_path(self.state)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         build_v2_database(self.path)
-        self.tables = sorted(
-            r[0]
-            for r in sqlite3.connect(str(self.path)).execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-            )
-        )
+        self.tables = table_names(self.path)
         self.before = row_checksums(self.path, tables=self.tables)
         self.objects_before = schema_objects(self.path)
         self.db = None
@@ -328,12 +324,7 @@ class FailureInjectionTests(V3Test):
         self.pristine = Path(self._tmp.name) / "pristine.sqlite3"
         build_v2_database(self.pristine)
         self.existing = {name for _, name in schema_objects(self.pristine)}
-        self.tables = sorted(
-            r[0]
-            for r in sqlite3.connect(str(self.pristine)).execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-            )
-        )
+        self.tables = table_names(self.pristine)
         self.objects_before = schema_objects(self.pristine)
         self.sums_before = row_checksums(self.pristine, tables=self.tables)
         self.columns_before = task_columns(self.pristine)
@@ -407,12 +398,7 @@ class BackupTests(V3Test):
         self.path = database_path(self.state)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         build_v2_database(self.path)
-        self.tables = sorted(
-            r[0]
-            for r in sqlite3.connect(str(self.path)).execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-            )
-        )
+        self.tables = table_names(self.path)
         self.sums = row_checksums(self.path, tables=self.tables)
         self.objects = schema_objects(self.path)
 

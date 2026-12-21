@@ -172,6 +172,15 @@ def _user_tables(conn: sqlite3.Connection) -> list[str]:
     return [r[0] for r in rows]
 
 
+def table_names(path: Path) -> list[str]:
+    """The user tables of the database at ``path`` (opens and closes its own connection)."""
+    conn = sqlite3.connect(str(path))
+    try:
+        return _user_tables(conn)
+    finally:
+        conn.close()
+
+
 def row_checksums(path: Path, *, tables: list[str] | None = None) -> dict[str, str]:
     """sha256 over every row of each table (original columns only), ordered by rowid.
 

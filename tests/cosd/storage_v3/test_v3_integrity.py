@@ -132,6 +132,7 @@ class ImmutabilityTests(IntegrityBase):
     def test_cascade_path_into_packets_is_blocked_by_the_trigger_itself(self):
         """Even if a parent delete were allowed, the packet's own DELETE trigger would stop the cascade."""
         conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
         conn.execute("PRAGMA foreign_keys = ON")
         for name in ("trg_approval_packets_no_delete",):
             sql = self.db.query_one("SELECT sql FROM sqlite_master WHERE name = ?", (name,))["sql"]
@@ -755,6 +756,109 @@ class JsonTests(IntegrityBase):
             "INSERT INTO projects(project_id, name, metadata_json, created_at, updated_at) VALUES ('p', 'n', ?, ?, ?)",
             (json.dumps({"x": "y" * (MAX_JSON_BYTES + 1)}), now, now),
         )
+
+
+PROTECTED_HISTORY = (
+    "mission_events",
+    "task_events",
+    "approval_packets",
+    "approval_events",
+    "task_evidence",
+    "reviews",
+    "review_findings",
+)
+
+
+class TriggersStandAloneTests(IntegrityBase):
+    """The triggers hold without help from foreign keys.
+
+    A writer that skips the repositories can also switch foreign keys off, which removes the RESTRICT
+    that would otherwise block most of these writes. Here only the trigger can refuse them.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.mid = self.make_mission()["mission_id"]
+        impl = self.make_agent("impl", role="implementer", family="fam-a")
+        rev = self.make_agent("rev", role="reviewer", family="fam-b")
+        self.tid = self.make_task(self.mid, agent_id=impl)
+        self.ok(self.missions.record_evidence(self.tid, "report", summary="s"))
+        review = self.ok(self.reviews.create_review(self.mid, self.tid, rev))["review"]
+        self.ok(self.reviews.add_finding(review["review_id"], "major", "t"))
+        packet = self.make_packet()
+        # a denied attempt leaves a 'consumption_denied' event, the one event type the order trigger skips
+        self.refused(
+            self.approvals().consume(packet["approval_id"], consumer_type="action", consumer_id="c", consumed_by="e"),
+            "approval_not_consumable",
+        )
+        self.conn = sqlite3.connect(str(self.db.path), isolation_level=None)
+        self.addCleanup(self.conn.close)
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        self.assertEqual(self.conn.execute("PRAGMA foreign_keys").fetchone()[0], 0)
+
+    def counts(self, tables) -> dict:
+        return {t: self.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}  # test: fixed names
+
+    def test_history_cannot_be_deleted_with_foreign_keys_off(self):
+        tables = PROTECTED_HISTORY + ("missions",)
+        before = self.counts(tables)
+        for table in tables:
+            with self.subTest(table=table):
+                self.assertGreater(before[table], 0)
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.conn.execute(f"DELETE FROM {table}")  # test: fixed names
+        self.assertEqual(self.counts(tables), before)
+
+    def test_history_cannot_be_replaced_with_foreign_keys_off(self):
+        """INSERT OR REPLACE deletes the old row without firing DELETE triggers."""
+        before = self.counts(PROTECTED_HISTORY)
+        # approval_events: aim at the 'consumption_denied' row, which the event-order trigger does not
+        # cover, so only trg_approval_events_no_replace can refuse it
+        only = {"approval_events": "WHERE event_type = 'consumption_denied'"}
+        for table in PROTECTED_HISTORY:
+            with self.subTest(table=table):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.conn.execute(f"INSERT OR REPLACE INTO {table} SELECT * FROM {table} {only.get(table, '')}")  # test: fixed
+        self.assertEqual(self.counts(PROTECTED_HISTORY), before)
+
+
+class WriteLockFirstTests(IntegrityBase):
+    """Every read-then-write repository step takes SQLite's write lock before it reads."""
+
+    def first_statement(self, call) -> str:
+        statements: list[str] = []
+        self.db._conn.set_trace_callback(statements.append)
+        try:
+            self.assertTrue(call()["ok"])
+        finally:
+            self.db._conn.set_trace_callback(None)
+        return statements[0].strip().upper()
+
+    def test_first_statement_is_begin_immediate(self):
+        m = self.make_mission()
+        mid = m["mission_id"]
+        a, b = self.make_task(mid), self.make_task(mid)
+        impl = self.make_agent("impl", role="implementer", family="fam-a")
+        rev = self.make_agent("rev", role="reviewer", family="fam-b")
+        reviewed = self.make_task(mid, agent_id=impl)
+        repo = self.approvals()
+        packet = self.make_packet(repo)
+        self.approve(repo, packet["approval_id"])
+        other = self.make_packet(repo)
+        review = self.ok(self.reviews.create_review(mid, reviewed, rev))["review"]
+        calls = {
+            "transition_mission": lambda: self.missions.transition_mission(mid, "PLANNED", expected_version=m["version"], actor="o"),
+            "record_evidence": lambda: self.missions.record_evidence(a, "report"),
+            "add_dependency": lambda: self.dependencies.add_dependency(a, b),
+            "create_review": lambda: self.reviews.create_review(mid, reviewed, rev),
+            "start_review": lambda: self.reviews.start_review(review["review_id"]),
+            "add_finding": lambda: self.reviews.add_finding(review["review_id"], "minor", "t"),
+            "record_event": lambda: repo.record_event(other["approval_id"], "submitted", actor="cos", actor_kind="system"),
+            "consume": lambda: repo.consume(packet["approval_id"], consumer_type="action", consumer_id="c", consumed_by="e"),
+        }
+        for name, call in calls.items():
+            with self.subTest(method=name):
+                self.assertEqual(self.first_statement(call), "BEGIN IMMEDIATE")
 
 
 if __name__ == "__main__":

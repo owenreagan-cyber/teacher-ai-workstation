@@ -63,6 +63,17 @@ class _Execution:
             return False
 
 
+class _HandlerAborted(Exception):
+    """A handler raised a BaseException that is not an Exception (SystemExit, KeyboardInterrupt, ...).
+
+    Carries only the original type name, which becomes the error name in the failure record.
+    """
+
+    def __init__(self, kind: str):
+        super().__init__(kind)
+        self.kind = kind
+
+
 class _HandlerRun:
     """One handler call on a daemon thread.
 
@@ -85,8 +96,12 @@ class _HandlerRun:
     def _target(self) -> None:
         try:
             self._value = self._call()
-        except BaseException as exc:  # noqa: BLE001 - handed to the caller of result(), like a Future
+        except Exception as exc:  # noqa: BLE001 - handed to the caller of result(), like a Future
             self._error = exc
+        except BaseException as exc:  # noqa: BLE001 - SystemExit, KeyboardInterrupt, GeneratorExit
+            # A handler's BaseException must not escape into the worker, where `except Exception`
+            # would miss it and strand the task RUNNING. It becomes an ordinary handler error.
+            self._error = _HandlerAborted(type(exc).__name__)
         finally:
             self._done.set()
 
@@ -247,7 +262,8 @@ class WorkerRunner:
         except ExecutionDenied as exc:
             failure = ({"error": str(exc), "retriable": not exc.permanent}, exc.permanent)
         except Exception as exc:  # noqa: BLE001
-            failure = ({"error": type(exc).__name__, "retriable": spec.retryable}, False)
+            name = exc.kind if isinstance(exc, _HandlerAborted) else type(exc).__name__
+            failure = ({"error": name, "retriable": spec.retryable}, False)
         finally:
             heartbeat.stop()
         if failure is not None:

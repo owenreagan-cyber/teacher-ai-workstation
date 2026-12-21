@@ -25,6 +25,7 @@ import fcntl
 import hashlib
 import json
 import os
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -70,16 +71,41 @@ def _last_record(fh) -> dict | None:
     return None
 
 
+class AuditLockTimeout(TimeoutError):
+    """The log's lock was not acquired within lock_timeout. Nothing was written."""
+
+
+_LOCK_POLL_S = 0.01
+
+
+def _lock_exclusive(fh, timeout: float | None) -> None:
+    """Take the exclusive flock. timeout=None blocks (the historical behaviour); otherwise wait at
+    most that many seconds and raise AuditLockTimeout."""
+    if timeout is None:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        return
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise AuditLockTimeout(f"audit log lock not acquired within {timeout:g}s") from None
+            time.sleep(_LOCK_POLL_S)
+
+
 class AuditLog:
-    def __init__(self, path: Path, clock=None, extra: dict | None = None):
+    def __init__(self, path: Path, clock=None, extra: dict | None = None, lock_timeout: float | None = None):
         self.path = Path(path)
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._extra = dict(extra or {})
+        self._lock_timeout = lock_timeout  # None: wait for the lock indefinitely (default)
 
     def append(self, kind: str, **fields) -> dict:
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_APPEND, FILE_MODE)
         with os.fdopen(fd, "r+b") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
+            _lock_exclusive(fh, self._lock_timeout)  # a timeout raises before anything is read or written
             try:
                 last = _last_record(fh)
                 record = {

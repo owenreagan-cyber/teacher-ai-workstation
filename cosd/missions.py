@@ -23,7 +23,6 @@ from .repo_common import (
     new_id,
     norm_ts,
     now_str,
-    opt_str,
     page,
     repository_method,
     req_id,

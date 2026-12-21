@@ -241,7 +241,12 @@ class TaskDatabase:
             if version is not None and version > SCHEMA_VERSION:
                 raise RuntimeError(f"database schema {version} newer than cosd {SCHEMA_VERSION}")
             if self._preexisting and version is not None and version < 3 <= SCHEMA_VERSION:
-                self._backup_before_v3()  # before anything touches an existing file
+                try:
+                    self._backup_before_v3()  # before anything touches an existing file
+                except RuntimeError:
+                    if (self._stored_version() or 0) >= 3:
+                        return  # another process backed up and migrated while this one was trying
+                    raise
             self._conn.executescript(_SCHEMA_V1)
             if version is None or version < 2:
                 self._apply_v2()

@@ -432,6 +432,23 @@ class BackupTests(V3Test):
         self.assertEqual(existing.read_bytes(), b"precious")
         self._assert_still_v2()
 
+    def test_losing_the_backup_race_to_a_migrating_process_is_not_an_error(self):
+        """Two processes open the same v2 file in the same second: the loser must not refuse to start."""
+        from cosd.migrate_v3 import apply_v3
+
+        def other_process_wins(src, dest):
+            raw = sqlite3.connect(str(self.path), isolation_level=None)
+            try:
+                apply_v3(raw)
+            finally:
+                raw.close()
+            raise FileExistsError("the other process wrote the backup first")
+
+        with mock.patch.object(storage, "_write_backup", side_effect=other_process_wins):
+            TaskDatabase(self.state).close()
+        self.assertEqual(stored_version(self.path), "3")
+        self.assertTrue(_v3_objects() <= schema_objects(self.path))
+
     def test_backup_failure_inside_the_copy_blocks_the_migration(self):
         with mock.patch.object(storage, "_write_backup", side_effect=OSError("disk full")):
             with self.assertRaisesRegex(RuntimeError, "backup"):

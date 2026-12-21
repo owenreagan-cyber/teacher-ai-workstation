@@ -4,12 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from .canonical_json import MAX_JSON_BYTES, JsonError, canonical_json, json_hash
 from .storage import SCHEMA_VERSION, TaskDatabase
 from .task_audit import TaskAudit, audit_path_for_db
 
@@ -17,7 +19,10 @@ MAX_LIST_LIMIT = 100
 MAX_TITLE_LEN = 500
 MAX_KIND_LEN = 64
 MAX_IDEMPOTENCY_LEN = 128
-MAX_JSON_BYTES = 32_768
+MAX_TASK_KEY_LEN = 64
+MAX_MISSION_TASKS = 500  # the 500-task bound per mission (also enforced by a trigger)
+TASK_ROLES = frozenset({"coordinator", "implementer", "reviewer", "scanner", "general"})
+_MISSION_TERMINAL_STATES = frozenset({"COMPLETED", "FAILED", "CANCELLED"})
 
 TERMINAL_STATES = frozenset({"COMPLETED", "CANCELLED"})
 
@@ -92,9 +97,60 @@ def content_fingerprint(
     title: str,
     description: str,
     payload: dict[str, Any],
+    v3: dict[str, Any] | None = None,
 ) -> str:
-    blob = _json_dumps({"kind": kind, "title": title, "description": description, "payload": payload})
-    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+    body: dict[str, Any] = {"kind": kind, "title": title, "description": description, "payload": payload}
+    if v3:  # only when a mission binding is requested, so every legacy fingerprint is unchanged
+        body["v3"] = v3
+    return hashlib.sha256(_json_dumps(body).encode("utf-8")).hexdigest()
+
+
+def _normalize_due_at(value: Any) -> str:
+    """due_at as UTC ISO with milliseconds, or a usage error. Naive timestamps are refused."""
+    try:
+        if not isinstance(value, str):
+            raise ValueError
+        parsed = datetime.fromisoformat(value.strip())
+        if parsed.tzinfo is None:
+            raise ValueError
+        return parsed.astimezone(timezone.utc).isoformat(timespec="milliseconds")
+    except (ValueError, OverflowError):
+        raise TaskError("due_at must be an ISO timestamp with a timezone", kind="usage") from None
+
+
+def _v3_fields(
+    *, mission_id, agent_id, role, task_key, contract, parent_task_id, due_at
+) -> dict[str, Any] | None:
+    """Validate the optional mission fields of create_task. None means a legacy task."""
+    for name, value in (("mission_id", mission_id), ("agent_id", agent_id), ("parent_task_id", parent_task_id)):
+        if value is not None and (not isinstance(value, str) or not 0 < len(value) <= 128):
+            raise TaskError(f"invalid {name}", kind="usage")
+    if role not in TASK_ROLES:
+        raise TaskError("invalid role", kind="usage")
+    if task_key is not None:
+        if mission_id is None:
+            raise TaskError("task_key requires a mission_id", kind="usage")
+        if not isinstance(task_key, str) or not 0 < len(task_key) <= MAX_TASK_KEY_LEN:
+            raise TaskError("task_key must be 1 to 64 characters", kind="usage")
+    contract_json = None
+    if contract is not None:
+        try:
+            contract_json = canonical_json(contract, name="contract")
+        except JsonError as exc:
+            raise TaskError(str(exc), kind="usage", http_status=413 if exc.code == "json_too_large" else 400) from None
+    due = _normalize_due_at(due_at) if due_at is not None else None
+    if all(v is None for v in (mission_id, agent_id, task_key, contract_json, parent_task_id, due)) and role == "general":
+        return None
+    return {
+        "mission_id": mission_id,
+        "agent_id": agent_id,
+        "role": role,
+        "task_key": task_key,
+        "contract_json": contract_json if contract_json is not None else "{}",
+        "contract_hash": json_hash(contract_json) if contract_json is not None else None,
+        "parent_task_id": parent_task_id,
+        "due_at": due,
+    }
 
 
 def _row_to_task(row) -> dict[str, Any]:
@@ -188,6 +244,13 @@ class TaskRegistry:
         requested_by: str = "",
         source: str = "api",
         data_class: str = "internal",
+        mission_id: str | None = None,
+        agent_id: str | None = None,
+        role: str = "general",
+        task_key: str | None = None,
+        contract: dict | None = None,
+        parent_task_id: str | None = None,
+        due_at: str | None = None,
     ) -> tuple[dict[str, Any], bool]:
         kind = (kind or "").strip()
         title = (title or "").strip()
@@ -203,7 +266,22 @@ class TaskRegistry:
             raise TaskError("data_class must be public, internal, or sensitive", kind="usage")
         payload = payload if payload is not None else {}
         payload_json = _validate_json_field("payload", payload)
-        fp = content_fingerprint(kind=kind, title=title, description=description, payload=payload)
+        v3 = _v3_fields(
+            mission_id=mission_id,
+            agent_id=agent_id,
+            role=role,
+            task_key=task_key,
+            contract=contract,
+            parent_task_id=parent_task_id,
+            due_at=due_at,
+        )
+        fp = content_fingerprint(
+            kind=kind,
+            title=title,
+            description=description,
+            payload=payload,
+            v3=None if v3 is None else {k: v for k, v in v3.items() if k != "contract_json"},
+        )
 
         if idempotency_key:
             existing = self.db.query_one(
@@ -220,13 +298,27 @@ class TaskRegistry:
 
         task_id = secrets.token_hex(16)
         now = _utc_now()
+        bound = v3 or {
+            "mission_id": None,
+            "agent_id": None,
+            "role": "general",
+            "task_key": None,
+            "contract_json": "{}",
+            "contract_hash": None,
+            "parent_task_id": None,
+            "due_at": None,
+        }
         with self.db.transaction() as conn:
+            if v3 is not None:
+                self._check_mission_binding(conn, v3)
             conn.execute(
                 """INSERT INTO tasks(
                     id, idempotency_key, kind, title, description, state, priority,
                     payload_json, created_at, updated_at, requested_by, source,
-                    schema_version, content_fingerprint, data_class
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    schema_version, content_fingerprint, data_class,
+                    mission_id, agent_id, role, task_key, contract_json, contract_hash,
+                    parent_task_id, due_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     task_id,
                     idempotency_key,
@@ -243,6 +335,14 @@ class TaskRegistry:
                     SCHEMA_VERSION,
                     fp,
                     data_class,
+                    bound["mission_id"],
+                    bound["agent_id"],
+                    bound["role"],
+                    bound["task_key"],
+                    bound["contract_json"],
+                    bound["contract_hash"],
+                    bound["parent_task_id"],
+                    bound["due_at"],
                 ),
             )
             self._append_event(
@@ -251,11 +351,42 @@ class TaskRegistry:
                 event_type="created",
                 previous_state=None,
                 new_state=TaskState.QUEUED.value,
-                details={"source": source, "title": title},
+                details={"source": source, "title": title}
+                | ({"mission_id": bound["mission_id"]} if bound["mission_id"] else {}),
             )
             row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         self.audit.record("cosd_task_created", task_id=task_id, state=TaskState.QUEUED.value)
         return _row_to_task(row), False
+
+    @staticmethod
+    def _check_mission_binding(conn, v3: dict[str, Any]) -> None:
+        """Validate the mission, agent and parent a new task points at, under the write lock."""
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")  # the checks and the insert are one atomic step
+        mission_id = v3["mission_id"]
+        if mission_id is not None:
+            mission = conn.execute("SELECT state FROM missions WHERE mission_id = ?", (mission_id,)).fetchone()
+            if not mission:
+                raise TaskError("mission not found", kind="usage")
+            if mission["state"] in _MISSION_TERMINAL_STATES:
+                raise TaskError("mission is finished and takes no new tasks", kind="conflict", http_status=409)
+            held = conn.execute("SELECT COUNT(*) AS c FROM tasks WHERE mission_id = ?", (mission_id,)).fetchone()["c"]
+            if held >= MAX_MISSION_TASKS:
+                raise TaskError(f"a mission holds at most {MAX_MISSION_TASKS} tasks", kind="conflict", http_status=409)
+            if v3["task_key"] is not None and conn.execute(
+                "SELECT 1 FROM tasks WHERE mission_id = ? AND task_key = ?", (mission_id, v3["task_key"])
+            ).fetchone():
+                raise TaskError("task_key already used in this mission", kind="conflict", http_status=409)
+        if v3["agent_id"] is not None and not conn.execute(
+            "SELECT 1 FROM agents WHERE agent_id = ?", (v3["agent_id"],)
+        ).fetchone():
+            raise TaskError("agent not found", kind="usage")
+        if v3["parent_task_id"] is not None:
+            parent = conn.execute("SELECT mission_id FROM tasks WHERE id = ?", (v3["parent_task_id"],)).fetchone()
+            if not parent:
+                raise TaskError("parent task not found", kind="usage")
+            if mission_id is not None and parent["mission_id"] != mission_id:
+                raise TaskError("parent task belongs to another mission", kind="usage")
 
     def get_task(self, task_id: str) -> dict[str, Any]:
         row = self.db.query_one("SELECT * FROM tasks WHERE id = ?", (task_id,))

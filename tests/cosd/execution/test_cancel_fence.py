@@ -9,6 +9,7 @@ import random
 import threading
 import time
 import unittest
+from pathlib import Path
 
 import sys
 from pathlib import Path
@@ -379,6 +380,21 @@ class TransitionGuardTests(HardeningTest):
         self.assertTrue(seen)
         self.assertEqual(seen - allowed, set())
         self.assertIn(("RUNNING", "QUEUED"), seen)
+
+    def test_only_reviewed_modules_write_task_state(self):
+        """A new writer of tasks.state must be added here deliberately, after checking it is guarded."""
+        from cosd import tasks as tasks_module
+
+        root = Path(tasks_module.__file__).resolve().parent
+        writers = sorted(
+            str(p.relative_to(root))
+            for p in root.rglob("*.py")
+            if "UPDATE tasks" in p.read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            writers,
+            ["execution/queue.py", "execution/recovery.py", "execution/worker.py", "tasks.py"],
+        )
 
     def test_guard_refuses_any_move_out_of_a_terminal_state(self):
         from cosd.tasks import guard_transition

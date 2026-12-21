@@ -5,6 +5,7 @@ Required test 8.
 from __future__ import annotations
 
 import threading
+import time
 import unittest
 
 import sys
@@ -64,11 +65,10 @@ class TerminalReconcileTests(HardeningTest):
                 (completed,),
             )
             attempt_id = conn.execute("SELECT MAX(id) FROM execution_attempts").fetchone()[0]
-            conn.execute(
-                """INSERT INTO worker_leases(lease_id, task_id, worker_id, attempt_id, acquired_at, expires_at,
-                   heartbeat_at, state) VALUES ('ghostlease', ?, 'ghost', ?, '2000-01-01T00:00:00.000+00:00',
-                   '2000-01-01T00:00:01.000+00:00', '2000-01-01T00:00:00.000+00:00', 'active')""",
-                (completed, attempt_id),
+            conn.execute(  # worker_leases.task_id is UNIQUE: revive the spent row as a stale active lease
+                """UPDATE worker_leases SET lease_id = 'ghostlease', worker_id = 'ghost', attempt_id = ?,
+                   expires_at = '2000-01-01T00:00:01.000+00:00', state = 'active' WHERE task_id = ?""",
+                (attempt_id, completed),
             )
 
         for _ in range(3):  # repeatedly: reconciliation is idempotent
@@ -178,8 +178,15 @@ class LazyReconcileTests(HardeningTest):
         tid = engine.registry.create_task(kind="noop", title="x")[0]["id"]
         engine.execute_task(tid)
         runtime_snapshot(registry=engine.registry, engine=engine, cfg=load_config(), state_base=self.state)
-        after = {t.ident for t in threading.enumerate()}
-        self.assertEqual(after - before, set(), "reconciliation must not leave a thread behind")
+        # a finished handler's pool thread winds down asynchronously; nothing may outlive that
+        deadline = time.monotonic() + 3
+        leftover: set = set()
+        while time.monotonic() < deadline:
+            leftover = {t.ident for t in threading.enumerate()} - before
+            if not leftover:
+                break
+            time.sleep(0.02)
+        self.assertEqual(leftover, set(), "reconciliation must not leave a thread behind")
 
 
 if __name__ == "__main__":

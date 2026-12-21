@@ -9,7 +9,8 @@ Invariants this module upholds:
 * While a handler runs, the lease is renewed from a short-lived heartbeat thread that is stopped
   when the handler ends.
 * A handler that overruns its timeout is abandoned, not waited for. Whatever it returns later is
-  never read, and it is told (via ``cancel_check``) to stop.
+  never read, and it is told (via ``cancel_check``) to stop. It runs on a daemon thread, so a handler
+  that never returns cannot keep the interpreter from exiting.
 * Losing the lease never leaves the task RUNNING: the attempt is ended through recovery.
 * Audit is best effort, after commit. It cannot change a result or raise.
 """
@@ -18,7 +19,7 @@ from __future__ import annotations
 import inspect
 import logging
 import threading
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+from concurrent.futures import TimeoutError as FuturesTimeout
 from types import SimpleNamespace
 from typing import Any
 
@@ -60,6 +61,41 @@ class _Execution:
             return self._registry.is_cancelled(self._task_id)  # read-only
         except Exception:  # noqa: BLE001 - a failed read is "no signal", never an error in the handler
             return False
+
+
+class _HandlerRun:
+    """One handler call on a daemon thread.
+
+    Not a ThreadPoolExecutor: its worker threads are joined at interpreter exit, so a handler that
+    never returns would hold the whole process open. A daemon thread is simply abandoned.
+    result() behaves like Future.result(timeout): it returns the value, re-raises what the handler
+    raised, or raises TimeoutError. A result that arrives after a timeout is kept here and never read.
+    """
+
+    def __init__(self, call):
+        self._call = call
+        self._done = threading.Event()
+        self._value: Any = None
+        self._error: BaseException | None = None
+        self._thread = threading.Thread(target=self._target, name="cosd-handler", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def _target(self) -> None:
+        try:
+            self._value = self._call()
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller of result(), like a Future
+            self._error = exc
+        finally:
+            self._done.set()
+
+    def result(self, timeout: float | None) -> Any:
+        if not self._done.wait(timeout):
+            raise FuturesTimeout()
+        if self._error is not None:
+            raise self._error
+        return self._value
 
 
 class _LeaseHeartbeat:
@@ -196,14 +232,15 @@ class WorkerRunner:
         heartbeat = _LeaseHeartbeat(
             self.registry.db, lease_id=lease_id, worker_id=worker_id, attempt_id=attempt_id, execution=execution
         )
-        # Not a `with` block: leaving that waits for the handler, so a hung handler would hold the
-        # worker (and its task RUNNING) long after its timeout.
-        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cosd-handler")
+        # Never waited for past its timeout: a hung handler must not hold the worker (and its task
+        # RUNNING), nor the process at exit.
+        run = _HandlerRun(call)
         failure: tuple[dict, bool] | None = None
         out: Any = None
         try:
             heartbeat.start()
-            out = pool.submit(call).result(timeout=spec.timeout_s)
+            run.start()
+            out = run.result(spec.timeout_s)
         except FuturesTimeout:
             execution.abandoned.set()  # the abandoned thread's later result is never read
             failure = ({"error": "timeout", "retriable": spec.retryable}, False)
@@ -213,7 +250,6 @@ class WorkerRunner:
             failure = ({"error": type(exc).__name__, "retriable": spec.retryable}, False)
         finally:
             heartbeat.stop()
-            pool.shutdown(wait=False, cancel_futures=True)
         if failure is not None:
             return self._fail(
                 task_id, attempt_id, worker_id, lease_id, spec, error=failure[0], permanent=failure[1]

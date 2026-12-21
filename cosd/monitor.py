@@ -1,6 +1,7 @@
 """Runtime monitoring snapshot for cosd (no secrets)."""
 from __future__ import annotations
 
+import logging
 import shutil
 import time
 from pathlib import Path
@@ -11,12 +12,15 @@ from cos.service import run_status
 
 from . import __version__
 from .execution.engine import ExecutionEngine
+from .storage import DB_FILENAME
 from .tasks import TaskRegistry
+
+LOG = logging.getLogger("cosd")
 
 
 def _db_sizes(base: Path) -> dict[str, int | None]:
-    db = base / "cosd" / "tasks.db"
-    wal = base / "cosd" / "tasks.db-wal"
+    db = base / "cosd" / DB_FILENAME
+    wal = db.with_name(db.name + "-wal")
     out: dict[str, int | None] = {"tasks_db_bytes": None, "wal_bytes": None}
     try:
         if db.is_file():
@@ -26,6 +30,16 @@ def _db_sizes(base: Path) -> dict[str, int | None]:
     except OSError:
         pass
     return out
+
+
+def _model_status(cfg) -> dict[str, Any]:
+    """cos status, which also verifies the audit log. An unreadable audit log must not make the
+    runtime snapshot unreadable: that is exactly when it needs to report audit_degraded."""
+    try:
+        return run_status(cfg)
+    except Exception as exc:  # noqa: BLE001
+        LOG.warning("model status unavailable: %s", type(exc).__name__)
+        return {"ok": False, "error": "status unavailable"}
 
 
 def runtime_snapshot(
@@ -47,6 +61,10 @@ def runtime_snapshot(
     health: dict[str, Any] | None = None
     if pid_rec and process_alive(pid_rec.pid):
         health = fetch_health(pid_rec.host, pid_rec.port)
+    try:  # lazy reconciliation: reading status repairs interrupted work first; it can never fail the read
+        engine.recovery.run()
+    except Exception as exc:  # noqa: BLE001
+        LOG.warning("lazy reconciliation failed: %s", type(exc).__name__)
     counts = registry.get_task_counts()
     paused = engine.queue.is_paused()
     leases = engine.list_workers()
@@ -68,6 +86,7 @@ def runtime_snapshot(
         "uptime_s": uptime_s,
         "task_counts": counts,
         "queue_paused": paused,
+        "audit_degraded": bool(registry.audit.degraded),
         "active_leases": len(leases.get("workers", [])) if isinstance(leases, dict) else 0,
         "workers": leases,
         "storage": {
@@ -75,5 +94,5 @@ def runtime_snapshot(
             "disk_free_bytes": disk.free,
             "disk_total_bytes": disk.total,
         },
-        "model": run_status(cfg),
+        "model": _model_status(cfg),
     }

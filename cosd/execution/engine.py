@@ -17,10 +17,12 @@ from .worker import WorkerRunner
 class ExecutionEngine:
     def __init__(self, registry: TaskRegistry):
         self.registry = registry
-        self.queue = ExecutionQueue(registry)
         self.handlers = HandlerRegistry(registry)
-        self.worker = WorkerRunner(registry, self.handlers)
         self.recovery = Recovery(registry, self.handlers)
+        # Reconciliation is lazy: it runs when a task is claimed or executed and when runtime status
+        # is read. There is no background loop, thread or scheduler.
+        self.queue = ExecutionQueue(registry, reconcile=lambda: self.recovery.run())
+        self.worker = WorkerRunner(registry, self.handlers)
         self._accepting = True
 
     @classmethod

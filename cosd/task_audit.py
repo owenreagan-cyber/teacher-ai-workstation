@@ -16,6 +16,9 @@ from cos.audit import AuditLog
 LOG = logging.getLogger("cosd")
 
 AUDIT_FILENAME = "audit.jsonl"
+# The audit runs after the task change has committed, so it only waits this long for the log's lock.
+# On timeout the entry is skipped and the trail is marked degraded. Read at call time (patchable).
+AUDIT_LOCK_TIMEOUT_S = 2.0
 _STATE_SUBDIR = "cosd"  # tasks live at <state>/cosd/tasks.sqlite3; the audit log is at <state>/audit.jsonl
 
 
@@ -40,7 +43,7 @@ class TaskAudit:
     def record(self, kind: str, **fields) -> bool:
         """Append one audit entry. Never raises. Returns whether the entry was written."""
         try:
-            AuditLog(self._path)(kind, **fields)
+            AuditLog(self._path, lock_timeout=AUDIT_LOCK_TIMEOUT_S)(kind, **fields)
         except Exception as exc:  # noqa: BLE001 - audit trouble must not change a committed result
             with self._lock:
                 self._degraded = True

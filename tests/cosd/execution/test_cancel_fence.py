@@ -266,6 +266,61 @@ class CancelCompleteRaceTests(HardeningTest):
         self.assertEqual(self.task_state(tid2), "COMPLETED")
 
 
+class CrossConnectionWriteTests(HardeningTest):
+    """The conditional writes, proven deterministically.
+
+    A second connection (standing in for another process) commits a competing change at the exact
+    moment the first connection has read a task but not yet written it: SQLite's trace hook fires at
+    the BEGIN IMMEDIATE that precedes the write. A write that is not conditional on the state it
+    read would overwrite the competitor.
+    """
+
+    def _inject_at_first_write(self, registry: TaskRegistry, action) -> list[int]:
+        fired: list[int] = []
+
+        def trace(statement: str) -> None:
+            if statement.lstrip().upper().startswith("BEGIN") and not fired:
+                fired.append(1)
+                action()
+
+        registry.db._conn.set_trace_callback(trace)  # noqa: SLF001 - test seam on the sqlite connection
+        self.addCleanup(registry.db._conn.set_trace_callback, None)
+        return fired
+
+    def test_cancel_cannot_overwrite_a_result_committed_after_it_read_the_task(self):
+        from cosd.execution.engine import ExecutionEngine
+
+        worker_side = ExecutionEngine.open(self.state)  # its own connection
+        tid = self.new_task("noop")
+        c = self.claim(tid)
+
+        def result_arrives() -> None:
+            self.assertTrue(
+                worker_side.worker._complete(tid, c["attempt_id"], c["worker_id"], c["lease_id"], result={"v": 1})["ok"]
+            )
+
+        fired = self._inject_at_first_write(self.registry, result_arrives)
+        with self.assertRaises(TaskError):
+            self.registry.cancel_task(tid)
+        self.assertEqual(fired, [1])
+        self.assertEqual(self.task_state(tid), "COMPLETED", "a late cancel overwrote a committed result")
+        self.assertNotIn("cancelled", self.event_types(tid))
+
+    def test_claim_cannot_resurrect_a_task_cancelled_after_it_read_the_task(self):
+        other = TaskRegistry.open(self.state)  # its own connection
+        self.addCleanup(other.db.close)
+        tid = self.new_task("noop")
+        fired = self._inject_at_first_write(self.registry, lambda: other.cancel_task(tid))
+        with self.assertRaises(QueueError) as ctx:
+            self.claim(tid)
+        self.assertEqual(fired, [1])
+        self.assertEqual(ctx.exception.http_status, 409)
+        self.assertEqual(self.task_state(tid), "CANCELLED", "a claim resurrected a CANCELLED task")
+        snap = self.snapshot(tid)
+        self.assertEqual(snap["attempts"], [], "the claim's attempt insert must roll back with it")
+        self.assertEqual(snap["leases"], [])
+
+
 class StaleWorkerTests(HardeningTest):
     """Required test 6: _complete and _fail refuse to write unless the caller holds the live lease."""
 

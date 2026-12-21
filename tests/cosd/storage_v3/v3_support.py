@@ -352,7 +352,8 @@ class V3Test(CosdStateTest):
             "CANCELLED": ("CANCELLED",),
             "COMPLETED": ("PLANNED", "READY", "ACTIVE", "IN_REVIEW"),
         }[state]
-        if state == "COMPLETED":
+        if state in ("COMPLETED", "IN_REVIEW"):
+            # "all required tasks completed" is never vacuously true: a mission needs one finished task
             self.finish_task(self.make_task(mid))
         mission = self.advance(mid, *path) if path else m
         if state == "COMPLETED":

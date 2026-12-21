@@ -50,12 +50,16 @@ EXPECTED_INDEXES = {
 EXPECTED_TRIGGERS = {
     "trg_task_events_no_update",
     "trg_task_events_no_delete",
+    "trg_task_events_no_replace",
     "trg_mission_events_no_update",
     "trg_mission_events_no_delete",
+    "trg_mission_events_no_replace",
     "trg_approval_packets_no_update",
     "trg_approval_packets_no_delete",
+    "trg_approval_packets_no_replace",
     "trg_approval_events_no_update",
     "trg_approval_events_no_delete",
+    "trg_approval_events_no_replace",
     "trg_approval_events_transition",
     "trg_approval_consumptions_no_update",
     "trg_approval_consumptions_no_delete",
@@ -70,12 +74,15 @@ EXPECTED_TRIGGERS = {
     "trg_dependencies_same_mission",
     "trg_dependencies_acyclic",
     "trg_reviews_no_delete",
+    "trg_reviews_no_replace",
     "trg_reviews_family_separation",
     "trg_reviews_guard",
     "trg_findings_no_delete",
+    "trg_findings_no_replace",
     "trg_findings_guard",
     "trg_task_evidence_no_update",
     "trg_task_evidence_no_delete",
+    "trg_task_evidence_no_replace",
 }
 EXPECTED_VIEWS = {"approval_status"}
 
@@ -380,8 +387,12 @@ class FailureInjectionTests(V3Test):
         auth, path, error = self._attempt(30)
         self.assertTrue(auth.denied)
         self.assertIsNotNone(error)
-        TaskDatabase(path=path).close()
+        # The failed attempt already left its backup. A backup is never overwritten, so a retry inside
+        # the same second would (correctly) be refused; retry a moment later, as a real restart would.
+        with mock.patch.object(storage, "_backup_stamp", lambda: "20990101T000000Z"):
+            TaskDatabase(path=path).close()
         self.assertEqual(stored_version(path), "3")
+        self.assertEqual(len(list(path.parent.glob("tasks.sqlite3.pre-v3.*"))), 2)
         self.assertTrue(_v3_objects() <= schema_objects(path))
         self.assertEqual(row_checksums(path, tables=self.tables), self.sums_before)
 

@@ -83,6 +83,22 @@ class _Execution:
             return False
 
 
+_FALLBACK_KIND = "BaseException"
+
+
+def _kind_of(exc: BaseException) -> str:
+    """The exception's type name, or a literal when it cannot be read.
+
+    Reading a name from a handler's exception runs handler-controlled code (a metaclass can make
+    `__name__` raise anything), so it gets its own catch-all and a fallback. It can never raise.
+    """
+    try:
+        name = type(exc).__name__
+        return name if type(name) is str else _FALLBACK_KIND
+    except BaseException:  # noqa: BLE001 - hostile metaclass
+        return _FALLBACK_KIND
+
+
 class _HandlerAborted(Exception):
     """A handler raised a BaseException that is not an Exception (SystemExit, KeyboardInterrupt, ...).
 
@@ -106,6 +122,7 @@ class _HandlerRun:
     def __init__(self, call):
         self._call = call
         self._done = threading.Event()
+        self._completed = False  # set only when the handler returned normally
         self._value: Any = None
         self._error: BaseException | None = None
         self._thread = threading.Thread(target=self._target, name="cosd-handler", daemon=True)
@@ -115,13 +132,15 @@ class _HandlerRun:
 
     def _target(self) -> None:
         try:
-            self._value = self._call()
+            value = self._call()
+            self._value = value  # recorded only on normal return
+            self._completed = True
         except Exception as exc:  # noqa: BLE001 - handed to the caller of result(), like a Future
             self._error = exc
         except BaseException as exc:  # noqa: BLE001 - SystemExit, KeyboardInterrupt, GeneratorExit
             # A handler's BaseException must not escape into the worker, where `except Exception`
             # would miss it and strand the task RUNNING. It becomes an ordinary handler error.
-            self._error = _HandlerAborted(type(exc).__name__)
+            self._error = _HandlerAborted(_kind_of(exc))
         finally:
             self._done.set()
 
@@ -130,6 +149,10 @@ class _HandlerRun:
             raise FuturesTimeout()
         if self._error is not None:
             raise self._error
+        if not self._completed:
+            # Done, but neither a normal return nor a recorded error: the handler was aborted and the
+            # conversion itself failed. Never report that as a success.
+            raise _HandlerAborted(_FALLBACK_KIND)
         return self._value
 
 

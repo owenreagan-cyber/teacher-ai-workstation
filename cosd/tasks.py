@@ -4,13 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
 from .storage import SCHEMA_VERSION, TaskDatabase
+from .task_audit import TaskAudit, audit_path_for_db
 
 MAX_LIST_LIMIT = 100
 MAX_TITLE_LEN = 500
@@ -48,6 +49,22 @@ _ALLOWED: dict[str, frozenset[str]] = {
     TaskState.COMPLETED.value: frozenset(),
     TaskState.CANCELLED.value: frozenset(),
 }
+
+
+# Transitions made only by the execution layer's recovery, deliberately outside the public model
+# above: an interrupted RUNNING task whose handler is safe to replay goes back to QUEUED.
+_RECOVERY_EXTRA: frozenset[tuple[str, str]] = frozenset(
+    {(TaskState.RUNNING.value, TaskState.QUEUED.value)}
+)
+
+
+def guard_transition(prev: str, new: str, *, recovery: bool = False) -> None:
+    """Refuse any state change the central model does not allow. Terminal states have no exits."""
+    if new in _ALLOWED.get(prev, frozenset()):
+        return
+    if recovery and (prev, new) in _RECOVERY_EXTRA:
+        return
+    raise TaskError(f"invalid transition {prev} -> {new}", kind="conflict", http_status=409)
 
 
 def _utc_now() -> str:
@@ -107,6 +124,10 @@ def _row_to_task(row) -> dict[str, Any]:
 @dataclass
 class TaskRegistry:
     db: TaskDatabase
+    audit: TaskAudit = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        self.audit = TaskAudit(audit_path_for_db(self.db.path))
 
     @classmethod
     def open(cls, base: Path | None = None) -> TaskRegistry:
@@ -233,6 +254,7 @@ class TaskRegistry:
                 details={"source": source, "title": title},
             )
             row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        self.audit.record("cosd_task_created", task_id=task_id, state=TaskState.QUEUED.value)
         return _row_to_task(row), False
 
     def get_task(self, task_id: str) -> dict[str, Any]:
@@ -240,6 +262,11 @@ class TaskRegistry:
         if not row:
             raise TaskError("task not found", kind="not_found", http_status=404)
         return _row_to_task(row)
+
+    def is_cancelled(self, task_id: str) -> bool:
+        """Read-only cancel signal: true once the task row is CANCELLED. Unknown task: false."""
+        row = self.db.query_one("SELECT state FROM tasks WHERE id = ?", (task_id,))
+        return bool(row) and row["state"] == TaskState.CANCELLED.value
 
     def list_tasks(
         self,
@@ -276,7 +303,10 @@ class TaskRegistry:
             "offset": offset,
         }
 
-    def _transition(
+    def _transition(self, task_id: str, **kw: Any) -> dict[str, Any]:
+        return self._transition_from(task_id, **kw)[0]
+
+    def _transition_from(
         self,
         task_id: str,
         *,
@@ -288,19 +318,15 @@ class TaskRegistry:
         cancelled_at: bool = False,
         result: dict | None = None,
         error: dict | None = None,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], str]:
+        """Move a task along the central model; returns (updated task, the state it left)."""
         now = _utc_now()
         with self.db.transaction() as conn:
             row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
             if not row:
                 raise TaskError("task not found", kind="not_found", http_status=404)
             prev = row["state"]
-            if new_state not in _ALLOWED.get(prev, frozenset()):
-                raise TaskError(
-                    f"invalid transition {prev} -> {new_state}",
-                    kind="conflict",
-                    http_status=409,
-                )
+            guard_transition(prev, new_state)
             sets = ["state = ?", "updated_at = ?"]
             vals: list[Any] = [new_state, now]
             if started_at:
@@ -318,8 +344,12 @@ class TaskRegistry:
             if error is not None:
                 sets.append("error_json = ?")
                 vals.append(_validate_json_field("error", error))
-            vals.append(task_id)
-            conn.execute(f"UPDATE tasks SET {', '.join(sets)} WHERE id = ?", vals)
+            vals.extend([task_id, prev])
+            # Conditional on the state that was validated: a concurrent writer (another connection)
+            # that moved the task meanwhile must not be overwritten.
+            cur = conn.execute(f"UPDATE tasks SET {', '.join(sets)} WHERE id = ? AND state = ?", vals)
+            if cur.rowcount != 1:
+                raise TaskError("task state changed concurrently", kind="conflict", http_status=409)
             self._append_event(
                 conn,
                 task_id=task_id,
@@ -329,7 +359,7 @@ class TaskRegistry:
                 details=details,
             )
             updated = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        return _row_to_task(updated)
+        return _row_to_task(updated), prev
 
     def transition_task(
         self,
@@ -359,24 +389,32 @@ class TaskRegistry:
             TaskState.BLOCKED.value,
         ):
             raise TaskError("task cannot be cancelled", kind="conflict", http_status=409)
-        return self._transition(
+        updated, prev = self._transition_from(
             task_id,
             new_state=TaskState.CANCELLED.value,
             event_type="cancelled",
             details={"reason": reason} if reason else {},
             cancelled_at=True,
         )
+        self.audit.record(
+            "cosd_task_cancelled", task_id=task_id, previous_state=prev, new_state=TaskState.CANCELLED.value
+        )
+        return updated
 
     def retry_task(self, task_id: str) -> dict[str, Any]:
         row = self.get_task(task_id)
         if row["state"] not in (TaskState.FAILED.value, TaskState.BLOCKED.value):
             raise TaskError("only FAILED or BLOCKED tasks may be retried", kind="conflict", http_status=409)
-        return self._transition(
+        updated, prev = self._transition_from(
             task_id,
             new_state=TaskState.QUEUED.value,
             event_type="retry",
             details={},
         )
+        self.audit.record(
+            "cosd_task_retried", task_id=task_id, previous_state=prev, new_state=TaskState.QUEUED.value
+        )
+        return updated
 
     def get_task_history(self, task_id: str) -> dict[str, Any]:
         self.get_task(task_id)

@@ -4,6 +4,7 @@ Required tests 4, 5 and 7.
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 import unittest
@@ -166,6 +167,34 @@ class HandlerTimeoutTests(HardeningTest):
         release.set()
         self.assertTrue(finished.wait(5))
         self.assertEqual(seen, [True])
+
+
+class InterpreterExitTests(HardeningTest):
+    """A handler that never returns must not keep the process alive after its task has timed out."""
+
+    EXIT_BOUND_S = 10.0
+
+    def test_process_exits_promptly_with_a_handler_blocked_forever(self):
+        import subprocess
+        import sys
+
+        script = Path(__file__).resolve().parent / "hung_handler_script.py"
+        repo_root = Path(__file__).resolve().parents[3]
+        t0 = time.monotonic()
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-s", "-E", str(script), str(repo_root), str(self.state)],
+                capture_output=True,
+                text=True,
+                timeout=self.EXIT_BOUND_S,
+                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            )
+        except subprocess.TimeoutExpired:
+            self.fail(f"the process was still alive {self.EXIT_BOUND_S}s after its only task timed out")
+        elapsed = time.monotonic() - t0
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "failed")  # the timeout was handled as before
+        self.assertLess(elapsed, self.EXIT_BOUND_S)
 
 
 class LeaseLossTests(HardeningTest):

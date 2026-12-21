@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import inspect
 import logging
+import sqlite3
 import threading
+import time
 from concurrent.futures import TimeoutError as FuturesTimeout
 from types import SimpleNamespace
 from typing import Any
@@ -36,8 +38,26 @@ from .retry import next_retry_at
 
 LOG = logging.getLogger("cosd")
 
+# A write that hit a transient sqlite error (busy, locked) is retried a bounded number of times:
+# one try plus one retry per entry, sleeping that many seconds before it. Patchable in tests.
+STORAGE_RETRY_SLEEPS_S = (0.05, 0.15)
+
 # Policy for failures that happen before (or without) a registered handler spec.
 _NO_RETRY_SPEC = SimpleNamespace(retryable=False, max_attempts=1)
+
+
+def _retry_storage(fn):
+    """Run fn, retrying sqlite3 errors a bounded number of times. fn must be safe to repeat (its
+    transaction rolls back on error). The last error is re-raised."""
+    sleeps = tuple(STORAGE_RETRY_SLEEPS_S)
+    for attempt in range(len(sleeps) + 1):
+        try:
+            return fn()
+        except sqlite3.Error as exc:
+            if attempt == len(sleeps):
+                raise
+            LOG.warning("storage error, retrying: %s", type(exc).__name__)
+            time.sleep(sleeps[attempt])
 
 
 class _TaskNotRunning(Exception):
@@ -184,7 +204,38 @@ class WorkerRunner:
             return lambda: spec.execute(payload, checkpoint, cancel_check=execution.cancel_check)
         return lambda: spec.execute(payload, checkpoint)
 
+    def _storage_unavailable(self, stage: str) -> dict[str, Any]:
+        """Non-success status for a storage error that outlived the bounded retries.
+
+        Nothing further is written. The lease and the attempt are left as they are: the heartbeat is
+        stopped, so the lease expires, and lazy reconciliation then repairs the task.
+        """
+        return {
+            "ok": False,
+            "status": "storage_unavailable",
+            "reason": "storage_error",
+            "stage": stage,
+            "result_saved": False,
+            "error": {"error": "task storage unavailable", "retriable": True},
+        }
+
     def execute_claimed(
+        self,
+        *,
+        task_id: str,
+        attempt_id: int,
+        worker_id: str,
+        lease_id: str,
+    ) -> dict[str, Any]:
+        try:
+            return self._execute_claimed(
+                task_id=task_id, attempt_id=attempt_id, worker_id=worker_id, lease_id=lease_id
+            )
+        except sqlite3.Error as exc:  # last line of defence: a storage error never escapes the worker
+            LOG.warning("task storage error during execution: %s", type(exc).__name__)
+            return self._storage_unavailable("execute")
+
+    def _execute_claimed(
         self,
         *,
         task_id: str,
@@ -217,7 +268,7 @@ class WorkerRunner:
         )
         if not attempt or attempt["worker_id"] != worker_id:
             raise RuntimeError("attempt ownership mismatch")
-        try:
+        def start() -> None:
             with self.registry.db.transaction() as conn:
                 started = conn.execute(
                     """UPDATE execution_attempts SET state = 'RUNNING', heartbeat_at = ?
@@ -227,8 +278,14 @@ class WorkerRunner:
                 renew_lease(conn, lease_id=lease_id, worker_id=worker_id)
                 if started.rowcount != 1:
                     raise RuntimeError("attempt already finished")
+
+        try:
+            _retry_storage(start)
         except RuntimeError:
             return self._lease_lost(task_id, attempt_id, worker_id, lease_id, outcome="start")
+        except sqlite3.Error as exc:
+            LOG.warning("could not start attempt: %s", type(exc).__name__)
+            return self._storage_unavailable("start")
         if self.registry.is_cancelled(task_id):
             # Cancelled between the claim and now: never start the handler. The fenced settle below
             # finishes the attempt, releases the lease and records the discard.
@@ -281,7 +338,7 @@ class WorkerRunner:
     def _checkpoint(
         self, task_id: str, attempt_id: int, worker_id: str, lease_id: str, cp: dict, *, partial: Any
     ) -> dict[str, Any]:
-        try:
+        def save() -> None:
             with self.registry.db.transaction() as conn:
                 # First write of the transaction, so it is also the lease fence.
                 renew_lease(conn, lease_id=lease_id, worker_id=worker_id)
@@ -302,6 +359,9 @@ class WorkerRunner:
                 )
                 if marked.rowcount != 1:
                     raise RuntimeError("attempt already finished")
+
+        try:
+            _retry_storage(save)
         except _TaskNotRunning:
             return self._fail(
                 task_id, attempt_id, worker_id, lease_id, _NO_RETRY_SPEC,
@@ -316,6 +376,9 @@ class WorkerRunner:
                 error={"error": "checkpoint could not be saved", "retriable": False},
                 permanent=True,
             )
+        except sqlite3.Error as exc:  # nothing was written; lazy reconciliation repairs it after the TTL
+            LOG.warning("could not save checkpoint: %s", type(exc).__name__)
+            return self._storage_unavailable("checkpoint")
         return {"ok": True, "status": "checkpointed", "partial": partial}
 
     # -- settle ---------------------------------------------------------------------------
@@ -332,7 +395,12 @@ class WorkerRunner:
         return row["state"]
 
     def _discarded(self, task_id: str, reason: str) -> dict[str, Any]:
-        row = self.registry.db.query_one("SELECT state FROM tasks WHERE id = ?", (task_id,))
+        try:
+            row = _retry_storage(
+                lambda: self.registry.db.query_one("SELECT state FROM tasks WHERE id = ?", (task_id,))
+            )
+        except sqlite3.Error:
+            row = None  # the discard still has to be reported; the state is simply unknown
         return {
             "ok": False,
             "status": "discarded",
@@ -347,8 +415,14 @@ class WorkerRunner:
     ) -> dict[str, Any]:
         """The worker can no longer hold its lease, so nothing is written for it. Record that, give up
         its own lease row, and reconcile so the task is never left RUNNING with an unfinished attempt."""
-        with self.registry.db.transaction() as conn:
-            self._discard_event(conn, task_id, attempt_id, "lease_lost", outcome, _utc_now())
+        def record() -> None:
+            with self.registry.db.transaction() as conn:
+                self._discard_event(conn, task_id, attempt_id, "lease_lost", outcome, _utc_now())
+
+        try:
+            _retry_storage(record)
+        except sqlite3.Error as exc:  # the event is a record only; reconciling matters more
+            LOG.warning("could not record lease loss: %s", type(exc).__name__)
         self._relinquish_and_reconcile(task_id, worker_id, lease_id)
         return self._discarded(task_id, "lease_lost")
 
@@ -388,40 +462,49 @@ class WorkerRunner:
         Otherwise the result is discarded and the discard dict is returned.
         """
         guard_transition(TaskState.RUNNING.value, new_task_state)
-        reason: str | None = None
-        with self.registry.db.transaction() as conn:
-            # The fence is the first statement: one UPDATE that releases the lease only if it is
-            # active, unexpired and ours for this attempt. It also takes the write lock.
-            if not release_if_live(
-                conn, lease_id=lease_id, task_id=task_id, worker_id=worker_id, attempt_id=attempt_id
-            ):
-                reason = "lease_lost"
-            else:
-                ended = conn.execute(
-                    """UPDATE execution_attempts SET state = ?, finished_at = ?, heartbeat_at = ?,
-                       result_json = ?, error_json = ? WHERE id = ? AND worker_id = ? AND finished_at IS NULL""",
-                    (attempt_state, now, now, attempt_result_json, attempt_error_json, attempt_id, worker_id),
-                )
-                if ended.rowcount != 1:
-                    reason = "attempt_finished"
+
+        def write() -> str | None:
+            reason: str | None = None
+            with self.registry.db.transaction() as conn:
+                # The fence is the first statement: one UPDATE that releases the lease only if it is
+                # active, unexpired and ours for this attempt. It also takes the write lock.
+                if not release_if_live(
+                    conn, lease_id=lease_id, task_id=task_id, worker_id=worker_id, attempt_id=attempt_id
+                ):
+                    reason = "lease_lost"
                 else:
-                    # Only a RUNNING task can take a result; CANCELLED (or anything else) is left as is.
-                    moved = conn.execute(task_sql + " AND state = 'RUNNING'", task_params)
-                    if moved.rowcount == 1:
-                        conn.execute(
-                            """INSERT INTO task_events(task_id, event_type, previous_state, new_state, details_json, created_at)
-                               VALUES (?, ?, ?, ?, ?, ?)""",
-                            (task_id, event_type, TaskState.RUNNING.value, new_task_state, _json_dumps(event_details), now),
-                        )
+                    ended = conn.execute(
+                        """UPDATE execution_attempts SET state = ?, finished_at = ?, heartbeat_at = ?,
+                           result_json = ?, error_json = ? WHERE id = ? AND worker_id = ? AND finished_at IS NULL""",
+                        (attempt_state, now, now, attempt_result_json, attempt_error_json, attempt_id, worker_id),
+                    )
+                    if ended.rowcount != 1:
+                        reason = "attempt_finished"
                     else:
-                        reason = "task_not_running"
-                        conn.execute(
-                            """UPDATE execution_attempts SET state = 'FAILED', result_json = NULL, error_json = ?
-                               WHERE id = ?""",
-                            (_json_dumps({"discarded": True, "reason": reason, "outcome": outcome}), attempt_id),
-                        )
-            if reason is not None:
-                self._discard_event(conn, task_id, attempt_id, reason, outcome, now)
+                        # Only a RUNNING task can take a result; CANCELLED (or anything else) is left as is.
+                        moved = conn.execute(task_sql + " AND state = 'RUNNING'", task_params)
+                        if moved.rowcount == 1:
+                            conn.execute(
+                                """INSERT INTO task_events(task_id, event_type, previous_state, new_state, details_json, created_at)
+                                   VALUES (?, ?, ?, ?, ?, ?)""",
+                                (task_id, event_type, TaskState.RUNNING.value, new_task_state, _json_dumps(event_details), now),
+                            )
+                        else:
+                            reason = "task_not_running"
+                            conn.execute(
+                                """UPDATE execution_attempts SET state = 'FAILED', result_json = NULL, error_json = ?
+                                   WHERE id = ?""",
+                                (_json_dumps({"discarded": True, "reason": reason, "outcome": outcome}), attempt_id),
+                            )
+                if reason is not None:
+                    self._discard_event(conn, task_id, attempt_id, reason, outcome, now)
+            return reason
+
+        try:
+            reason = _retry_storage(write)
+        except sqlite3.Error as exc:  # rolled back as a whole: nothing was written
+            LOG.warning("could not settle result: %s", type(exc).__name__)
+            return self._storage_unavailable("settle")
         if reason is None:
             return None
         if reason == "lease_lost":  # this worker's attempt may still be unfinished: end it through recovery
@@ -472,6 +555,8 @@ class WorkerRunner:
             now=now,
         )
         if discarded is not None:
+            if discarded.get("status") == "storage_unavailable":
+                discarded["result"] = result  # never lose a result silently: hand it back, unsaved
             return discarded
         self._audit("cosd_task_completed", task_id=task_id, attempt_id=attempt_id)
         return {"ok": True, "status": "completed", "result": result}
@@ -489,9 +574,15 @@ class WorkerRunner:
     ) -> dict[str, Any]:
         now = _utc_now()
         err_json = _json_dumps(error)
-        row = self.registry.db.query_one(
-            "SELECT attempt_number FROM execution_attempts WHERE id = ?", (attempt_id,)
-        )
+        try:
+            row = _retry_storage(
+                lambda: self.registry.db.query_one(
+                    "SELECT attempt_number FROM execution_attempts WHERE id = ?", (attempt_id,)
+                )
+            )
+        except sqlite3.Error as exc:
+            LOG.warning("could not read attempt number: %s", type(exc).__name__)
+            return self._storage_unavailable("settle")
         attempt_number = row["attempt_number"] if row else 1
         retry_at = None
         if not permanent and error.get("retriable") and spec.retryable:

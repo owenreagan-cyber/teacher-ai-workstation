@@ -6,7 +6,9 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-LEASE_TTL_S = 30.0
+LEASE_TTL_S = 30.0  # read at call time, so tests may override it (mock.patch.object)
+HEARTBEAT_MIN_S = 0.05
+HEARTBEAT_MAX_S = 10.0
 
 
 def _utc_now() -> str:
@@ -15,6 +17,11 @@ def _utc_now() -> str:
 
 def _parse(ts: str) -> datetime:
     return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def heartbeat_interval_s() -> float:
+    """How often a running handler renews its lease: a third of the TTL, bounded."""
+    return max(HEARTBEAT_MIN_S, min(HEARTBEAT_MAX_S, LEASE_TTL_S / 3.0))
 
 
 def new_worker_id() -> str:
@@ -57,14 +64,32 @@ def acquire_lease(conn, *, task_id: str, worker_id: str, attempt_id: int) -> dic
 
 
 def renew_lease(conn, *, lease_id: str, worker_id: str) -> None:
-    row = conn.execute("SELECT * FROM worker_leases WHERE lease_id = ?", (lease_id,)).fetchone()
-    if not row or row["state"] != "active" or row["worker_id"] != worker_id:
-        raise RuntimeError("lease not owned by worker")
+    """Extend a lease this worker still holds. One conditional write: an expired, released or
+    taken-over lease is never revived. Raises RuntimeError when the lease is lost."""
     now = _utc_now()
-    conn.execute(
-        "UPDATE worker_leases SET heartbeat_at = ?, expires_at = ? WHERE lease_id = ?",
-        (now, _expires_from_now(), lease_id),
+    cur = conn.execute(
+        """UPDATE worker_leases SET heartbeat_at = ?, expires_at = ?
+           WHERE lease_id = ? AND worker_id = ? AND state = 'active' AND expires_at > ?""",
+        (now, _expires_from_now(), lease_id, worker_id, now),
     )
+    if cur.rowcount != 1:
+        raise RuntimeError("lease not owned by worker")
+
+
+def release_if_live(conn, *, lease_id: str, task_id: str, worker_id: str, attempt_id: int) -> bool:
+    """Release the lease iff it is active, unexpired and owned by this worker for this attempt.
+
+    This is the fence for settling a result. It is a single UPDATE, so it is also the first write
+    of the settle transaction and takes SQLite's write lock before anything is read. False means
+    the caller no longer holds the lease and must not write a result.
+    """
+    cur = conn.execute(
+        """UPDATE worker_leases SET state = 'released'
+           WHERE lease_id = ? AND task_id = ? AND worker_id = ? AND attempt_id = ?
+             AND state = 'active' AND expires_at > ?""",
+        (lease_id, task_id, worker_id, attempt_id, _utc_now()),
+    )
+    return cur.rowcount == 1
 
 
 def release_lease(conn, *, lease_id: str, worker_id: str, state: str = "released") -> None:

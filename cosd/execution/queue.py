@@ -2,17 +2,15 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
-from typing import Any
+import logging
+from typing import Any, Callable
 
-from cos.audit import AuditLog
-from cos.config import load_config
-
-from cosd.tasks import TaskRegistry, TaskState, _json_dumps, _utc_now
+from cosd.tasks import TaskRegistry, TaskState, _json_dumps, _utc_now, guard_transition
 
 from .leases import acquire_lease, expire_stale_leases, new_worker_id
 
 QUEUE_META_KEY = "queue_control"
+LOG = logging.getLogger("cosd")
 
 
 class QueueError(Exception):
@@ -23,11 +21,21 @@ class QueueError(Exception):
 
 
 class ExecutionQueue:
-    def __init__(self, registry: TaskRegistry):
+    def __init__(self, registry: TaskRegistry, reconcile: Callable[[], Any] | None = None):
         self.registry = registry
+        # Lazy reconciliation of interrupted work (no background loop): run when a claim is attempted.
+        self._reconcile = reconcile
 
     def _audit(self, kind: str, **fields) -> None:
-        AuditLog(load_config().audit_path)(kind, **fields)
+        self.registry.audit.record(kind, **fields)  # best effort, after commit; never raises
+
+    def _reconcile_lazily(self) -> None:
+        if self._reconcile is None:
+            return
+        try:
+            self._reconcile()
+        except Exception as exc:  # noqa: BLE001 - a claim must not fail because tidying failed
+            LOG.warning("lazy reconciliation failed: %s", type(exc).__name__)
 
     def is_paused(self) -> bool:
         row = self.registry.db.query_one(
@@ -70,6 +78,7 @@ class ExecutionQueue:
     def claim_task(self, task_id: str, *, worker_id: str | None = None) -> dict[str, Any]:
         if self.is_paused():
             raise QueueError("queue is paused", http_status=409, kind="conflict")
+        self._reconcile_lazily()
         worker_id = worker_id or new_worker_id()
         with self.registry.db.transaction() as conn:
             expire_stale_leases(conn)
@@ -93,10 +102,16 @@ class ExecutionQueue:
             attempt_id = cur.lastrowid
             lease = acquire_lease(conn, task_id=task_id, worker_id=worker_id, attempt_id=attempt_id)
             prev_state = row["state"]
-            conn.execute(
-                "UPDATE tasks SET state = ?, updated_at = ?, started_at = COALESCE(started_at, ?) WHERE id = ?",
-                (TaskState.RUNNING.value, now, now, task_id),
+            guard_transition(prev_state, TaskState.RUNNING.value)
+            # Conditional on QUEUED: another connection that claimed or cancelled the task since the
+            # read above must win. Raising rolls the attempt and lease inserts back with it.
+            moved = conn.execute(
+                """UPDATE tasks SET state = ?, updated_at = ?, started_at = COALESCE(started_at, ?)
+                   WHERE id = ? AND state = ?""",
+                (TaskState.RUNNING.value, now, now, task_id, TaskState.QUEUED.value),
             )
+            if moved.rowcount != 1:
+                raise QueueError("task not eligible", http_status=409, kind="conflict")
             conn.execute(
                 """INSERT INTO task_events(task_id, event_type, previous_state, new_state, details_json, created_at)
                    VALUES (?, 'claimed', ?, ?, ?, ?)""",

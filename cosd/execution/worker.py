@@ -254,9 +254,21 @@ class WorkerRunner:
             return self._execute_claimed(
                 task_id=task_id, attempt_id=attempt_id, worker_id=worker_id, lease_id=lease_id
             )
-        except sqlite3.Error as exc:  # last line of defence: a storage error never escapes the worker
+        except sqlite3.OperationalError as exc:  # transient (busy, locked, I/O): worth retrying later
             LOG.warning("task storage error during execution: %s", type(exc).__name__)
             return self._storage_unavailable("execute")
+        except sqlite3.Error as exc:
+            # ProgrammingError, IntegrityError and the rest are code or schema problems that a retry
+            # cannot fix: report a non-retriable failure, in the shape of any other failed result.
+            # Nothing is written; the lease and attempt are left for lazy reconciliation.
+            kind = _kind_of(exc)
+            LOG.warning("permanent task storage error during execution: %s", kind)
+            return {
+                "ok": False,
+                "status": "failed",
+                "error": {"error": kind, "retriable": False},
+                "retry_after_at": None,
+            }
 
     def _execute_claimed(
         self,

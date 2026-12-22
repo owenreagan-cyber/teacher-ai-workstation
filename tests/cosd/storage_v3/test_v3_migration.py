@@ -6,6 +6,8 @@ migration is written: a migration that is not one transaction cannot pass test 4
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import shutil
 import sqlite3
@@ -21,6 +23,8 @@ from v3_support import (
     V3Test,
     build_v2_database,
     row_checksums,
+    V2_BASELINE_SQL,
+    schema_definitions,
     schema_objects,
     stored_version,
     table_names,
@@ -203,6 +207,24 @@ class V2FixtureMigrationTests(V3Test):
         self.db = TaskDatabase(self.state)
         return self.db
 
+    def test_the_frozen_baseline_file_is_unchanged(self):
+        digest = hashlib.sha256(V2_BASELINE_SQL.read_bytes()).hexdigest()
+        self.assertEqual(
+            digest,
+            "ededd72d112462933e53f3b4345dff5a373988b513a26c38ddd4e26b5b04fca7",
+            "v2_baseline.sql is a frozen dump of commit 2c6dc7b; it must not be edited or regenerated from this branch",
+        )
+
+    def test_the_fixture_has_exactly_the_frozen_v2_shape(self):
+        defs = schema_definitions(self.path)
+        self.assertEqual(sum(1 for kind, _ in defs if kind in ("table", "index", "trigger", "view")), 36)
+        for table in ("tasks", "task_events", "execution_attempts", "worker_leases", "execution_checkpoints", "devices"):
+            self.assertIn(("table", table), defs, table)
+        tasks_cols = [c[1] for c in json.loads(defs[("columns", "tasks")])]
+        self.assertIn("retry_after_at", tasks_cols)
+        self.assertTrue(set(V3_TASK_COLUMNS).isdisjoint(tasks_cols), "no v3 column may exist in the v2 fixture")
+        self.assertTrue(set(V3_TABLES).isdisjoint({n for k, n in defs if k == "table"}))
+
     def test_fixture_is_really_v2(self):
         self.assertEqual(stored_version(self.path), "2")
         self.assertIn("devices", self.tables)
@@ -282,12 +304,17 @@ class V2FixtureMigrationTests(V3Test):
 class _Authorizer:
     """Deny the nth v3 statement (or the COMMIT) so the migration is cut off at that point.
 
-    A counting run (fail_at=None) tells how many statements the migration has. Only objects that a
-    v2 database does not already have are counted, so IF NOT EXISTS re-runs of v1/v2 DDL are ignored.
+    A counting run (fail_at=None) tells how many mutating actions the migration has: new objects,
+    ALTER TABLE on any table, INSERT, UPDATE and DELETE on any user table, every DROP, and COMMIT.
+    Only objects that a v2 database does not already have are counted for CREATE, so IF NOT EXISTS
+    re-runs of v1/v2 DDL are ignored. Nothing mutating goes uncounted, so "after every statement"
+    means every one.
     """
 
     CREATE_INDEX, CREATE_TABLE, CREATE_TRIGGER, CREATE_VIEW = 1, 2, 7, 8
+    DELETE, DROP_INDEX, DROP_TABLE, DROP_TRIGGER, DROP_VIEW, INSERT = 9, 10, 11, 13, 15, 18
     UPDATE, TRANSITION, ALTER_TABLE = 23, 22, 26
+    DROPS = (DROP_INDEX, DROP_TABLE, DROP_TRIGGER, DROP_VIEW)
 
     def __init__(self, existing: set[str], fail_at: int | None):
         self.existing = existing
@@ -300,9 +327,9 @@ class _Authorizer:
         if action in (self.CREATE_INDEX, self.CREATE_TABLE, self.CREATE_TRIGGER, self.CREATE_VIEW):
             counted = arg1 not in self.existing
         elif action == self.ALTER_TABLE:
-            counted = arg2 == "tasks"
-        elif action == self.UPDATE:
-            counted = arg1 == "schema_meta" and arg2 == "value"
+            counted = True  # any table, not only tasks
+        elif action in (self.INSERT, self.DELETE, self.UPDATE) or action in self.DROPS:
+            counted = not (arg1 or "").startswith("sqlite_")  # every write to a user table counts
         elif action == self.TRANSITION and arg1 == "COMMIT":
             counted = True
         if counted:
@@ -326,6 +353,7 @@ class FailureInjectionTests(V3Test):
         self.existing = {name for _, name in schema_objects(self.pristine)}
         self.tables = table_names(self.pristine)
         self.objects_before = schema_objects(self.pristine)
+        self.defs_before = schema_definitions(self.pristine)
         self.sums_before = row_checksums(self.pristine, tables=self.tables)
         self.columns_before = task_columns(self.pristine)
 
@@ -359,7 +387,7 @@ class FailureInjectionTests(V3Test):
         counting, counted_path, error = self._attempt(None)
         self.assertIsNone(error)
         total = counting.seen
-        self.assertGreater(total, 60, "the migration should be dozens of statements")
+        self.assertGreater(total, 60, "the migration should be dozens of mutating actions")
         self.assertEqual(stored_version(counted_path), "3")
         for cut in range(total):
             with self.subTest(statements_completed=cut):
@@ -368,6 +396,7 @@ class FailureInjectionTests(V3Test):
                 self.assertIsNotNone(error, "an interrupted migration must not look successful")
                 self.assertEqual(stored_version(path), "2")
                 self.assertEqual(schema_objects(path), self.objects_before, "no stray tables, indexes or triggers")
+                self.assertEqual(schema_definitions(path), self.defs_before, "no object was altered, even keeping its name")
                 self.assertEqual(task_columns(path), self.columns_before)
                 self.assertEqual(row_checksums(path, tables=self.tables), self.sums_before)
                 conn = sqlite3.connect(str(path))
@@ -375,7 +404,9 @@ class FailureInjectionTests(V3Test):
                 conn.close()
 
     def test_a_failed_migration_can_be_retried_to_completion(self):
-        auth, path, error = self._attempt(30)
+        counting, _, _ = self._attempt(None)
+        cut = counting.seen // 2  # the middle of the migration, whatever its length is today
+        auth, path, error = self._attempt(cut)
         self.assertTrue(auth.denied)
         self.assertIsNotNone(error)
         # The failed attempt already left its backup. Every backup gets its own name, so an immediate
@@ -385,6 +416,18 @@ class FailureInjectionTests(V3Test):
         self.assertEqual(len(list(path.parent.glob("tasks.sqlite3.pre-v3.*"))), 2)
         self.assertTrue(_v3_objects() <= schema_objects(path))
         self.assertEqual(row_checksums(path, tables=self.tables), self.sums_before)
+
+
+    def test_a_successful_migration_changes_no_existing_object_except_tasks(self):
+        _, path, error = self._attempt(None)
+        self.assertIsNone(error)
+        after = schema_definitions(path)
+        changed = sorted(key for key, sql in self.defs_before.items() if after.get(key) != sql)
+        self.assertEqual(
+            [k for k in changed if k not in (("table", "tasks"), ("columns", "tasks"))],
+            [],
+            "a v2 trigger, view, index or table was replaced or altered by the migration",
+        )
 
 
 class BackupTests(V3Test):
@@ -447,6 +490,51 @@ class BackupTests(V3Test):
             TaskDatabase(self.state).close()
         self.assertEqual(stored_version(self.path), "3")
         self.assertTrue(_v3_objects() <= schema_objects(self.path))
+
+    def test_a_name_collision_with_a_competitor_that_died_after_its_own_backup_still_migrates(self):
+        """The competitor wrote a backup and crashed before migrating: the loser must not return
+        success on a v2 database. It takes a fresh backup name, makes its own backup, and migrates."""
+        real = storage._write_backup
+        calls: list[Path] = []
+
+        def collide_once(src, dest):
+            calls.append(dest)
+            if len(calls) == 1:
+                raise FileExistsError("a crashed process already took this name")
+            real(src, dest)
+
+        with mock.patch.object(storage, "_write_backup", side_effect=collide_once):
+            TaskDatabase(self.state).close()
+        self.assertEqual(len(calls), 2, "the loser must retry with a new name, not give up")
+        self.assertNotEqual(calls[0], calls[1])
+        self.assertEqual(stored_version(self.path), "3", "the loser migrated the database itself")
+        self.assertTrue(_v3_objects() <= schema_objects(self.path))
+        backups = sorted(self.path.parent.glob("tasks.sqlite3.pre-v3.*"))
+        self.assertEqual(len(backups), 1, "the loser's own backup exists")
+        self.assertEqual(stored_version(backups[0]), "2", "and it is a pre-migration copy")
+        self.assertEqual(row_checksums(backups[0], tables=self.tables), self.sums)
+
+    def test_a_copy_taken_after_another_process_migrated_is_discarded_and_startup_succeeds(self):
+        """The winner finished migrating before the loser's copy ran: that copy is v3, so it is not a
+        pre-v3 backup and is removed; the loser starts without redoing or breaking anything."""
+        from cosd.migrate_v3 import apply_v3
+
+        real = storage._write_backup
+
+        def winner_migrates_then_loser_copies(src, dest):
+            raw = sqlite3.connect(str(self.path), isolation_level=None)
+            try:
+                apply_v3(raw)
+            finally:
+                raw.close()
+            real(src, dest)  # a genuine copy, taken from a database that is already v3
+
+        with mock.patch.object(storage, "_write_backup", side_effect=winner_migrates_then_loser_copies):
+            TaskDatabase(self.state).close()
+        self.assertEqual(stored_version(self.path), "3")
+        self.assertTrue(_v3_objects() <= schema_objects(self.path))
+        self.assertEqual(list(self.path.parent.glob("tasks.sqlite3.pre-v3.*")), [], "a v3 copy is not a pre-v3 backup")
+        self.assertEqual(row_checksums(self.path, tables=self.tables), self.sums, "v2 rows are untouched")
 
     def test_backup_failure_inside_the_copy_blocks_the_migration(self):
         with mock.patch.object(storage, "_write_backup", side_effect=OSError("disk full")):

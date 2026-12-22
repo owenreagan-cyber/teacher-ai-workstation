@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tests" / "cosd"))
 from support import CosdStateTest  # noqa: E402
 
-from cosd import storage  # noqa: E402
 
 V3_TABLES = (
     "projects",
@@ -67,6 +66,7 @@ ALLOWED_MISSION_MOVES = {
 }
 
 TS = "2026-01-02T03:04:05.000+00:00"
+V2_BASELINE_SQL = Path(__file__).resolve().parent / "v2_baseline.sql"
 
 
 # --------------------------------------------------------------------------------------------
@@ -75,16 +75,14 @@ TS = "2026-01-02T03:04:05.000+00:00"
 def build_v2_database(path: Path) -> None:
     """Write a schema-v2 database: tasks in every state, attempts, leases, checkpoints, devices.
 
-    Built from the frozen v1/v2 DDL strings and plain INSERTs, so it never goes through the
-    migration code that the tests exercise.
+    Built from tests/cosd/storage_v3/v2_baseline.sql, a frozen dump of what commit 2c6dc7b created
+    (tasks and devices), plus plain INSERTs. It imports nothing from cosd, so the fixture cannot
+    drift with the code under test; test_v3_migration pins the file's sha256.
     """
     conn = sqlite3.connect(str(path))
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript(storage._SCHEMA_V1)
-    conn.executescript(storage._SCHEMA_V2)
-    conn.execute("ALTER TABLE tasks ADD COLUMN retry_after_at TEXT")
-    conn.execute("INSERT INTO schema_meta(key, value) VALUES ('schema_version', '2')")
+    conn.executescript(V2_BASELINE_SQL.read_text(encoding="utf-8"))
     states = ("QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED", "BLOCKED")
     for i, state in enumerate(states):
         tid = f"{i:032x}"
@@ -140,27 +138,19 @@ def build_v2_database(path: Path) -> None:
         "INSERT INTO task_metadata(key, value_json, updated_at) VALUES ('queue_control', '{\"paused\":false}', ?)",
         (TS,),
     )
-    conn.commit()
-    conn.close()
-    # Devices share the file; the device schema keeps its own key.
-    from cosd.devices.storage import DeviceDatabase
-
-    devices = DeviceDatabase(path=path)
-    devices.execute(
+    conn.execute(
         """INSERT INTO devices(device_id, display_name, device_type, platform, owner_id,
                device_profile, trust_level, status, registered_at, updated_at)
            VALUES ('dev1', 'Test Mac', 'mac', 'macos', 'owen', 'owner', 'owner', 'active', ?, ?)""",
         (TS, TS),
     )
-    devices.execute(
+    conn.execute(
         """INSERT INTO device_events(device_id, event_type, result, details_json, created_at)
            VALUES ('dev1', 'registered', 'ok', '{}', ?)""",
         (TS,),
     )
-    devices._conn.commit()
-    devices.close()
+    conn.commit()
     # leave no -wal behind so the file alone is the whole database
-    conn = sqlite3.connect(str(path))
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.close()
 
@@ -211,6 +201,27 @@ def schema_objects(path: Path) -> set[tuple[str, str]]:
             "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
         ).fetchall()
         return {(r[0], r[1]) for r in rows}
+    finally:
+        conn.close()
+
+
+def schema_definitions(path: Path) -> dict[tuple[str, str], str]:
+    """Every object's normalized SQL plus every table's columns and every index's columns, so a
+    changed trigger, view, index or column that keeps its name is still a difference."""
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        defs: dict[tuple[str, str], str] = {}
+        for kind, name, sql in conn.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+        ).fetchall():
+            defs[(kind, name)] = " ".join((sql or "").split())
+            if kind == "table":
+                cols = conn.execute(f"PRAGMA table_xinfo({name})").fetchall()  # name from sqlite_master
+                defs[("columns", name)] = json.dumps([list(c) for c in cols])
+            elif kind == "index":
+                cols = conn.execute(f"PRAGMA index_xinfo({name})").fetchall()  # name from sqlite_master
+                defs[("index_columns", name)] = json.dumps([list(c) for c in cols])
+        return defs
     finally:
         conn.close()
 

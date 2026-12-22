@@ -264,11 +264,18 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(self.audit().returncode, 0)
         self.assertIn("NO VERDICT", self.fake.comments[0]["body"].splitlines()[1])
 
-    def test_the_workflow_runs_from_the_base_branch(self) -> None:
+    def test_the_workflow_uses_pull_request_and_skips_forks(self) -> None:
         text = (REPO_ROOT / ".github" / "workflows" / "independent-audit.yml").read_text()
-        self.assertIn("pull_request_target", text)
-        self.assertIn("default_branch", text)
-        self.assertNotIn("github.event.pull_request.head", text)
+        code = "\n".join(line for line in text.splitlines() if not line.strip().startswith("#"))
+        # pull_request_target is blocked by GitHub's default policy in public repositories
+        self.assertNotIn("pull_request_target", code)
+        self.assertIn("  pull_request:", text)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", text)
+        self.assertIn("pull-requests: write", text)
+        # the checkout never names a pull request head by hand
+        for line in text.splitlines():
+            if line.strip().startswith("ref:"):
+                self.assertNotIn("pull_request.head", line)
 
 
 if __name__ == "__main__":

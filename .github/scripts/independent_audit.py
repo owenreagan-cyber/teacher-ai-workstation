@@ -6,8 +6,9 @@ Reads the pull request's diff, sends it (in batches) to an OpenAI-compatible cha
 comment that is updated on every push. The audit is advisory: it never blocks a merge.
 
 Safety rules (D-010, D-018, D-022):
-  * The script and the prompt are read from the BASE branch checkout. This runs under
-    pull_request_target, so a pull request cannot change how it is audited and cannot read the key.
+  * This runs under pull_request. Only branches of this repository get the key; fork pull requests
+    get no secret from GitHub, and the workflow skips them. Anyone who can push a branch here can read
+    the key, so the key is limited to the audit.
   * Nothing from the pull request is executed. Its head is fetched as data and diffed.
   * Fork pull requests are refused.
   * Added lines are scanned for secret-shaped strings first. If any is found nothing is sent.

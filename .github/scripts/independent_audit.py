@@ -6,9 +6,10 @@ Reads the pull request's diff, sends it (in batches) to an OpenAI-compatible cha
 comment that is updated on every push. The audit is advisory: it never blocks a merge.
 
 Safety rules (D-010, D-018, D-022):
-  * This runs under pull_request. Only branches of this repository get the key; fork pull requests
-    get no secret from GitHub, and the workflow skips them. Anyone who can push a branch here can read
-    the key, so the key is limited to the audit.
+  * This runs under pull_request. The script and prompt come from the base branch ("trusted" checkout),
+    so a pull request cannot rewrite its own audit. Only branches of this repository get the key;
+    fork pull requests get none from GitHub. A branch can still edit the workflow file and read the
+    key, and the key unlocks the whole DeepSeek account: cap its spend and rotate it if in doubt.
   * Nothing from the pull request is executed. Its head is fetched as data and diffed.
   * Fork pull requests are refused.
   * Added lines are scanned for secret-shaped strings first. If any is found nothing is sent.

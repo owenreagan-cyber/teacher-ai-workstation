@@ -2,10 +2,14 @@ name: Independent audit
 
 # An advisory review of every pull request by a model from a different vendor (D-010).
 # Runs under pull_request, not pull_request_target: GitHub's default policy blocks pull_request_target in
-# public repositories, which made every run fail at startup. Under pull_request a branch of this repository
-# gets the secret and a token that can comment; a pull request from a fork gets neither, so fork runs are
-# skipped here and refused again by the script. Only people who can push to this repository can read the key.
-# The pull request's code is diffed as data by the script; the model gets no tools.
+# public repositories, which makes a run fail at startup. Under pull_request a branch of this repository gets
+# the secret and a commenting token; a pull request from a fork gets neither, so fork runs are skipped here
+# and refused again by the script.
+# The audit script and prompt are taken from the base branch (the "trusted" checkout) and run against the
+# pull request's checkout as data, so a pull request cannot rewrite its own audit. It CAN still change this
+# workflow file, so anyone who can push a branch here can read the key: keep write access to people you
+# trust, cap the key's spend at DeepSeek, and rotate it if in doubt.
+# A pull request with merge conflicts has no merge commit, so GitHub does not start this workflow for it.
 # One-time setup: add the repository secret DEEPSEEK_API_KEY. Optional repository variables: AUDIT_MODEL
 # (default deepseek-flash) and AUDIT_BASE_URL (default https://api.deepseek.com).
 
@@ -35,12 +39,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout
+      - name: Checkout the pull request (data only)
         uses: actions/checkout@v4
         with:
-          # A manual run from a branch uses that branch; a pull request run uses the pull request's merge commit.
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || '' }}
+          # A manual run uses the branch it was started from; a pull request run uses its merge commit.
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.sha }}
           fetch-depth: 0
+
+      - name: Checkout the audit script and prompt (base branch)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.repository.default_branch }}
+          path: trusted
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -54,4 +64,5 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           AUDIT_MODEL: ${{ vars.AUDIT_MODEL }}
           AUDIT_BASE_URL: ${{ vars.AUDIT_BASE_URL }}
-        run: python3 .github/scripts/independent_audit.py
+          AUDIT_PROMPT: trusted/.github/audit/independent-audit-prompt.md
+        run: python3 trusted/.github/scripts/independent_audit.py

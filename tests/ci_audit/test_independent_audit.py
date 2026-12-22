@@ -269,11 +269,19 @@ class AuditTests(unittest.TestCase):
         code = "\n".join(line for line in text.splitlines() if not line.strip().startswith("#"))
         # pull_request_target is blocked by GitHub's default policy in public repositories
         self.assertNotIn("pull_request_target", code)
-        self.assertIn("  pull_request:", text)
-        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", text)
-        self.assertIn("pull-requests: write", text)
-        # the checkout never names a pull request head by hand
-        for line in text.splitlines():
+        self.assertIn("  pull_request:", code)
+        self.assertIn("pull-requests: write", code)
+        # one job only, guarded against forks, and the only use of the secret is in the audit step
+        self.assertEqual(code.count("    runs-on:"), 1)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", code)
+        self.assertEqual(code.count("secrets."), 1)
+        # the audit logic comes from the base branch, never from the pull request
+        self.assertIn("path: trusted", code)
+        self.assertIn("python3 trusted/.github/scripts/independent_audit.py", code)
+        self.assertIn("AUDIT_PROMPT: trusted/.github/audit/independent-audit-prompt.md", code)
+        self.assertIn("default_branch", code)
+        # no checkout names a pull request head by hand
+        for line in code.splitlines():
             if line.strip().startswith("ref:"):
                 self.assertNotIn("pull_request.head", line)
 

@@ -2,7 +2,7 @@
 
 Every pull request to `main` gets a review from a model of a different vendor (D-010), posted as one comment that is updated on each push.
 
-**One-time setup:** repository Settings, Secrets and variables, Actions, New repository secret: `DEEPSEEK_API_KEY`. Optional repository variables: `AUDIT_MODEL` (default `deepseek-reasoner`), `AUDIT_BASE_URL` (default `https://api.deepseek.com`). Without the secret the workflow posts a "not run" notice and does nothing else.
+**One-time setup:** repository Settings, Secrets and variables, Actions, New repository secret: `DEEPSEEK_API_KEY`. Optional repository variables: `AUDIT_MODEL` (default `deepseek-flash`), `AUDIT_BASE_URL` (default `https://api.deepseek.com`). Without the secret the workflow posts a "not run" notice and does nothing else.
 
 **How it is kept safe**
 - It runs under `pull_request_target`: the workflow, script and prompt come from `main`, so a pull request cannot change how it is audited or read the key. The pull request head is fetched as data and diffed; nothing from it is executed. Fork pull requests are refused.

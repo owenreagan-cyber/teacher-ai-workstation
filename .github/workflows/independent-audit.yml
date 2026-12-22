@@ -5,7 +5,7 @@ name: Independent audit
 # the base branch, so a pull request cannot change how it is audited or read the key. The pull request's
 # head is fetched as data and diffed; nothing from it is executed.
 # One-time setup: add the repository secret DEEPSEEK_API_KEY. Optional repository variables: AUDIT_MODEL
-# (default deepseek-reasoner) and AUDIT_BASE_URL (default https://api.deepseek.com).
+# (default deepseek-flash) and AUDIT_BASE_URL (default https://api.deepseek.com).
 
 on:
   pull_request_target:

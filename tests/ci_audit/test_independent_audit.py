@@ -28,6 +28,8 @@ class Fake:
         self.pr: dict = {}
         self.chat_replies: list[str] = []
         self.chat_status = 200
+        self.empty_when_thinking = False
+        self.empty_always = False
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -63,6 +65,11 @@ class Fake:
                         self._send(fake.chat_status, {"error": "x"})
                         return
                     reply = fake.chat_replies.pop(0) if fake.chat_replies else "SAFE TO MERGE\n\nnothing found"
+                    thinking_on = (body.get("thinking") or {}).get("type") != "disabled"
+                    if fake.empty_always or (thinking_on and fake.empty_when_thinking):
+                        self._send(200, {"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                                         "usage": {"completion_tokens": 16000, "completion_tokens_details": {"reasoning_tokens": 16000}}})
+                        return
                     self._send(200, {"choices": [{"message": {"content": reply}}]})
                 else:
                     comment = {"id": len(fake.comments) + 1, "body": body["body"], "user": {"type": "Bot"}}
@@ -224,6 +231,32 @@ class AuditTests(unittest.TestCase):
         self.assertIn("failed", body)
         self.assertIn("NO VERDICT", body.splitlines()[1])
         self.assertEqual(len(self.fake.chat_calls()), 3)
+
+    def test_an_empty_thinking_answer_is_retried_with_thinking_off_and_says_so(self) -> None:
+        self.commit_pr({"app.py": "print('new')\n"})
+        self.fake.empty_when_thinking = True
+        done = self.audit()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        body = self.fake.comments[0]["body"]
+        self.assertIn("SAFE TO MERGE", body.splitlines()[1])
+        self.assertIn("finish_reason=length", body)
+        self.assertIn("with thinking off", body)
+        calls = self.fake.chat_calls()
+        self.assertEqual([c["model"] for c in calls], ["deepseek-flash", "deepseek-flash"])
+        self.assertEqual(calls[0].get("reasoning_effort"), "high")
+        self.assertNotIn("thinking", calls[0])
+        self.assertEqual(calls[1]["thinking"], {"type": "disabled"})
+        self.assertEqual(calls[1]["temperature"], 0)
+
+    def test_empty_even_with_thinking_off_is_no_verdict_with_the_cause(self) -> None:
+        self.commit_pr({"app.py": "print('new')\n"})
+        self.fake.empty_always = True
+        done = self.audit()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        body = self.fake.comments[0]["body"]
+        self.assertIn("NO VERDICT", body.splitlines()[1])
+        self.assertIn("finish_reason=length", body)
+        self.assertEqual(len(self.fake.chat_calls()), 2)
 
     def test_a_missing_verdict_never_reads_as_safe(self) -> None:
         self.commit_pr({"app.py": "print('new')\n"})

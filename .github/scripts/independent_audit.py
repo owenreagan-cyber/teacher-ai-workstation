@@ -7,11 +7,13 @@ comment that is updated on every push. The audit is advisory: it never blocks a 
 
 Safety rules (D-010, D-018, D-022):
   * This runs under pull_request. The script and prompt come from the base branch ("trusted" checkout),
-    so a pull request cannot rewrite its own audit. Only branches of this repository get the key;
-    fork pull requests get none from GitHub. A branch can still edit the workflow file and read the
-    key, and the key unlocks the whole DeepSeek account: cap its spend and rotate it if in doubt.
+    so a pull request cannot change the rules it is judged by before a person merges that change.
+    That is NOT a defence against someone who can push a branch: they control the whole job and can
+    read the key, which unlocks the whole DeepSeek account. Cap its spend and rotate it if in doubt.
+    For a manual run, "trusted" is the branch the run was started from.
   * Nothing from the pull request is executed. Its head is fetched as data and diffed.
-  * Fork pull requests are refused.
+  * Fork pull requests are refused here too (reachable by a manual run); on the pull_request event the
+    workflow's job-level if: already skips them.
   * Added lines are scanned for secret-shaped strings first. If any is found nothing is sent.
   * Spreadsheet, pdf, image, archive, database and lock files, and paths that look like student
     records, are never sent.

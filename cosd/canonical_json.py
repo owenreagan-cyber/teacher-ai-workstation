@@ -7,11 +7,16 @@ content always has an equal hash whatever order the caller built it in.
   into ``"1"``, ``"true"`` and ``"null"``, so different inputs would share one hash.
 * The input is walked iteratively before it is serialized, with a depth bound, a budget on visited
   values (a shared reference counts every time it is visited) and cycle detection.
+* Every string, keys and values, is normalized to Unicode NFC before sorting and serializing, so
+  canonically equivalent text has one form and one hash. Two keys of one object that normalize to the
+  same key are refused. This form feeds sealed approval hashes (D-018): changing it later would
+  invalidate them.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from typing import Any
 
 MAX_JSON_BYTES = 32_768
@@ -49,6 +54,10 @@ def canonical_json(value: Any, *, name: str, kind: type = dict, max_bytes: int =
     return text
 
 
+def _nfc(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
+
+
 def _string_key(key: Any, name: str) -> str:
     if not isinstance(key, str):
         raise JsonError("invalid_json", f"{name} has an object key that is not a string")
@@ -75,7 +84,8 @@ def _checked_copy(value: Any, name: str, max_bytes: int) -> Any:
             raise JsonError("json_too_large", f"{name} holds more than {MAX_JSON_NODES} values")
         if isinstance(item, str):
             chars += len(item)
-            target[slot] = item
+            if chars <= 4 * max_bytes:  # NFC shrinks text at most 4 to 1; refused below otherwise
+                target[slot] = _nfc(item)
         elif isinstance(item, (dict, list, tuple)):
             if id(item) in active:
                 raise JsonError("invalid_json", f"{name} contains itself")
@@ -90,6 +100,11 @@ def _checked_copy(value: Any, name: str, max_bytes: int) -> Any:
                 for key, child in item.items():
                     key = _string_key(key, name)
                     chars += len(key)
+                    if chars > 4 * max_bytes:
+                        raise JsonError("json_too_large", f"{name} is larger than {max_bytes} bytes")
+                    key = _nfc(key)
+                    if key in copy:
+                        raise JsonError("invalid_json", f"{name} has two keys that are the same after NFC")
                     copy[key] = None
                     stack.append((child, copy, key, depth + 1))
             else:

@@ -188,7 +188,14 @@ class MissionRepository:
         project_id = req_id("project_id", project_id) if project_id is not None else None
         scope_json = req_json("scope", scope)
         authority_json = req_json("authority", authority)
-        criteria_json = req_json("completion_criteria", _criteria(completion_criteria))
+        criteria = _criteria(completion_criteria)
+        if not criteria:
+            raise Refusal(
+                "no_completion_criteria",
+                "a mission needs a clear end point: name at least one completion criterion "
+                "(for example all_required_tasks_completed)",
+            )
+        criteria_json = req_json("completion_criteria", criteria)
         fingerprint = json_hash(
             req_json(
                 "mission",

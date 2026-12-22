@@ -376,7 +376,7 @@ class StorageErrorTests(V3Test):
             "get_agent": lambda: self.agents.get_agent(self.impl),
             "list_agents": lambda: self.agents.list_agents(),
             "set_agent_status": lambda: self.agents.set_agent_status(self.impl, "disabled"),
-            "create_mission": lambda: self.missions.create_mission(title="t", objective="o", owner="o"),
+            "create_mission": lambda: self.missions.create_mission(title="t", objective="o", owner="o", completion_criteria={"all_required_tasks_completed": True}),
             "get_mission": lambda: self.missions.get_mission(self.mid),
             "list_missions": lambda: self.missions.list_missions(),
             "transition_mission": lambda: self.missions.transition_mission(self.mid, "PLANNED", expected_version=1, actor="o"),
@@ -472,7 +472,9 @@ class StorageErrorTests(V3Test):
 
         self.db._conn.set_authorizer(deny)
         try:
-            out = self.missions.create_mission(title="t", objective="o", owner="o")
+            out = self.missions.create_mission(
+                title="t", objective="o", owner="o", completion_criteria={"all_required_tasks_completed": True}
+            )
         finally:
             self.db._conn.set_authorizer(None)
         self.assertFalse(out["ok"])

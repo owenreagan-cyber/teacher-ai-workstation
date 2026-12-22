@@ -290,12 +290,35 @@ class CompletionTests(V3Test):
         self.assertEqual(events[-2]["details"]["met"], True)
         self.assertEqual((events[-1]["previous_state"], events[-1]["new_state"]), ("IN_REVIEW", "COMPLETED"))
 
-    def test_a_mission_without_criteria_can_never_complete(self):
-        m = self.make_mission(completion_criteria={})
-        self.finish_task(self.make_task(m["mission_id"]))
-        mission = self.to_review(m["mission_id"])
+    def test_a_mission_without_an_end_point_is_refused_at_creation(self):
+        """Resource safety: no mission may exist that nothing can ever finish."""
+        before = self.count("missions")
+        for criteria in (None, {}):
+            with self.subTest(criteria=criteria):
+                refusal = self.refused(
+                    self.missions.create_mission(title="t", objective="o", owner="owen", completion_criteria=criteria),
+                    "no_completion_criteria",
+                )
+                self.assertIn("end point", refusal["error"]["message"])
+        self.refused(self.missions.create_mission(title="t", objective="o", owner="owen"), "no_completion_criteria")
+        self.assertEqual(self.count("missions"), before, "a refused mission leaves nothing behind")
+        self.ok(self.missions.create_mission(  # one allowlisted criterion is enough
+            title="t", objective="o", owner="owen", completion_criteria={"all_required_tasks_completed": True}
+        ))
+
+    def test_a_raw_inserted_mission_without_criteria_still_cannot_complete(self):
+        """Defense in depth: even a row that skipped the repository cannot be declared complete."""
+        now = "2026-01-01T00:00:00.000+00:00"
+        with self.db.transaction() as conn:
+            conn.execute(
+                """INSERT INTO missions(mission_id, title, objective, owner, state, content_fingerprint, created_at, updated_at)
+                   VALUES ('raw-no-criteria', 't', 'o', 'owen', 'DRAFT', 'fp', ?, ?)""",
+                (now, now),
+            )
+        self.finish_task(self.make_task("raw-no-criteria"))
+        mission = self.advance("raw-no-criteria", "PLANNED", "READY", "ACTIVE", "IN_REVIEW")
         self.refused(self.complete(mission), "no_completion_criteria")
-        self.assertEqual(self.ok(self.missions.get_mission(m["mission_id"]))["mission"]["state"], "IN_REVIEW")
+        self.assertEqual(self.ok(self.missions.get_mission("raw-no-criteria"))["mission"]["state"], "IN_REVIEW")
 
     def test_unmet_criteria_block_completion_and_are_listed(self):
         m = self.make_mission()

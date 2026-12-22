@@ -1,18 +1,26 @@
 """SQLite persistence for cosd tasks (WAL, private state dir)."""
 from __future__ import annotations
 
+import logging
 import os
+import secrets
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
 from cos.config import FILE_MODE, ensure_private_dir, state_dir
 
-SCHEMA_VERSION = 2
+from .migrate_v3 import apply_v3
+
+LOG = logging.getLogger("cosd")
+
+SCHEMA_VERSION = 3
 DB_FILENAME = "tasks.sqlite3"
 BUSY_TIMEOUT_MS = 5000
+BACKUP_NAME_TRIES = 5
 
 _SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -124,6 +132,47 @@ def _chmod_db(path: Path) -> None:
         os.chmod(path, FILE_MODE)
 
 
+def _backup_stamp() -> str:
+    """A collision-free backup suffix: UTC time with microseconds, pid and 4 random hex characters."""
+    now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    return f"{now}.{os.getpid()}.{secrets.token_hex(2)}"
+
+
+def _backup_version(path: Path) -> int:
+    """The schema version stored in a backup copy."""
+    conn = sqlite3.connect(str(path))
+    try:
+        try:
+            row = conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc):
+                raise
+            return 0  # a file that never had a schema_meta table has no stored version
+    finally:
+        conn.close()
+    return int(row[0]) if row else 0
+
+
+def _write_backup(src: sqlite3.Connection, dest: Path) -> None:
+    """Copy the whole database to ``dest`` with SQLite's online backup (a consistent snapshot).
+
+    ``dest`` must not exist: an existing backup is never overwritten. A partial copy is removed.
+    """
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
+    os.close(fd)
+    try:
+        os.chmod(dest, FILE_MODE)
+        target = sqlite3.connect(str(dest))
+        try:
+            src.backup(target)
+            target.execute("PRAGMA journal_mode = DELETE")  # one self-contained file, no -wal beside it
+        finally:
+            target.close()
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+
+
 class TaskDatabase:
     """Thread-safe SQLite access with explicit transactions."""
 
@@ -131,8 +180,13 @@ class TaskDatabase:
         self._path = path or database_path(base)
         self._lock = threading.RLock()
         _ensure_private_dir(self._path)
+        self._preexisting = self._path.exists() and self._path.stat().st_size > 0
         self._conn = self._connect()
-        self._migrate()
+        try:
+            self._migrate()
+        except BaseException:
+            self._conn.close()
+            raise
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(
@@ -162,30 +216,73 @@ class TaskDatabase:
         if "retry_after_at" not in cols:
             self._conn.execute("ALTER TABLE tasks ADD COLUMN retry_after_at TEXT")
 
+    def _apply_v3(self) -> None:
+        """One BEGIN IMMEDIATE transaction; the version bump is its last statement (see migrate_v3)."""
+        apply_v3(self._conn)
+
+    def _stored_version(self) -> int | None:
+        try:
+            row = self._conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc):
+                raise
+            return None  # a file with no schema_meta yet
+        return int(row["value"]) if row else None
+
+    def _backup_before_v3(self) -> None:
+        """Write <db>.pre-v3.<unique suffix> before an existing database is first migrated to v3.
+
+        An existing file is never overwritten; a name collision gets a new name. If the backup cannot
+        be written the migration does not run. A copy taken after another process had already migrated
+        is not a pre-v3 backup, so it is removed (that process made its own before it migrated).
+        """
+        try:
+            for attempt in range(1, BACKUP_NAME_TRIES + 1):
+                dest = self._path.with_name(f"{self._path.name}.pre-v3.{_backup_stamp()}")
+                try:
+                    _write_backup(self._conn, dest)
+                    break
+                except FileExistsError:
+                    if attempt == BACKUP_NAME_TRIES:
+                        raise
+            if _backup_version(dest) >= 3:
+                dest.unlink()
+                return
+        except (OSError, sqlite3.Error) as exc:
+            raise RuntimeError(
+                f"pre-v3 backup failed ({type(exc).__name__}); database was not migrated"
+            ) from exc
+        LOG.info("wrote pre-v3 database backup %s", dest.name)
+
+    def _set_version(self, version: int, *, insert: bool) -> None:
+        if insert:
+            self._conn.execute(
+                "INSERT INTO schema_meta(key, value) VALUES ('schema_version', ?)", (str(version),)
+            )
+        else:
+            self._conn.execute(
+                "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'", (str(version),)
+            )
+        self._conn.commit()
+
     def _migrate(self) -> None:
         with self._lock:
+            version = self._stored_version()
+            if version is not None and version > SCHEMA_VERSION:
+                raise RuntimeError(f"database schema {version} newer than cosd {SCHEMA_VERSION}")
+            if self._preexisting and SCHEMA_VERSION >= 3 and (version is None or version < 3):
+                try:
+                    self._backup_before_v3()  # before anything touches an existing file
+                except RuntimeError:
+                    if (self._stored_version() or 0) >= 3:
+                        return  # another process backed up and migrated while this one was trying
+                    raise
             self._conn.executescript(_SCHEMA_V1)
-            row = self._conn.execute(
-                "SELECT value FROM schema_meta WHERE key = 'schema_version'"
-            ).fetchone()
-            if row is None:
+            if version is None or version < 2:
                 self._apply_v2()
-                self._conn.execute(
-                    "INSERT INTO schema_meta(key, value) VALUES ('schema_version', ?)",
-                    (str(SCHEMA_VERSION),),
-                )
-            else:
-                current = int(row["value"])
-                if current > SCHEMA_VERSION:
-                    raise RuntimeError(f"database schema {current} newer than cosd {SCHEMA_VERSION}")
-                if current < 2:
-                    self._apply_v2()
-                if current < SCHEMA_VERSION:
-                    self._conn.execute(
-                        "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'",
-                        (str(SCHEMA_VERSION),),
-                    )
-            self._conn.commit()
+                self._set_version(2, insert=version is None)
+            if SCHEMA_VERSION >= 3 and (version is None or version < 3):
+                self._apply_v3()
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:

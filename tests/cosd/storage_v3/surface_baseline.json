@@ -1,0 +1,452 @@
+{
+  "cli": {
+    "devices": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {
+        "bootstrap": {
+          "flags": [
+            "--confirm",
+            "--help",
+            "--name",
+            "--owner",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "credentials": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "disable": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "enable": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "list": {
+          "flags": [
+            "--help",
+            "--limit",
+            "--offset",
+            "--profile",
+            "--status",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "profile": {
+          "flags": [
+            "--help",
+            "--trust",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "recover-primary": {
+          "flags": [
+            "--confirm-phrase",
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "remove": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "rename": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "revoke": {
+          "flags": [
+            "--help",
+            "--reason",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "revoke-credential": {
+          "flags": [
+            "--credential-id",
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "rotate-credential": {
+          "flags": [
+            "--credential-id",
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "show": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        }
+      }
+    },
+    "health": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {}
+    },
+    "launchagent": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {
+        "install": {
+          "flags": [
+            "--confirm",
+            "--help",
+            "--port",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "remove": {
+          "flags": [
+            "--confirm",
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "show": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        }
+      }
+    },
+    "queue": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {
+        "list": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "pause": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "resume": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "run": {
+          "flags": [
+            "--help",
+            "--task-id",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "status": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        }
+      }
+    },
+    "restart": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {}
+    },
+    "rotate-token": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {}
+    },
+    "serve": {
+      "flags": [
+        "--foreground",
+        "--help",
+        "--host",
+        "--port",
+        "-h"
+      ],
+      "sub": {}
+    },
+    "start": {
+      "flags": [
+        "--foreground",
+        "--help",
+        "--host",
+        "--port",
+        "-h"
+      ],
+      "sub": {}
+    },
+    "status": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {}
+    },
+    "stop": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {}
+    },
+    "tasks": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {
+        "attempts": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "cancel": {
+          "flags": [
+            "--help",
+            "--reason",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "checkpoints": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "create": {
+          "flags": [
+            "--data-class",
+            "--description",
+            "--help",
+            "--idempotency-key",
+            "--kind",
+            "--payload-json",
+            "--priority",
+            "--requested-by",
+            "--title",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "history": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "list": {
+          "flags": [
+            "--help",
+            "--kind",
+            "--limit",
+            "--offset",
+            "--state",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "retry": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        },
+        "show": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        }
+      }
+    },
+    "workers": {
+      "flags": [
+        "--help",
+        "-h"
+      ],
+      "sub": {
+        "list": {
+          "flags": [
+            "--help",
+            "-h"
+          ],
+          "sub": {}
+        }
+      }
+    }
+  },
+  "permissions": [
+    "ask",
+    "status.read",
+    "tasks.read",
+    "tasks.create",
+    "tasks.edit",
+    "tasks.cancel",
+    "tasks.retry",
+    "tasks.execute",
+    "history.read",
+    "sessions.read",
+    "sessions.create",
+    "runtime.manage",
+    "devices.read",
+    "devices.manage",
+    "credentials.manage"
+  ],
+  "profile_permissions": {
+    "capture_only": [
+      "status.read",
+      "tasks.create"
+    ],
+    "owner": [
+      "ask",
+      "credentials.manage",
+      "devices.manage",
+      "devices.read",
+      "history.read",
+      "runtime.manage",
+      "sessions.create",
+      "sessions.read",
+      "status.read",
+      "tasks.cancel",
+      "tasks.create",
+      "tasks.edit",
+      "tasks.execute",
+      "tasks.read",
+      "tasks.retry"
+    ],
+    "partner": [
+      "ask",
+      "status.read",
+      "tasks.create",
+      "tasks.read"
+    ],
+    "personal": [
+      "ask",
+      "history.read",
+      "sessions.create",
+      "sessions.read",
+      "status.read",
+      "tasks.cancel",
+      "tasks.create",
+      "tasks.edit",
+      "tasks.execute",
+      "tasks.read",
+      "tasks.retry"
+    ],
+    "read_only": [
+      "history.read",
+      "status.read",
+      "tasks.read"
+    ],
+    "revoked": [],
+    "school": [
+      "ask",
+      "status.read",
+      "tasks.create"
+    ]
+  },
+  "routes": {
+    "cosd/devices/http.py": [
+      "/v1/devices",
+      "/v1/devices/",
+      "/v1/devices/bootstrap"
+    ],
+    "cosd/devices/pairing/http.py": [
+      "/v1/devices/pending",
+      "/v1/devices/pending/",
+      "/v1/enroll/redeem",
+      "/v1/enroll/request",
+      "/v1/enroll/status/"
+    ],
+    "cosd/execution_http.py": [
+      "/v1/queue",
+      "/v1/queue/pause",
+      "/v1/queue/resume",
+      "/v1/workers"
+    ],
+    "cosd/server.py": [
+      "/health",
+      "/v1/ask",
+      "/v1/ask/stream",
+      "/v1/devices",
+      "/v1/devices/",
+      "/v1/devices/bootstrap",
+      "/v1/devices/pending",
+      "/v1/devices/pending/",
+      "/v1/enroll/redeem",
+      "/v1/enroll/request",
+      "/v1/enroll/status/",
+      "/v1/events",
+      "/v1/queue",
+      "/v1/runtime",
+      "/v1/status",
+      "/v1/stop",
+      "/v1/tasks",
+      "/v1/tasks/",
+      "/v1/workers"
+    ],
+    "cosd/task_http.py": [
+      "/v1/tasks"
+    ]
+  }
+}

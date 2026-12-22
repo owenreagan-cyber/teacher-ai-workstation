@@ -84,22 +84,14 @@ class ImmutabilityTests(IntegrityBase):
 
     def test_update_of_any_packet_column_is_refused(self):
         before = self.packet_row()
-        columns = [
-            ("packet_json", "{}"),
-            ("canonical_hash", "0" * 64),
-            ("expires_at", "2999-01-01T00:00:00.000+00:00"),
-            ("scope_json", "{}"),
-            ("permissions_json", "[]"),
-            ("target_before_state_json", "[]"),
-            ("created_by", "mallory"),
-            ("nonce", "n"),
-            ("plan_hash", "x"),
-        ]
-        for column, value in columns:
+        # every column of the table, primary key included: a new column is covered the day it is added
+        columns = [r["name"] for r in self.db.query_all("PRAGMA table_info(approval_packets)")]
+        self.assertGreaterEqual(len(columns), 15, columns)
+        for column in columns:
             with self.subTest(column=column):
                 self.assertDbRefuses(
-                    f"UPDATE approval_packets SET {column} = ? WHERE approval_id = ?",  # test: fixed names
-                    (value, self.packet["approval_id"]),
+                    f"UPDATE approval_packets SET {column} = CAST(COALESCE({column}, '') AS TEXT) || 'x' WHERE approval_id = ?",  # test: names from PRAGMA
+                    (self.packet["approval_id"],),
                     msg="immutable",
                 )
         self.assertEqual(self.packet_row(), before)
@@ -292,18 +284,29 @@ class ApprovalConsumptionTests(IntegrityBase):
         aid = self.make_packet(repo)["approval_id"]
         self.approve(repo, aid)
         results: list[dict] = []
+        errors: list[BaseException] = []
         barrier = threading.Barrier(50)
 
         def worker(i: int):
-            barrier.wait(timeout=20)
-            results.append(repo.consume(aid, consumer_type="action", consumer_id=f"c{i}", consumed_by="w"))
+            try:
+                barrier.wait(timeout=20)
+                results.append(repo.consume(aid, consumer_type="action", consumer_id=f"c{i}", consumed_by="w"))
+            except BaseException as exc:  # noqa: BLE001 - a worker that dies must fail the test
+                errors.append(exc)
 
         threads = [threading.Thread(target=worker, args=(i,)) for i in range(50)]
         for t in threads:
             t.start()
         for t in threads:
             t.join(timeout=60)
+        self.assertFalse(any(t.is_alive() for t in threads), "a worker did not finish")
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), 50, "every worker must get an answer")
         self.assertEqual(sum(1 for r in results if r.get("ok")), 1)
+        losers = [r for r in results if not r.get("ok")]
+        self.assertEqual(len(losers), 49)
+        self.assertEqual({r.get("status") for r in losers}, {"refused"}, losers[:2])
+        self.assertEqual({r["error"]["error"] for r in losers}, {"approval_not_consumable"}, losers[:2])
         self.assertEqual(self.count("approval_consumptions"), 1)
 
     def test_unique_approval_id_is_the_database_backstop(self):
@@ -557,15 +560,30 @@ class ConstraintTests(IntegrityBase):
     def test_mission_binding_and_contract_cannot_be_rewritten(self):
         m1 = self.make_mission()["mission_id"]
         m2 = self.make_mission()["mission_id"]
-        t = self.make_task(m1, task_key="k", contract={"required": True})
+        agent = self.make_agent("binder", role="implementer", family="family-a")
+        other_agent = self.make_agent("binder2", role="implementer", family="family-b")
+        parent = self.make_task(m1, task_key="p")
+        t = self.make_task(m1, task_key="k", contract={"required": True}, agent_id=agent, role="implementer",
+                           parent_task_id=parent)
         for sql, value in (
             ("UPDATE tasks SET mission_id = ? WHERE id = ?", m2),
+            ("UPDATE tasks SET mission_id = NULL WHERE id = ? AND ? IS NOT NULL", None),
             ("UPDATE tasks SET task_key = ? WHERE id = ?", "other"),
+            ("UPDATE tasks SET task_key = NULL WHERE id = ? AND ? IS NOT NULL", None),
+            ("UPDATE tasks SET agent_id = ? WHERE id = ?", other_agent),
+            ("UPDATE tasks SET agent_id = NULL WHERE id = ? AND ? IS NOT NULL", None),
+            ("UPDATE tasks SET role = ? WHERE id = ?", "reviewer"),
+            ("UPDATE tasks SET role = NULL WHERE id = ? AND ? IS NOT NULL", None),
+            ("UPDATE tasks SET parent_task_id = ? WHERE id = ?", self.make_task(m1, task_key="q")),
+            ("UPDATE tasks SET parent_task_id = NULL WHERE id = ? AND ? IS NOT NULL", None),
             ("UPDATE tasks SET contract_json = ? WHERE id = ?", '{"required":false}'),
             ("UPDATE tasks SET contract_hash = ? WHERE id = ?", "0" * 64),
         ):
             with self.subTest(sql=sql):
-                self.assertDbRefuses(sql, (value, t), msg="immutable")
+                if value is None:  # the "SET col = NULL" cases: bind only the task id (and a dummy for the guard)
+                    self.assertDbRefuses(sql, (t, t), msg="immutable")
+                else:
+                    self.assertDbRefuses(sql, (value, t), msg="immutable")
         legacy = self.make_task(None)
         self.assertDbRefuses("UPDATE tasks SET mission_id = ? WHERE id = ?", (m1, legacy))
 
@@ -859,6 +877,55 @@ class WriteLockFirstTests(IntegrityBase):
         for name, call in calls.items():
             with self.subTest(method=name):
                 self.assertEqual(self.first_statement(call), "BEGIN IMMEDIATE")
+
+    def first_statement_any(self, call) -> str:
+        """Like first_statement, for calls that do not return the repository result shape."""
+        statements: list[str] = []
+        self.db._conn.set_trace_callback(statements.append)
+        try:
+            call()
+        finally:
+            self.db._conn.set_trace_callback(None)
+        self.assertTrue(statements, "the call ran no SQL at all, so it proves nothing")
+        return statements[0].strip().upper()
+
+    def test_the_other_read_then_write_steps_also_lock_first(self):
+        mid = self.make_mission()["mission_id"]
+        impl = self.make_agent("impl2", role="implementer", family="fam-a")
+        rev = self.make_agent("rev2", role="reviewer", family="fam-b")
+        subject = self.make_task(mid, agent_id=impl)
+        review = self.ok(self.reviews.create_review(mid, subject, rev))["review"]["review_id"]
+        self.ok(self.reviews.start_review(review))
+        finding = self.ok(self.reviews.add_finding(review, "minor", "t"))["finding"]["finding_id"]
+        resolution = self.make_task(mid)
+        cancel_me = self.ok(self.reviews.create_review(mid, subject, rev))["review"]["review_id"]
+        done = self.make_mission()
+        self.finish_task(self.make_task(done["mission_id"]))
+        in_review = self.advance(done["mission_id"], "PLANNED", "READY", "ACTIVE", "IN_REVIEW")
+        calls = {
+            "create_mission": lambda: self.missions.create_mission("t", "o", "owen", completion_criteria={"all_required_tasks_completed": True}),
+            "create_agent": lambda: self.agents.create_agent("lockfirst", "Lock First", "implementer", "local", "m", "fam-z"),
+            "create_task": lambda: self.registry.create_task(kind="noop", title="t", mission_id=mid, task_key="lock-first"),
+            "complete_mission": lambda: self.missions.complete_mission(done["mission_id"], expected_version=in_review["version"], actor="owen"),
+            "resolve_finding": lambda: self.reviews.resolve_finding(finding, "resolved", "owen", resolution_task_id=resolution),
+            "decide_review": lambda: self.reviews.decide_review(review, "ACCEPTED"),
+            "cancel_review": lambda: self.reviews.cancel_review(cancel_me),
+        }
+        for name, call in calls.items():
+            with self.subTest(method=name):
+                self.assertEqual(self.first_statement_any(call), "BEGIN IMMEDIATE")
+
+    def test_create_task_locks_first_even_next_to_the_500_task_bound(self):
+        mid = self.make_mission()["mission_id"]
+        for i in range(499):
+            self.registry.create_task(kind="noop", title="t", mission_id=mid, task_key=f"k{i}")
+        self.assertEqual(
+            self.first_statement_any(lambda: self.registry.create_task(kind="noop", title="t", mission_id=mid, task_key="k499")),
+            "BEGIN IMMEDIATE",
+        )
+        with self.assertRaises(Exception) as caught:  # the 501st is refused: the bound holds under the same lock
+            self.registry.create_task(kind="noop", title="t", mission_id=mid, task_key="k500")
+        self.assertIn("500", str(caught.exception))
 
 
 if __name__ == "__main__":

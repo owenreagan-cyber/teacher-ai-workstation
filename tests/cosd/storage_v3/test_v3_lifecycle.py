@@ -106,14 +106,20 @@ class TransitionTests(V3Test):
     def test_new_missions_always_start_as_draft(self):
         self.assertEqual(self.make_mission()["state"], "DRAFT")
         now = "2026-01-01T00:00:00.000+00:00"
-        for state in ("ACTIVE", "COMPLETED"):
-            with self.assertRaises(sqlite3.IntegrityError):
+        for state in sorted(set(MISSION_STATES) - {"DRAFT"}):  # every other state, not a sample
+            with self.subTest(state=state), self.assertRaises(sqlite3.IntegrityError):
                 with self.db.transaction() as conn:
                     conn.execute(
                         """INSERT INTO missions(mission_id, title, objective, owner, state, content_fingerprint, created_at, updated_at)
                            VALUES (?, 't', 'o', 'owen', ?, 'fp', ?, ?)""",
                         (f"{state}-direct", state, now, now),
                     )
+        with self.db.transaction() as conn:  # and the one allowed state really is allowed
+            conn.execute(
+                """INSERT INTO missions(mission_id, title, objective, owner, state, content_fingerprint, created_at, updated_at)
+                   VALUES ('draft-direct', 't', 'o', 'owen', 'DRAFT', 'fp', ?, ?)""",
+                (now, now),
+            )
 
     def test_the_database_refuses_a_skipped_transition_even_for_raw_sql(self):
         m = self.make_mission()

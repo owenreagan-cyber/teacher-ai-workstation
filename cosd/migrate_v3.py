@@ -469,6 +469,8 @@ WHEN NEW.state <> OLD.state AND (OLD.state, NEW.state) NOT IN (VALUES
     ('IN_REVIEW','COMPLETED'), ('IN_REVIEW','ACTIVE'), ('IN_REVIEW','FAILED'), ('IN_REVIEW','CANCELLED'))
 BEGIN SELECT RAISE(ABORT, 'mission state move is not allowed'); END""",
     ),
+    # A second check against naive DML, not a security boundary: a raw writer can forge the event, and
+    # one with DDL rights can drop any trigger (audit S2-7). The repository evaluates in-transaction.
     (
         None,
         """CREATE TRIGGER IF NOT EXISTS trg_missions_complete_requires_evaluation BEFORE UPDATE OF state ON missions

@@ -136,14 +136,17 @@ def sanitize(text: str) -> str:
     return text
 
 
-def chat(base_url: str, key: str, model: str, system: str, user: str) -> str:
+def chat(base_url: str, key: str, model: str, system: str, user: str, thinking: bool = True) -> str:
     body: dict[str, object] = {
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "max_tokens": int(env("AUDIT_MAX_TOKENS", "32000")),
         "stream": False,
     }
-    if "reasoner" not in model:
+    if thinking:
+        body["reasoning_effort"] = env("AUDIT_EFFORT", "high")
+    else:
+        body["thinking"] = {"type": "disabled"}  # temperature only applies with thinking off
         body["temperature"] = 0
     data = json.dumps(body).encode()
     last = "no attempt made"
@@ -224,7 +227,7 @@ def run() -> int:
     if not repo or not number.isdigit():
         raise AuditError("GITHUB_REPOSITORY and a numeric PR_NUMBER are required")
     key = env("DEEPSEEK_API_KEY")
-    model = env("AUDIT_MODEL", "deepseek-reasoner")
+    model = env("AUDIT_MODEL", "deepseek-flash")
     base_url = env("AUDIT_BASE_URL", "https://api.deepseek.com")
 
     pr = github("GET", f"/repos/{repo}/pulls/{number}")
@@ -295,11 +298,10 @@ def run() -> int:
             try:
                 answer = chat(base_url, key, model, prompt, user)
             except EmptyAnswer as first:
-                fallback = env("AUDIT_FALLBACK_MODEL", "deepseek-chat")
-                if not fallback or fallback == model:
+                if env("AUDIT_RETRY_NO_THINKING", "1") != "1":
                     raise
-                answer = chat(base_url, key, fallback, prompt, user)
-                note = f"_`{model}` returned no text ({first}); this batch was answered by `{fallback}`._\n\n"
+                answer = chat(base_url, key, model, prompt, user, thinking=False)
+                note = f"_`{model}` returned no text with thinking on ({first}); this batch was answered by `{model}` with thinking off._\n\n"
         except AuditError as exc:
             sections.append(f"### Batch {index} of {len(batches)}\n\nThe audit of this batch failed: {exc}.")
             verdicts.append("NO VERDICT")

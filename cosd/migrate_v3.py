@@ -378,6 +378,7 @@ WHEN NEW.event_type <> 'consumption_denied' AND NOT COALESCE(
         WHEN 'created' THEN NOT EXISTS (SELECT 1 FROM approval_events e WHERE e.approval_id = NEW.approval_id)
         WHEN 'submitted' THEN COALESCE((SELECT status FROM approval_status WHERE approval_id = NEW.approval_id), '') IN ('PENDING')
         WHEN 'approved' THEN COALESCE((SELECT status FROM approval_status WHERE approval_id = NEW.approval_id), '') IN ('PENDING','SUBMITTED')
+            AND NEW.actor_kind IN ('local_owner','device') AND length(trim(NEW.actor)) > 0
         WHEN 'rejected' THEN COALESCE((SELECT status FROM approval_status WHERE approval_id = NEW.approval_id), '') IN ('PENDING','SUBMITTED')
         WHEN 'revoked' THEN COALESCE((SELECT status FROM approval_status WHERE approval_id = NEW.approval_id), '') IN ('PENDING','SUBMITTED','APPROVED')
         WHEN 'expired' THEN COALESCE((SELECT status FROM approval_status WHERE approval_id = NEW.approval_id), '') IN ('PENDING','SUBMITTED','APPROVED')

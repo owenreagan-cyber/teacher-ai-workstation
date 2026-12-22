@@ -312,9 +312,9 @@ class AuditTests(unittest.TestCase):
         ])
         self.assertEqual(code.count("secrets."), 1)
         # the audit logic comes from the base branch (or, for a manual run, the branch started from)
-        self.assertIn("path: trusted", lines)
-        self.assertIn("run: python3 trusted/.github/scripts/independent_audit.py", lines)
-        self.assertIn("AUDIT_PROMPT: trusted/.github/audit/independent-audit-prompt.md", lines)
+        self.assertIn("path: .audit-trusted-${{ github.run_id }}", lines)
+        self.assertIn("run: python3 -P .audit-trusted-${{ github.run_id }}/.github/scripts/independent_audit.py", lines)
+        self.assertIn("AUDIT_PROMPT: .audit-trusted-${{ github.run_id }}/.github/audit/independent-audit-prompt.md", lines)
         self.assertIn("default_branch", code)
         # no checkout names a pull request head by hand
         for line in lines:

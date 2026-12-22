@@ -247,12 +247,17 @@ class MissionRepository:
         return {"ok": True, "missions": [mission_dict(r) for r in rows], "total": total, "limit": limit, "offset": offset}
 
     @repository_method
-    def list_mission_events(self, mission_id: str) -> dict[str, Any]:
+    def list_mission_events(self, mission_id: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
         mission_id = req_id("mission_id", mission_id)
+        limit, offset = page(limit, offset)
         if self.db.query_one("SELECT 1 FROM missions WHERE mission_id = ?", (mission_id,)) is None:
             raise Refusal("mission_not_found", "mission not found")
-        rows = self.db.query_all("SELECT * FROM mission_events WHERE mission_id = ? ORDER BY id", (mission_id,))
-        return {"ok": True, "mission_id": mission_id, "events": [_event_dict(r) for r in rows]}
+        rows = self.db.query_all(
+            "SELECT * FROM mission_events WHERE mission_id = ? ORDER BY id LIMIT ? OFFSET ?", (mission_id, limit, offset)
+        )
+        total = self.db.query_one("SELECT COUNT(*) AS c FROM mission_events WHERE mission_id = ?", (mission_id,))["c"]
+        return {"ok": True, "mission_id": mission_id, "events": [_event_dict(r) for r in rows],
+                "total": total, "limit": limit, "offset": offset}
 
     @repository_method
     def list_mission_tasks(self, mission_id: str) -> dict[str, Any]:

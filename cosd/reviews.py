@@ -32,6 +32,7 @@ RESOLUTIONS = frozenset({"resolved", "accepted", "deferred", "wont_fix"})
 DECISIONS = frozenset({"ACCEPTED", "CHANGES_REQUESTED", "REJECTED"})
 REVIEW_STATES = frozenset({"PENDING", "IN_PROGRESS", "ACCEPTED", "CHANGES_REQUESTED", "REJECTED", "CANCELLED"})
 _OPEN_REVIEW_STATES = frozenset({"PENDING", "IN_PROGRESS"})
+SYSTEM_ACTOR = "system"  # recorded when no agent performed the step (e.g. a cancel)
 
 
 def _family(value: str) -> str:
@@ -146,7 +147,9 @@ class ReviewRepository:
         finding_id, now = new_id(), now_str()
         with self.db.transaction() as conn:
             begin_write(conn)
-            review = conn.execute("SELECT mission_id, state FROM reviews WHERE review_id = ?", (review_id,)).fetchone()
+            review = conn.execute(
+                "SELECT mission_id, state, reviewer_agent_id FROM reviews WHERE review_id = ?", (review_id,)
+            ).fetchone()
             if review is None:
                 raise Refusal("review_not_found", "review not found")
             if review["state"] not in _OPEN_REVIEW_STATES:
@@ -156,7 +159,7 @@ class ReviewRepository:
                        created_at, updated_at) VALUES (?, ?, ?, 'open', ?, ?, ?, ?)""",
                 (finding_id, review_id, severity, title, evidence_json, now, now),
             )
-            self._event(conn, review["mission_id"], "finding_added", None, "",
+            self._event(conn, review["mission_id"], "finding_added", None, review["reviewer_agent_id"],
                         {"review_id": review_id, "finding_id": finding_id, "severity": severity}, now)
             row = conn.execute("SELECT * FROM review_findings WHERE finding_id = ?", (finding_id,)).fetchone()
         return {"ok": True, "finding": finding_dict(row)}
@@ -185,10 +188,12 @@ class ReviewRepository:
                 raise Refusal("finding_not_found", "finding not found")
             if finding["status"] != "open":
                 raise Refusal("invalid_finding_transition", "the finding has already been resolved")
-            if resolution_task_id is not None and not conn.execute(
-                "SELECT 1 FROM tasks WHERE id = ?", (resolution_task_id,)
-            ).fetchone():
-                raise Refusal("task_not_found", "resolution task not found")
+            if resolution_task_id is not None:
+                task = conn.execute("SELECT mission_id FROM tasks WHERE id = ?", (resolution_task_id,)).fetchone()
+                if task is None:
+                    raise Refusal("task_not_found", "resolution task not found")
+                if task["mission_id"] != finding["mission_id"]:
+                    raise Refusal("task_not_in_mission", "the resolution task must belong to the review's mission")
             cur = conn.execute(
                 """UPDATE review_findings SET status = ?, resolved_by = ?, resolution_note = ?,
                        resolution_task_id = ?, updated_at = ?
@@ -245,14 +250,19 @@ class ReviewRepository:
             )
             if cur.rowcount != 1:
                 raise Refusal("invalid_review_transition", "the review changed since it was read")
-            self._event(conn, row["mission_id"], event, None, "", {"review_id": review_id, "state": new_state}, now)
+            actor = row["reviewer_agent_id"] if event in ("review_started", "review_decided") else SYSTEM_ACTOR
+            self._event(conn, row["mission_id"], event, prev, actor, {"review_id": review_id, "state": new_state}, now,
+                        new_state=new_state)
             updated = conn.execute("SELECT * FROM reviews WHERE review_id = ?", (review_id,)).fetchone()
         return {"ok": True, "review": review_dict(updated)}
 
     @staticmethod
-    def _event(conn, mission_id: str, event_type: str, previous_state, actor: str, details: dict, now: str) -> None:
+    def _event(
+        conn, mission_id: str, event_type: str, previous_state, actor: str, details: dict, now: str, new_state=None
+    ) -> None:
         conn.execute(
             """INSERT INTO mission_events(mission_id, event_type, previous_state, new_state, actor, details_json, created_at)
-               VALUES (?, ?, NULL, NULL, ?, ?, ?)""",
-            (mission_id, event_type, actor, req_json("details", details), now),
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (mission_id, event_type, previous_state, new_state, actor or SYSTEM_ACTOR,
+             req_json("details", details), now),
         )

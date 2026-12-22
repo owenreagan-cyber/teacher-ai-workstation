@@ -142,7 +142,12 @@ def _backup_version(path: Path) -> int:
     """The schema version stored in a backup copy."""
     conn = sqlite3.connect(str(path))
     try:
-        row = conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+        try:
+            row = conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc):
+                raise
+            return 0  # a file that never had a schema_meta table has no stored version
     finally:
         conn.close()
     return int(row[0]) if row else 0
@@ -265,7 +270,7 @@ class TaskDatabase:
             version = self._stored_version()
             if version is not None and version > SCHEMA_VERSION:
                 raise RuntimeError(f"database schema {version} newer than cosd {SCHEMA_VERSION}")
-            if self._preexisting and version is not None and version < 3 <= SCHEMA_VERSION:
+            if self._preexisting and SCHEMA_VERSION >= 3 and (version is None or version < 3):
                 try:
                     self._backup_before_v3()  # before anything touches an existing file
                 except RuntimeError:

@@ -124,7 +124,7 @@ def _v3_fields(
     for name, value in (("mission_id", mission_id), ("agent_id", agent_id), ("parent_task_id", parent_task_id)):
         if value is not None and (not isinstance(value, str) or not 0 < len(value) <= 128):
             raise TaskError(f"invalid {name}", kind="usage")
-    if role not in TASK_ROLES:
+    if not isinstance(role, str) or role not in TASK_ROLES:
         raise TaskError("invalid role", kind="usage")
     if task_key is not None:
         if mission_id is None:

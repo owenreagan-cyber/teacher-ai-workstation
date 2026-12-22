@@ -9,7 +9,7 @@ Safety rules (D-010, D-018, D-022):
   * This runs under pull_request. The script and prompt come from the base branch ("trusted" checkout),
     so a pull request cannot change the rules it is judged by before a person merges that change.
     That is NOT a defence against someone who can push a branch: they control the whole job and can
-    read the key, which unlocks the whole DeepSeek account. Cap its spend and rotate it if in doubt.
+    read the key, which unlocks the whole DeepSeek account. Use a key made only for this audit, keep the account balance small, and revoke the key if in doubt.
     For a manual run, "trusted" is the branch the run was started from.
   * This script runs none of the pull request's code: its head is fetched as data and diffed. (The workflow
     file that starts this script does come from the pull request; see above.)

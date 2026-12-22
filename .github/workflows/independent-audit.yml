@@ -9,7 +9,7 @@ name: Independent audit
 # an honest pull request (or an AI agent working on one) cannot change the rules it is judged by before a person
 # merges that change. It is NOT a defence against someone who can push a branch: that person controls this whole
 # job (the workflow file, the secret, the token, the comment), and so can anyone who can start a manual run. Keep
-# write access to people you trust, cap the key's spend at DeepSeek (it unlocks the whole account), rotate it if
+# write access to people you trust, use a key made only for this audit and keep the DeepSeek balance small (it unlocks the whole account), revoke it if
 # in doubt. For a manual run, "trusted" is the branch the run was started from.
 # A pull request with merge conflicts has no merge commit, so GitHub does not start this workflow for it.
 # One-time setup: add the repository secret DEEPSEEK_API_KEY. Optional repository variables: AUDIT_MODEL

@@ -59,7 +59,8 @@ _PACKET_BY_ID_SQL = """SELECT p.*, s.status AS status FROM approval_packets p
     WHERE p.approval_id = ?"""
 _PACKET_LIST_SQL = """SELECT p.*, s.status AS status FROM approval_packets p
     JOIN approval_status s ON s.approval_id = p.approval_id
-    WHERE (? IS NULL OR s.status = ?)
+    WHERE (? IS NULL OR CASE WHEN s.status IN ('PENDING','SUBMITTED','APPROVED') AND p.expires_at <= ?
+                             THEN 'EXPIRED' ELSE s.status END = ?)
     ORDER BY p.created_at DESC, p.approval_id LIMIT ? OFFSET ?"""
 
 
@@ -203,8 +204,8 @@ class ApprovalRepository:
         limit, offset = page(limit, offset)
         if status is not None:
             status = enum("status", status, {"PENDING", "SUBMITTED", "APPROVED", "REJECTED", "EXPIRED", "REVOKED", "CONSUMED"})
-        rows = self.db.query_all(_PACKET_LIST_SQL, (status, status, limit, offset))
-        now = self._now()
+        now = self._now()  # one instant for the filter and for effective_status
+        rows = self.db.query_all(_PACKET_LIST_SQL, (status, now, status, limit, offset))
         return {"ok": True, "approvals": [_approval_dict(r, now) for r in rows], "limit": limit, "offset": offset}
 
     @repository_method

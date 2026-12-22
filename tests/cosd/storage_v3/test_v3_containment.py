@@ -31,6 +31,24 @@ NEW_MODULES = (
     "approvals_storage",
     "reviews",
 )
+# Existing modules this PR also changed. They are held to the same bans as the new ones; the only
+# tokens allowed are ones the module already had, pinned by count so one more of them fails.
+MODIFIED_MODULES = ("storage", "tasks")
+PREEXISTING_TOKENS = {"tasks": {"TaskAudit": 3, "task_audit": 1, ".audit.record": 3}}
+ALL_SCANNED = NEW_MODULES + MODIFIED_MODULES
+# The only modules that may import each new module. Anything else importing one fails by name.
+ALLOWED_IMPORTERS = {
+    "canonical_json": {"repo_common", "tasks"},
+    "repo_common": {"projects", "agents", "missions", "dependencies", "approvals_storage", "reviews"},
+    "migrate_v3": {"storage"},
+    "completion": {"missions"},
+    "projects": set(),
+    "agents": set(),
+    "missions": set(),
+    "dependencies": set(),
+    "approvals_storage": set(),
+    "reviews": set(),
+}
 SQL_METHODS = {"execute", "executemany", "executescript", "query_one", "query_all"}
 SQL_WORDS = ("SELECT ", "INSERT ", "UPDATE ", "DELETE ", "CREATE ", "ALTER ", "DROP ", "PRAGMA ")
 
@@ -56,18 +74,23 @@ class SurfaceTests(V3Test):
         self.assertIn("tasks", expected["cli"])
         self.assertIn("tasks.create", expected["permissions"])
 
-    def test_nothing_outside_the_storage_layer_imports_the_new_modules(self):
-        names = [n for n in NEW_MODULES if n not in ("canonical_json", "repo_common", "migrate_v3")]
+    def test_only_the_expected_modules_import_each_new_module(self):
+        found: dict[str, set[str]] = {name: set() for name in NEW_MODULES}
         for path in sorted((ROOT / "cosd").rglob("*.py")):
-            rel = path.relative_to(ROOT / "cosd").as_posix()
-            if path.stem in NEW_MODULES:
+            if "__pycache__" in path.parts:
                 continue
+            rel = path.relative_to(ROOT / "cosd").as_posix()
+            stem = path.stem if path.parent == ROOT / "cosd" else rel  # a subpackage file is named by its path
             text = path.read_text(encoding="utf-8")
-            for name in names:
-                self.assertNotRegex(text, rf"\b(cosd\.|from \.+|import ){name}\b", f"{rel} reaches {name}")
+            for name in NEW_MODULES:
+                if stem != name and re.search(rf"\b(cosd\.|from \.+|import ){name}\b", text):
+                    found[name].add(stem)
+        for name in NEW_MODULES:
+            allowed = ALLOWED_IMPORTERS[name]
+            self.assertEqual(found[name], allowed, f"{name} is imported by {sorted(found[name])}, expected {sorted(allowed)}")
 
     def test_the_storage_layer_pulls_in_no_server_or_cli_code(self):
-        for name in NEW_MODULES:
+        for name in ALL_SCANNED:
             text = _path(name).read_text(encoding="utf-8")
             for banned in ("http.server", "BaseHTTPRequestHandler", "cosd.server", "cosd.cli", "argparse", "task_http", "execution_http"):
                 self.assertNotIn(banned, text, f"{name}.py mentions {banned}")
@@ -97,29 +120,47 @@ class SurfaceTests(V3Test):
             "import signal",
             "os.kill",
         )
-        for name in NEW_MODULES:
+        for name in ALL_SCANNED:
             text = _path(name).read_text(encoding="utf-8")
             for word in banned:
                 self.assertNotIn(word, text, f"{name}.py: {word}")
 
     def test_no_audit_jsonl_writer_was_added(self):
-        for name in NEW_MODULES:
+        for name in ALL_SCANNED:
             text = _path(name).read_text(encoding="utf-8")
+            pinned = PREEXISTING_TOKENS.get(name, {})
             for word in ("AuditLog", "TaskAudit", "cos.audit", "audit.jsonl", "task_audit", ".audit.record", "fcntl", "flock"):
-                self.assertNotIn(word, text, f"{name}.py: {word}")
+                self.assertEqual(text.count(word), pinned.get(word, 0), f"{name}.py: {word}")
 
     def test_server_cli_device_files_and_existing_tests_are_untouched(self):
+        import os
         import subprocess
 
         done = subprocess.run(
-            ["git", "diff", "--name-only", "origin/main...HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
+            ["git", "diff", "--name-status", "origin/main...HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
         )
-        out = done.stdout.split()
-        if done.returncode != 0 or not out:
-            self.skipTest("no usable origin/main in this checkout")
-        forbidden = {"cosd/server.py", "cosd/cli.py", "cosd/task_http.py", "cosd/execution_http.py", "cosd/devices/storage.py", "cosd/devices/permissions.py", "cosd/devices/http.py"}
-        self.assertEqual(sorted(forbidden & set(out)), [])
-        self.assertFalse([p for p in out if p.startswith(".claude/") or p.startswith("tests/cosd/execution/") or p.startswith("tests/cos/")], "no existing test or guard was edited")
+        if done.returncode != 0:
+            if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"):
+                self.fail(f"the base ref cannot be resolved in CI, so the containment guard would be vacuous: {done.stderr.strip()}")
+            self.skipTest("no usable origin/main in this local checkout")
+        changes = [line.split("\t") for line in done.stdout.splitlines() if line.strip()]
+        # an empty diff is the normal state on main after this branch merged; it has nothing to police
+        modified = {path for status, *paths in changes for path in paths[-1:] if status[0] != "A"}
+        self.assertEqual(
+            modified,
+            {"cosd/storage.py", "cosd/tasks.py"} & modified,
+            "only cosd/storage.py and cosd/tasks.py may be changed, and nothing may be deleted or renamed",
+        )
+        self.assertFalse([c for c in changes if c[0][0] in "DR"], "a file was deleted or renamed")
+        added = [c[-1] for c in changes if c[0][0] == "A"]
+        stray = [
+            path for path in added
+            if not (path.startswith("tests/cosd/storage_v3/") or (path.startswith("cosd/") and path.count("/") == 1))
+        ]
+        self.assertEqual(stray, [], "new files may only be cosd/*.py modules or tests/cosd/storage_v3/*")
+        for name in ("server", "cli", "task_http", "execution_http"):
+            self.assertNotIn(f"cosd/{name}.py", {c[-1] for c in changes})
+        self.assertFalse([c[-1] for c in changes if c[-1].startswith(("cosd/devices/", "cosd/execution/", ".claude/", ".github/"))])
 
 
 # ---------------------------------------------------------------------------------------------

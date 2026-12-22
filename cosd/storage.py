@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -19,6 +20,7 @@ LOG = logging.getLogger("cosd")
 SCHEMA_VERSION = 3
 DB_FILENAME = "tasks.sqlite3"
 BUSY_TIMEOUT_MS = 5000
+BACKUP_NAME_TRIES = 5
 
 _SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -131,7 +133,19 @@ def _chmod_db(path: Path) -> None:
 
 
 def _backup_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    """A collision-free backup suffix: UTC time with microseconds, pid and 4 random hex characters."""
+    now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    return f"{now}.{os.getpid()}.{secrets.token_hex(2)}"
+
+
+def _backup_version(path: Path) -> int:
+    """The schema version stored in a backup copy."""
+    conn = sqlite3.connect(str(path))
+    try:
+        row = conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+    finally:
+        conn.close()
+    return int(row[0]) if row else 0
 
 
 def _write_backup(src: sqlite3.Connection, dest: Path) -> None:
@@ -211,13 +225,24 @@ class TaskDatabase:
         return int(row["value"]) if row else None
 
     def _backup_before_v3(self) -> None:
-        """Write <db>.pre-v3.<UTC timestamp> before an existing database is first migrated to v3.
+        """Write <db>.pre-v3.<unique suffix> before an existing database is first migrated to v3.
 
-        If the backup cannot be written the migration does not run.
+        An existing file is never overwritten; a name collision gets a new name. If the backup cannot
+        be written the migration does not run. A copy taken after another process had already migrated
+        is not a pre-v3 backup, so it is removed (that process made its own before it migrated).
         """
-        dest = self._path.with_name(f"{self._path.name}.pre-v3.{_backup_stamp()}")
         try:
-            _write_backup(self._conn, dest)
+            for attempt in range(1, BACKUP_NAME_TRIES + 1):
+                dest = self._path.with_name(f"{self._path.name}.pre-v3.{_backup_stamp()}")
+                try:
+                    _write_backup(self._conn, dest)
+                    break
+                except FileExistsError:
+                    if attempt == BACKUP_NAME_TRIES:
+                        raise
+            if _backup_version(dest) >= 3:
+                dest.unlink()
+                return
         except (OSError, sqlite3.Error) as exc:
             raise RuntimeError(
                 f"pre-v3 backup failed ({type(exc).__name__}); database was not migrated"

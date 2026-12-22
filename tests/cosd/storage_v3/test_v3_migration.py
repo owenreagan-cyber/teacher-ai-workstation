@@ -378,10 +378,9 @@ class FailureInjectionTests(V3Test):
         auth, path, error = self._attempt(30)
         self.assertTrue(auth.denied)
         self.assertIsNotNone(error)
-        # The failed attempt already left its backup. A backup is never overwritten, so a retry inside
-        # the same second would (correctly) be refused; retry a moment later, as a real restart would.
-        with mock.patch.object(storage, "_backup_stamp", lambda: "20990101T000000Z"):
-            TaskDatabase(path=path).close()
+        # The failed attempt already left its backup. Every backup gets its own name, so an immediate
+        # retry (a restart inside the same second) goes through.
+        TaskDatabase(path=path).close()
         self.assertEqual(stored_version(path), "3")
         self.assertEqual(len(list(path.parent.glob("tasks.sqlite3.pre-v3.*"))), 2)
         self.assertTrue(_v3_objects() <= schema_objects(path))
@@ -461,7 +460,7 @@ class BackupTests(V3Test):
         backups = sorted(self.path.parent.glob("tasks.sqlite3.pre-v3.*"))
         self.assertEqual(len(backups), 1)
         backup = backups[0]
-        self.assertRegex(backup.name, r"^tasks\.sqlite3\.pre-v3\.\d{8}T\d{6}Z$")
+        self.assertRegex(backup.name, r"^tasks\.sqlite3\.pre-v3\.\d{8}T\d{12}Z\.\d+\.[0-9a-f]{4}$")
         self.assertEqual(oct(backup.stat().st_mode & 0o777), oct(0o600))
         conn = sqlite3.connect(f"file:{backup}?mode=ro", uri=True)
         try:

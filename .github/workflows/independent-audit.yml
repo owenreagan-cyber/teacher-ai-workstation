@@ -36,8 +36,9 @@ concurrency:
 jobs:
   audit:
     name: Independent audit
-    # same-repository branches only; fork pull requests get no secret under this event
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # same-repository branches only (forks and Dependabot get no secret under this event). This line is part of the
+    # pull request's own copy of the workflow, so it is a convenience, not a security control.
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

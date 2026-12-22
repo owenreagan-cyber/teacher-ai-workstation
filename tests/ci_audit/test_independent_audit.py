@@ -308,7 +308,7 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(code.count("    runs-on:"), 1)
         guards = [line for line in lines if line.startswith("if:")]
         self.assertEqual(guards, [
-            "if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository"
+            "if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')"
         ])
         self.assertEqual(code.count("secrets."), 1)
         # the audit logic comes from the base branch (or, for a manual run, the branch started from)

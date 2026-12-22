@@ -11,7 +11,8 @@ Safety rules (D-010, D-018, D-022):
     That is NOT a defence against someone who can push a branch: they control the whole job and can
     read the key, which unlocks the whole DeepSeek account. Cap its spend and rotate it if in doubt.
     For a manual run, "trusted" is the branch the run was started from.
-  * Nothing from the pull request is executed. Its head is fetched as data and diffed.
+  * This script runs none of the pull request's code: its head is fetched as data and diffed. (The workflow
+    file that starts this script does come from the pull request; see above.)
   * Fork pull requests are refused here too (reachable by a manual run); on the pull_request event the
     workflow's job-level if: already skips them.
   * Added lines are scanned for secret-shaped strings first. If any is found nothing is sent.

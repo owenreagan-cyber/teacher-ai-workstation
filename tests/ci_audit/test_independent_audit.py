@@ -28,6 +28,7 @@ class Fake:
         self.pr: dict = {}
         self.chat_replies: list[str] = []
         self.chat_status = 200
+        self.empty_models: set[str] = set()
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -63,6 +64,10 @@ class Fake:
                         self._send(fake.chat_status, {"error": "x"})
                         return
                     reply = fake.chat_replies.pop(0) if fake.chat_replies else "SAFE TO MERGE\n\nnothing found"
+                    if body.get("model") in fake.empty_models:
+                        self._send(200, {"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                                         "usage": {"completion_tokens": 16000, "completion_tokens_details": {"reasoning_tokens": 16000}}})
+                        return
                     self._send(200, {"choices": [{"message": {"content": reply}}]})
                 else:
                     comment = {"id": len(fake.comments) + 1, "body": body["body"], "user": {"type": "Bot"}}
@@ -224,6 +229,27 @@ class AuditTests(unittest.TestCase):
         self.assertIn("failed", body)
         self.assertIn("NO VERDICT", body.splitlines()[1])
         self.assertEqual(len(self.fake.chat_calls()), 3)
+
+    def test_an_empty_reasoning_answer_falls_back_and_says_so(self) -> None:
+        self.commit_pr({"app.py": "print('new')\n"})
+        self.fake.empty_models = {"deepseek-reasoner"}
+        done = self.audit(extra={"AUDIT_MODEL": "deepseek-reasoner"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        body = self.fake.comments[0]["body"]
+        self.assertIn("SAFE TO MERGE", body.splitlines()[1])
+        self.assertIn("finish_reason=length", body)
+        self.assertIn("answered by `deepseek-chat`", body)
+        models = [c["model"] for c in self.fake.chat_calls()]
+        self.assertEqual(models, ["deepseek-reasoner", "deepseek-chat"])
+
+    def test_empty_everywhere_is_no_verdict_with_the_cause(self) -> None:
+        self.commit_pr({"app.py": "print('new')\n"})
+        self.fake.empty_models = {"deepseek-reasoner", "deepseek-chat"}
+        done = self.audit(extra={"AUDIT_MODEL": "deepseek-reasoner"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        body = self.fake.comments[0]["body"]
+        self.assertIn("NO VERDICT", body.splitlines()[1])
+        self.assertIn("finish_reason=length", body)
 
     def test_a_missing_verdict_never_reads_as_safe(self) -> None:
         self.commit_pr({"app.py": "print('new')\n"})

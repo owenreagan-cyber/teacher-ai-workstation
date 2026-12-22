@@ -494,9 +494,15 @@ BEGIN SELECT RAISE(ABORT, 'task mission binding and contract are immutable'); EN
     ),
     (
         None,
-        "CREATE TRIGGER IF NOT EXISTS trg_tasks_mission_task_limit BEFORE INSERT ON tasks "
-        "WHEN NEW.mission_id IS NOT NULL AND (SELECT COUNT(*) FROM tasks WHERE mission_id = NEW.mission_id) >= 500 "
-        "BEGIN SELECT RAISE(ABORT, 'a mission holds at most 500 tasks'); END",
+        # The insert guard for mission membership: the size bound, and parent and child in one mission
+        # (two tasks with no mission match).
+        """CREATE TRIGGER IF NOT EXISTS trg_tasks_mission_task_limit BEFORE INSERT ON tasks
+BEGIN
+    SELECT RAISE(ABORT, 'a mission holds at most 500 tasks')
+    WHERE NEW.mission_id IS NOT NULL AND (SELECT COUNT(*) FROM tasks WHERE mission_id = NEW.mission_id) >= 500;
+    SELECT RAISE(ABORT, 'a parent task must belong to the same mission as its child')
+    WHERE EXISTS (SELECT 1 FROM tasks WHERE id = NEW.parent_task_id AND mission_id IS NOT NEW.mission_id);
+END""",
     ),
     (
         None,

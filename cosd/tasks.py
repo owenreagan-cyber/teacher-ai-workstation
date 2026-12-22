@@ -384,7 +384,7 @@ class TaskRegistry:
             parent = conn.execute("SELECT mission_id FROM tasks WHERE id = ?", (v3["parent_task_id"],)).fetchone()
             if not parent:
                 raise TaskError("parent task not found", kind="usage")
-            if mission_id is not None and parent["mission_id"] != mission_id:
+            if parent["mission_id"] != mission_id:  # both None (two legacy tasks) is a match
                 raise TaskError("parent task belongs to another mission", kind="usage")
 
     def get_task(self, task_id: str) -> dict[str, Any]:

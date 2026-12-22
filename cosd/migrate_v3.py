@@ -400,6 +400,9 @@ BEGIN SELECT RAISE(ABORT, 'invalid approval transition'); END""",
         None,
         """CREATE TRIGGER IF NOT EXISTS trg_approval_consumptions_requires_approved BEFORE INSERT ON approval_consumptions
 WHEN COALESCE((SELECT status FROM approval_status WHERE approval_id = NEW.approval_id), '') <> 'APPROVED'
+  OR typeof(NEW.consumed_at) <> 'text'
+  OR length(CAST(NEW.consumed_at AS BLOB)) <> 29  -- the repository's shape, so text order is time order
+  OR NEW.consumed_at NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]+00:00'
   OR COALESCE((SELECT expires_at FROM approval_packets WHERE approval_id = NEW.approval_id), '') <= NEW.consumed_at
 BEGIN SELECT RAISE(ABORT, 'approval is not consumable'); END""",
     ),

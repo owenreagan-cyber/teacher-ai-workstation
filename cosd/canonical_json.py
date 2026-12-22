@@ -2,6 +2,11 @@
 
 Every ``*_json`` value is written in one form, bounded in size, and hashed from that form, so equal
 content always has an equal hash whatever order the caller built it in.
+
+* Every object key must already be a string. ``json.dumps`` would turn ``1``, ``True`` and ``None``
+  into ``"1"``, ``"true"`` and ``"null"``, so different inputs would share one hash.
+* The input is walked iteratively before it is serialized, with a depth bound, a budget on visited
+  values (a shared reference counts every time it is visited) and cycle detection.
 """
 from __future__ import annotations
 
@@ -11,6 +16,7 @@ from typing import Any
 
 MAX_JSON_BYTES = 32_768
 MAX_JSON_DEPTH = 64  # far below SQLite's json_valid limit (1000); real data is a few levels deep
+MAX_JSON_NODES = 100_000  # a document of MAX_JSON_BYTES holds under 20,000 values
 
 
 class JsonError(ValueError):
@@ -30,11 +36,12 @@ def canonical_json(value: Any, *, name: str, kind: type = dict, max_bytes: int =
     if not isinstance(value, kind) or isinstance(value, bool):
         label = "object" if kind is dict else "array"
         raise JsonError("invalid_json", f"{name} must be a JSON {label}")
-    if _too_deep(value):
-        raise JsonError("invalid_json", f"{name} is nested more than {MAX_JSON_DEPTH} levels deep")
     try:
+        value = _checked_copy(value, name, max_bytes)
         text = json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=False, allow_nan=False)
         size = len(text.encode("utf-8"))
+    except JsonError:
+        raise
     except (TypeError, ValueError, RecursionError, OverflowError):
         raise JsonError("invalid_json", f"{name} is not valid JSON data") from None
     if size > max_bytes:
@@ -42,21 +49,58 @@ def canonical_json(value: Any, *, name: str, kind: type = dict, max_bytes: int =
     return text
 
 
-def _too_deep(value: Any) -> bool:
-    """Whether containers nest deeper than MAX_JSON_DEPTH. Iterative, so hostile depth cannot recurse."""
-    stack = [(value, 1)]
+def _string_key(key: Any, name: str) -> str:
+    if not isinstance(key, str):
+        raise JsonError("invalid_json", f"{name} has an object key that is not a string")
+    return str.__str__(key)
+
+
+def _checked_copy(value: Any, name: str, max_bytes: int) -> Any:
+    """A plain dict/list copy of ``value``, refusing anything the module docstring rules out.
+
+    Iterative, so hostile depth cannot recurse. ``chars`` stops a long string that is referenced many
+    times before ``json.dumps`` expands it; the factor of 4 leaves the exact byte check to the caller.
+    """
+    result: list[Any] = [None]
+    active: set[int] = set()  # ids of the containers on the path to the current value
+    nodes = chars = 0
+    stack: list[tuple[Any, Any, Any, int]] = [(value, result, 0, 1)]  # target None: leaving item
     while stack:
-        item, depth = stack.pop()
-        if isinstance(item, dict):
-            children = item.values()
-        elif isinstance(item, (list, tuple)):
-            children = item
-        else:
+        item, target, slot, depth = stack.pop()
+        if target is None:
+            active.discard(id(item))
             continue
-        if depth > MAX_JSON_DEPTH:
-            return True
-        stack.extend((child, depth + 1) for child in children)
-    return False
+        nodes += 1
+        if nodes > MAX_JSON_NODES:
+            raise JsonError("json_too_large", f"{name} holds more than {MAX_JSON_NODES} values")
+        if isinstance(item, str):
+            chars += len(item)
+            target[slot] = item
+        elif isinstance(item, (dict, list, tuple)):
+            if id(item) in active:
+                raise JsonError("invalid_json", f"{name} contains itself")
+            if depth > MAX_JSON_DEPTH:
+                raise JsonError("invalid_json", f"{name} is nested more than {MAX_JSON_DEPTH} levels deep")
+            if len(item) > MAX_JSON_NODES - nodes:  # before the children are queued
+                raise JsonError("json_too_large", f"{name} holds more than {MAX_JSON_NODES} values")
+            active.add(id(item))
+            stack.append((item, None, None, depth))
+            if isinstance(item, dict):
+                copy: Any = {}
+                for key, child in item.items():
+                    key = _string_key(key, name)
+                    chars += len(key)
+                    copy[key] = None
+                    stack.append((child, copy, key, depth + 1))
+            else:
+                copy = [None] * len(item)
+                stack.extend((child, copy, i, depth + 1) for i, child in enumerate(item))
+            target[slot] = copy
+        else:
+            target[slot] = item
+        if chars > 4 * max_bytes:
+            raise JsonError("json_too_large", f"{name} is larger than {max_bytes} bytes")
+    return result[0]
 
 
 def json_hash(canonical_text: str) -> str:

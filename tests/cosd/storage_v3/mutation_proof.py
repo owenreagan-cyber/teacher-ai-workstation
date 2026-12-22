@@ -52,6 +52,48 @@ def trigger_names() -> list[str]:
     return out
 
 
+def rewritten(old: str, new: str):
+    """V3_STEPS with one piece of SQL replaced; ``old`` must occur in exactly one step."""
+    assert sum(sql.count(old) for _, sql in migrate_v3.V3_STEPS) == 1, old
+    steps = tuple((guard, sql.replace(old, new)) for guard, sql in migrate_v3.V3_STEPS)
+    return mock.patch.object(migrate_v3, "V3_STEPS", steps)
+
+
+def audit_fix_mutations():
+    """The guards added for the PR 512 audit. Several live inside an older trigger, so removing the
+    whole trigger would not show that the new clause is tested."""
+    import importlib
+
+    from cosd import agents, storage
+
+    cj = importlib.import_module("cosd.canonical_json")
+
+    def one_second_stamp():
+        return storage.datetime.now(storage.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+    return [
+        ("agents CHECK on model_family", rewritten(
+            "CHECK(typeof(model_family) = 'text' AND length(model_family) BETWEEN 1 AND 64\n"
+            "        AND length(CAST(model_family AS BLOB)) = length(model_family) AND model_family NOT GLOB '*[^a-z0-9._-]*')",
+            "CHECK(length(trim(model_family)) BETWEEN 1 AND 120)")),
+        ("review trigger: same-mission clause", rewritten("IS NOT NEW.mission_id;", "IS NOT NEW.mission_id AND 0;")),
+        ("task insert trigger: parent-mission clause", rewritten(
+            "WHERE id = NEW.parent_task_id AND mission_id IS NOT NEW.mission_id", "WHERE 0")),
+        ("consumption trigger: consumed_at shape", rewritten(
+            "  OR typeof(NEW.consumed_at) <> 'text'\n"
+            "  OR length(CAST(NEW.consumed_at AS BLOB)) <> 29  -- the repository's shape, so text order is time order\n"
+            "  OR NEW.consumed_at NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]+00:00'\n",
+            "")),
+        ("transition trigger: approver actor", rewritten(
+            "AND NEW.actor_kind IN ('local_owner','device') AND length(trim(NEW.actor)) > 0", "")),
+        ("canonical_json: string-key check", mock.patch.object(cj, "_string_key", lambda key, name: str(key))),
+        ("canonical_json: node budget raised", mock.patch.object(cj, "MAX_JSON_NODES", 1_000_000)),
+        ("canonical_json: NFC normalization", mock.patch.object(cj, "_nfc", lambda text: text)),
+        ("agents: family normalization", mock.patch.object(agents, "normalize_family", lambda value: value)),
+        ("storage: one-second backup name", mock.patch.object(storage, "_backup_stamp", one_second_stamp)),
+    ]
+
+
 def report(label: str, failing: list[str]) -> bool:
     # the migration module's object-inventory tests fail for any removed object by construction, so only
     # failures in the integrity / lifecycle / containment / repository modules count as behavioural proof
@@ -106,6 +148,12 @@ def main() -> int:
             finally:
                 for e in extra:
                     e.stop()
+
+    print("\n== each audit-fix guard removed ==")
+    for label, patcher in audit_fix_mutations():
+        with patcher:
+            if not report(label, run_suite()):
+                missed.append(label)
 
     print("\n== migration written with executescript instead (test 4 must fail) ==")
 

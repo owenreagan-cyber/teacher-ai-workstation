@@ -254,7 +254,12 @@ class HostileInputTests(V3Test):
 
     def test_hostile_text_is_data(self):
         project = self.ok(self.projects.create_project(self.NASTY, description=self.NASTY, metadata={"k": self.NASTY}))["project"]
-        agent = self.make_agent(self.NASTY.replace(" ", "-")[:60], family=self.NASTY)
+        slug = self.NASTY.replace(" ", "-")[:60]
+        self.refused(  # a model family is a canonical id (D-010), so hostile text is refused there
+            self.agents.create_agent(slug=slug, display_name="n", role="implementer", provider="p", model="m", model_family=self.NASTY),
+            "invalid_field",
+        )
+        agent = self.make_agent(slug)
         mission = self.make_mission(title=self.NASTY, objective=self.NASTY, owner=self.NASTY, project_id=project["project_id"])
         task = self.make_task(mission["mission_id"], title=self.NASTY, task_key=self.NASTY[:60], agent_id=agent)
         self.ok(self.missions.record_evidence(task, self.NASTY[:60], summary=self.NASTY))

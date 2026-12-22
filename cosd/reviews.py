@@ -1,9 +1,9 @@
 """Reviews and findings. Storage only: no reviewer is started and no model is called.
 
 * D-010: the reviewer agent's ``model_family`` must differ from the implementer's, checked here when a
-  review is created and again by a database trigger (compared with strip + casefold; the trigger also
-  strips tab, newline and carriage return). A task with no assigned agent has an unknown family, so it
-  fails closed (``implementer_unknown``).
+  review is created and again by a database trigger. Families are stored as canonical ids (see
+  ``agents.normalize_family``; a CHECK refuses anything else), so the trigger compares them as they are.
+  A task with no assigned agent has an unknown family, so it fails closed (``implementer_unknown``).
 * A review moves PENDING -> IN_PROGRESS -> one decision (ACCEPTED, CHANGES_REQUESTED, REJECTED), or is
   CANCELLED from PENDING / IN_PROGRESS. A decided review never changes. Reviews and findings are never
   deleted. A finding is opened, then resolved exactly once.

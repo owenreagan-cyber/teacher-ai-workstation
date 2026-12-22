@@ -6,7 +6,9 @@ bounds what it may do. Nothing here starts a process or calls a model.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
+import unicodedata
 from typing import Any
 
 from .repo_common import (
@@ -27,6 +29,16 @@ from .repo_common import (
 AGENT_ROLES = frozenset({"coordinator", "implementer", "reviewer", "scanner", "general"})
 AGENT_STATUSES = frozenset({"enabled", "disabled", "unavailable"})
 DATA_CLASSES = frozenset({"public", "internal", "sensitive"})
+_MODEL_FAMILY = re.compile(r"[a-z0-9._-]{1,64}")  # the database CHECK holds the same rule
+
+
+def normalize_family(value: Any) -> str:
+    """The canonical family id (NFKC, stripped, casefolded). Anything else is refused, never repaired."""
+    if isinstance(value, str):
+        text = unicodedata.normalize("NFKC", value).strip().casefold()
+        if _MODEL_FAMILY.fullmatch(text):
+            return text
+    raise Refusal("invalid_field", "model_family must be 1 to 64 characters from a-z, 0-9, '.', '_' and '-'")
 
 
 def agent_dict(row) -> dict[str, Any]:
@@ -81,7 +93,7 @@ class AgentRepository:
         role = enum("role", role, AGENT_ROLES)
         provider = req_str("provider", provider, max_len=120)
         model = req_str("model", model, max_len=200)
-        model_family = req_str("model_family", model_family, max_len=120)
+        model_family = normalize_family(model_family)
         handler_kind = opt_str("handler_kind", handler_kind, max_len=64)
         status = enum("status", status, AGENT_STATUSES)
         max_concurrency = req_int("max_concurrency", max_concurrency, lo=1, hi=16)

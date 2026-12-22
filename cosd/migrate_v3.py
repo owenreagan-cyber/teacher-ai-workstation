@@ -50,7 +50,8 @@ V3_STEPS: tuple[tuple[str | None, str], ...] = (
     role TEXT NOT NULL CHECK(role IN ('coordinator','implementer','reviewer','scanner','general')),
     provider TEXT NOT NULL CHECK(length(provider) BETWEEN 1 AND 120),
     model TEXT NOT NULL CHECK(length(model) BETWEEN 1 AND 200),
-    model_family TEXT NOT NULL CHECK(length(trim(model_family)) BETWEEN 1 AND 120),
+    model_family TEXT NOT NULL CHECK(typeof(model_family) = 'text' AND length(model_family) BETWEEN 1 AND 64
+        AND length(CAST(model_family AS BLOB)) = length(model_family) AND model_family NOT GLOB '*[^a-z0-9._-]*'),
     handler_kind TEXT,
     status TEXT NOT NULL DEFAULT 'enabled' CHECK(status IN ('enabled','disabled','unavailable')),
     capabilities_json TEXT NOT NULL DEFAULT '[]'
@@ -528,13 +529,16 @@ BEGIN SELECT RAISE(ABORT, 'a dependency may not create a cycle'); END""",
     (
         None,
         """CREATE TRIGGER IF NOT EXISTS trg_reviews_family_separation BEFORE INSERT ON reviews
-WHEN (SELECT lower(trim(a.model_family, ' ' || char(9) || char(10) || char(13)))
-        FROM tasks t JOIN agents a ON a.agent_id = t.agent_id WHERE t.id = NEW.subject_task_id) IS NULL
-  OR (SELECT lower(trim(a.model_family, ' ' || char(9) || char(10) || char(13)))
-        FROM tasks t JOIN agents a ON a.agent_id = t.agent_id WHERE t.id = NEW.subject_task_id)
-   = (SELECT lower(trim(a.model_family, ' ' || char(9) || char(10) || char(13)))
-        FROM agents a WHERE a.agent_id = NEW.reviewer_agent_id)
-BEGIN SELECT RAISE(ABORT, 'the reviewer must come from a different model family than the implementer'); END""",
+BEGIN
+    SELECT RAISE(ABORT, 'the reviewer must come from a different model family than the implementer')
+    WHERE (SELECT a.model_family
+             FROM tasks t JOIN agents a ON a.agent_id = t.agent_id WHERE t.id = NEW.subject_task_id) IS NULL
+       OR (SELECT a.model_family
+             FROM tasks t JOIN agents a ON a.agent_id = t.agent_id WHERE t.id = NEW.subject_task_id)
+        = (SELECT a.model_family FROM agents a WHERE a.agent_id = NEW.reviewer_agent_id);
+    SELECT RAISE(ABORT, 'a review belongs to the mission of its subject task')
+    WHERE (SELECT mission_id FROM tasks WHERE id = NEW.subject_task_id) IS NOT NEW.mission_id;
+END""",
     ),
     (
         None,

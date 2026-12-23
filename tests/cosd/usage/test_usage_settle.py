@@ -48,6 +48,25 @@ class SettleTests(UsageTest):
                 )
         self.assertEqual(self.totals(other)["settled_cost_microusd"], 0)
 
+    def test_the_database_itself_refuses_a_second_close_of_one_reservation(self):
+        """The unique index, not only the repository check, is what makes "exactly once" true."""
+        import sqlite3
+
+        res = self.reservation()
+        sql = (
+            "INSERT INTO usage_ledger(entry_id, kind, reservation_id, mission_id, agent_slug, provider, model,"
+            " billing_mode, tokens_in, tokens_out, cost_microusd, cost_confidence, elapsed_seconds, created_at)"
+            " VALUES (?, ?, ?, ?, 'a', 'p', 'm', 'api', 0, 0, 0, 'measured', 0, '2026-12-23T12:00:00.000+00:00')"
+        )
+        with self.db.transaction() as conn:
+            conn.execute(sql, ("close-1", "settlement", res["entry_id"], self.mid))
+        for entry, kind in (("close-2", "settlement"), ("close-3", "release")):
+            with self.subTest(second=kind):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    with self.db.transaction() as conn:
+                        conn.execute(sql, (entry, kind, res["entry_id"], self.mid))
+        self.assertEqual(self.count("usage_ledger"), 2)
+
     def test_totals_come_from_the_rows_and_settling_does_not_double_count(self):
         """Required test 7."""
         a = self.reservation(worst_case_tokens_in=1_000_000, worst_case_tokens_out=1_000_000)
@@ -85,6 +104,22 @@ class SettleTests(UsageTest):
         self.assertEqual(self.totals(self.mid)["settled_tokens"], 10_000)
         under = self.reservation()
         self.assertFalse(self.ok(self.usage.settle(under["entry_id"], 1, tokens_in=1, tokens_out=1))["overrun"])
+
+    def test_each_kind_of_overrun_is_flagged_on_its_own(self):
+        """Tokens alone, time alone and cost alone each count, even when the other two are within bounds."""
+        local = self.mission_with_limits("local")
+        cases = {
+            "tokens only": dict(elapsed=1, tokens_in=900, tokens_out=900),
+            "time only": dict(elapsed=500, tokens_in=1, tokens_out=1),
+        }
+        for label, c in cases.items():
+            with self.subTest(label):
+                res = self.ok(self.reserve(local, billing_mode="local", worst_case_tokens_in=500, worst_case_tokens_out=500, worst_case_seconds=60))["reservation"]
+                out = self.ok(self.usage.settle(res["entry_id"], c["elapsed"], tokens_in=c["tokens_in"], tokens_out=c["tokens_out"]))
+                self.assertTrue(out["overrun"], label)
+        within = self.ok(self.reserve(local, billing_mode="local", worst_case_tokens_in=500, worst_case_tokens_out=500, worst_case_seconds=60))["reservation"]
+        self.assertFalse(self.ok(self.usage.settle(within["entry_id"], 60, tokens_in=500, tokens_out=500))["overrun"])
+        self.assertEqual(self.totals(local)["overruns"], 2)
 
     def test_an_api_call_that_reports_nothing_is_charged_its_worst_case(self):
         res = self.reservation(worst_case_tokens_in=1000, worst_case_tokens_out=1000)

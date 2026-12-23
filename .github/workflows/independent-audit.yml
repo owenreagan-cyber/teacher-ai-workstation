@@ -1,14 +1,22 @@
 name: Independent audit
 
 # An advisory review of every pull request by a model from a different vendor (D-010).
-# Runs under pull_request_target on purpose: the workflow, the script and the audit prompt all come from
-# the base branch, so a pull request cannot change how it is audited or read the key. The pull request's
-# head is fetched as data and diffed; nothing from it is executed.
+# Runs under pull_request, not pull_request_target: GitHub's default policy blocks pull_request_target in
+# public repositories, which makes a run fail at startup. Under pull_request a branch of this repository gets
+# the secret and a commenting token; a pull request from a fork gets neither, so fork runs are skipped here
+# and refused again by the script.
+# What the "trusted" checkout does and does not do: the audit script and prompt are read from the base branch, so
+# an honest pull request (or an AI agent working on one) cannot change the rules it is judged by before a person
+# merges that change. It is NOT a defence against someone who can push a branch: that person controls this whole
+# job (the workflow file, the secret, the token, the comment), and so can anyone who can start a manual run. Keep
+# write access to people you trust, use a key made only for this audit and keep the DeepSeek balance small (it unlocks the whole account), revoke it if
+# in doubt. For a manual run, "trusted" is the branch the run was started from.
+# A pull request with merge conflicts has no merge commit, so GitHub does not start this workflow for it.
 # One-time setup: add the repository secret DEEPSEEK_API_KEY. Optional repository variables: AUDIT_MODEL
 # (default deepseek-flash) and AUDIT_BASE_URL (default https://api.deepseek.com).
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -28,15 +36,25 @@ concurrency:
 jobs:
   audit:
     name: Independent audit
+    # same-repository branches only (forks and Dependabot get no secret under this event). This line is part of the
+    # pull request's own copy of the workflow, so it is a convenience, not a security control.
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout (base branch only)
+      - name: Checkout the pull request (data only)
         uses: actions/checkout@v4
         with:
-          # A manual run from a branch uses that branch's script (the owner starts it); pull request runs never do.
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.repository.default_branch }}
+          # A manual run uses the branch it was started from; a pull request run uses its merge commit.
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.sha }}
           fetch-depth: 0
+
+      - name: Checkout the audit script and prompt (base branch)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.repository.default_branch }}
+          # a folder name a pull request cannot predict or pre-plant files in
+          path: .audit-trusted-${{ github.run_id }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -50,4 +68,5 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           AUDIT_MODEL: ${{ vars.AUDIT_MODEL }}
           AUDIT_BASE_URL: ${{ vars.AUDIT_BASE_URL }}
-        run: python3 .github/scripts/independent_audit.py
+          AUDIT_PROMPT: .audit-trusted-${{ github.run_id }}/.github/audit/independent-audit-prompt.md
+        run: python3 -P .audit-trusted-${{ github.run_id }}/.github/scripts/independent_audit.py

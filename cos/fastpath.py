@@ -29,6 +29,12 @@ cos appends numbered sources. If the model is unavailable the answer is the raw
 results list instead, still marked fast path (no model). A typed search whose
 words are about Owen's files, mail, or calendar ("search my calendar") is not a
 web search: it goes to the router, and those never reach web search.
+
+Reading a page (web.fetch) is matched the same way: the whole trimmed message must be "read
+<https address>" (or "open" / "fetch", optionally "the page"). The address goes to web.fetch exactly
+as typed with url_source "typed". The page must be on a site Owen approved (cos sites approve);
+for any other site nothing is contacted and the answer says how to approve it. The answer is the
+page title and the start of its text, with no model call; links in the page are never followed.
 """
 from __future__ import annotations
 
@@ -216,6 +222,18 @@ def match_search(question: str) -> str | None:
     return q or None
 
 
+FETCH_TOOL = "web.fetch"
+FETCH_RE = re.compile(r"(?:read|open|fetch)[ \t]+(?:the[ \t]+page[ \t]+)?(?P<u>https://[^\s\x00-\x1f\x7f]+)",
+                      re.IGNORECASE)
+FETCH_SHOW_CHARS = 1500
+
+
+def match_fetch(question: str) -> str | None:
+    """The web address if the whole message is "read <https address>", else None."""
+    m = FETCH_RE.fullmatch(question.strip())
+    return m.group("u") if m else None
+
+
 # Questions about Owen's files, mail, and calendar never reach web search, even typed as
 # "search …" ("search my calendar", "search my files for the field trip form"). Only rules that
 # name his own data count: "search ny rangers schedule" is still a web search.
@@ -276,6 +294,9 @@ class FastPath:
     def answer(self, question: str, mode: str = "ask") -> AgentResult | None:
         """Return a fast-path answer, None if the question does not match, or raise Stopped.
         The result carries the router label (cos/intent.py) of what it answered."""
+        address = match_fetch(question)
+        if address is not None:
+            return _labeled(self.fetch(question, address, mode), "web_lookup")
         query = match_search(question)
         if query is not None and not local_only(query):
             return _labeled(self.search(question, query, mode), "web_lookup")
@@ -335,6 +356,45 @@ class FastPath:
                 else _fmt_social(question))
         close("answer", tools_used=[], chars=len(text))
         return AgentResult(text, [], None, fast_path=True)
+
+    def fetch(self, question: str, address: str, mode: str) -> AgentResult:
+        """Read one page from an approved site, from a web address Owen typed. No model call."""
+        started = time.monotonic()
+        self.audit("request", mode=mode, path="fast_path", intent="web_fetch",
+                   prompt=text_digest(question), tools_offered=[FETCH_TOOL], query_source="typed")
+
+        def done(text, used, **extras):
+            self.audit("answer", path="fast_path", intent="web_fetch", model_ms=0, tool_ms=0,
+                       total_ms=int((time.monotonic() - started) * 1000), tools_used=used, chars=len(text))
+            res = AgentResult(text, used, None, fast_path=True)
+            res.extras.update(extras)
+            return res
+
+        args = {"url": address, "url_source": "typed"}
+        decision = self.gate.decide(FETCH_TOOL, args, subject="fast_path")
+        tool = self.registry.get(FETCH_TOOL)
+        if not decision.allowed or tool is None:
+            if decision.rule == "kill_switch":
+                self.audit("request_stopped", path="fast_path", intent="web_fetch", reason="kill_switch")
+                raise Stopped("kill switch is set")
+            return done(f"I can't read pages right now ({decision.reason}).", [])
+        result = run_tool(tool, args, decision, audit=self.audit)
+        if self.gate.kill_switch.is_set():
+            self.audit("request_stopped", path="fast_path", intent="web_fetch", reason="kill_switch")
+            raise Stopped("kill switch was set during the page read")
+        if result.get("approval_needed"):
+            host = result["host"]
+            return done(f"{host} is not an approved site yet, so I haven't contacted it. To allow it, "
+                        f"run: cos sites approve {host}\nThen ask again. Approvals are one site at a "
+                        "time, and you can remove one any time with cos sites revoke.",
+                        [tool.name], approval_needed=host)
+        if "error" in result:
+            return done(f"{result['error']}", [tool.name])
+        shown = result["text"][:FETCH_SHOW_CHARS].rstrip()
+        more = "…" if len(result["text"]) > FETCH_SHOW_CHARS or result.get("truncated") else ""
+        title = f"{result['title']}\n" if result.get("title") else ""
+        return done(f"{title}{shown}{more}\n\nRead from {result['host']} (only that page; no links followed).",
+                    [tool.name])
 
     def search(self, question: str, query: str, mode: str, source: str = QUERY_SOURCE) -> AgentResult:
         """One web search. source "typed": Owen's "search …" command, exactly as typed (fast path).

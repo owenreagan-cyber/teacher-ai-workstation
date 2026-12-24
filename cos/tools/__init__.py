@@ -1,4 +1,4 @@
-"""M1 tools. All read-only (side_effect "none"). web.search is also fast_path_only.
+"""M1 tools. All read-only (side_effect "none"). web.search and web.fetch are also fast_path_only.
 
 Tools receive a ToolContext so tests can inject a clock, a command runner,
 an HTTP function, and paths. build_registry() registers every M1 tool.
@@ -44,13 +44,14 @@ class ToolContext:
     audit: Callable | None = None
     eventkit_app: Path | None = None
     loaded_models: Callable[[], list[str]] | None = None
+    page: Callable | None = None  # web.fetch page reader (tests, fixture mode); default is egress.request_approved
 
 
 def build_registry(ctx: ToolContext) -> Registry:
-    from cos.tools import calendar, commute, mac_status, reminders, status_scripts, time_tool, weather, web_search
+    from cos.tools import calendar, commute, mac_status, reminders, status_scripts, time_tool, weather, web_fetch, web_search
 
     registry = Registry()
-    for module in (time_tool, weather, commute, mac_status, calendar, reminders, web_search):
+    for module in (time_tool, weather, commute, mac_status, calendar, reminders, web_search, web_fetch):
         for tool in module.tools(ctx):
             registry.register(tool)
     for tool in status_scripts.tools(ctx, on_disabled=registry.disable):

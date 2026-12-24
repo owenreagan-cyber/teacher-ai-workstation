@@ -162,7 +162,10 @@ class FixtureModeTests(EnvMixin, StateDirTest):
     def test_tools_read_fixtures_without_subprocess_or_network(self):
         rt = cli.build_runtime()
         self.assertEqual(rt.config.fixture_dir, FIXTURES.resolve())
-        typed = {"web.search": {"query": "test query", "query_source": "typed"}}
+        from cos.approved_sites import ApprovedSites
+        ApprovedSites(rt.config.state_dir).approve("example.test")
+        typed = {"web.search": {"query": "test query", "query_source": "typed"},
+                 "web.fetch": {"url": "https://example.test/page", "url_source": "typed"}}
         results = {t.name: t.func(typed.get(t.name, {})) for t in rt.registry.all()}
         self.assertEqual(results["time.now"]["time"], "2:30 PM")
         self.assertEqual(results["time.now"]["display"], "Thursday, October 1, 2026")
@@ -180,6 +183,8 @@ class FixtureModeTests(EnvMixin, StateDirTest):
         self.assertIn("test-model-a", results["status.local_llm"]["output"])
         self.assertEqual([r["title"] for r in results["web.search"]["results"]][1:],
                          ["Test Result B", "Test Result C", "Test Result D", "Test Result E"])
+        self.assertEqual((results["web.fetch"]["title"], results["web.fetch"]["text"]),
+                         ("Test Page", "Test Headline\nTest paragraph one."))
         for name, result in results.items():
             self.assertNotIn("error", result, name)
         self.assertEqual(self.recorder.calls, [])

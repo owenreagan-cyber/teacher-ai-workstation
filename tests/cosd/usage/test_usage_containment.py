@@ -31,6 +31,10 @@ def _path(name: str) -> Path:
     return ROOT / "cosd" / f"{name}.py"
 
 
+# The merge commit that brought the S3b-1 slice (limits and usage ledger storage) into main. Pinned so the check never depends on which branch runs it.
+SLICE_MERGE = "5c9ecacc0a73e6db1631072fe2d65f857ea07c32"
+
+
 class SurfaceTests(unittest.TestCase):
     def test_routes_cli_and_permissions_match_the_baseline_snapshot(self):
         expected = json.loads((HERE.parent / "storage_v3" / "surface_baseline.json").read_text(encoding="utf-8"))
@@ -54,9 +58,17 @@ class SurfaceTests(unittest.TestCase):
     def test_existing_files_the_slice_must_not_touch_are_unchanged(self):
         import subprocess
 
-        done = subprocess.run(["git", "diff", "--name-status", "origin/main...HEAD"], cwd=ROOT, capture_output=True, text=True, check=False)
+        # This check describes the S3b-1 slice (limits and usage ledger storage), so it reads that slice's own merge commit (first parent to merge),
+        # not the current branch. Comparing with origin/main made every later pull request fail it.
+        done = subprocess.run(
+            ["git", "diff", "--name-status", f"{SLICE_MERGE}^1", SLICE_MERGE], cwd=ROOT, capture_output=True, text=True, check=False
+        )
         if done.returncode != 0:
-            self.skipTest("no origin/main to compare with")
+            import os
+
+            if os.environ.get("CI"):
+                self.fail("git diff failed in CI: the guard would pass vacuously")
+            self.skipTest("the slice merge commit is not in this clone")
         changes = [line.split("\t") for line in done.stdout.splitlines() if line]
         touched = {c[-1] for c in changes}
         for name in ("server", "cli", "task_http", "execution_http", "storage", "tasks"):

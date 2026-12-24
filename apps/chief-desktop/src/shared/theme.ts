@@ -199,14 +199,17 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n
 
 // The page glow is painted over the background at full strength at its center (see styles.css), so
 // that mix is the worst backdrop text on the page can sit on.
-function worstBackdrop(t: Theme): string {
-  return mix(t.bg, t.glow, t.glowStrength);
+// Every point along the glow, from the plain background to its full-strength center.
+function glowSamples(t: Theme): string[] {
+  const out: string[] = [];
+  for (let i = 0; i <= 10; i++) out.push(mix(t.bg, t.glow, (t.glowStrength * i) / 10));
+  return out;
 }
 
 function cleanName(v: unknown, fallback: string): string {
   if (typeof v !== "string") return fallback;
   // Printable characters only: no control or bidi-override characters in a name shown in the UI.
-  const name = v.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, "").trim().slice(0, 32);
+  const name = v.replace(/[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu, "").trim().slice(0, 32);
   return name || fallback;
 }
 
@@ -248,7 +251,7 @@ export function validateTheme(input: Theme): ValidatedTheme {
     return { theme: { ...base, name: `${t.name.slice(0, 18)} (standard colors)`, radius: t.radius, textScale: t.textScale, density: t.density }, fixes: [...fixes, why] };
   };
 
-  const backdrops = [t.bg, t.surface, worstBackdrop(t)];
+  const backdrops = [t.surface, ...glowSamples(t)];
   const ink = readableOn(t.ink, backdrops, t.mode, MIN_TEXT_CONTRAST);
   const muted = readableOn(t.muted, backdrops, t.mode, MIN_TEXT_CONTRAST);
   if (ink === null || muted === null) return fallback("Those colors cannot be made readable together, so the standard colors are used.");
@@ -291,7 +294,7 @@ export function validateTheme(input: Theme): ValidatedTheme {
 
 // The checks the Theme panel shows ("Checked before you saw it").
 export function checkTheme(t: Theme): { label: string; ok: boolean }[] {
-  const back = [t.bg, t.surface, worstBackdrop(t)];
+  const back = [t.surface, ...glowSamples(t)];
   const textBack = [...back, t.accentSoft, t.warnSoft];
   const minInk = Math.min(...textBack.map((b) => contrast(t.ink, b)));
   const minMuted = Math.min(...textBack.map((b) => contrast(t.muted, b)));
@@ -393,4 +396,9 @@ export function sanitizeThemeState(raw: unknown): ThemeState {
   const active = typeof a === "object" && a !== null && !Array.isArray(a) && (a.mode === "dark" || a.mode === "light") ? sanitizeTheme(a).theme : null;
   const saved = Array.isArray(r.saved) ? r.saved.slice(0, MAX_SAVED_THEMES).map((x) => sanitizeTheme(x).theme) : [];
   return { active, saved };
+}
+
+// Same theme means same values, not just the same name or key order.
+export function sameTheme(a: Theme, b: Theme): boolean {
+  return a.name === b.name && a.mode === b.mode && COLOR_KEYS.every((k) => a[k] === b[k]) && a.glowStrength === b.glowStrength && a.radius === b.radius && a.textScale === b.textScale && a.density === b.density;
 }

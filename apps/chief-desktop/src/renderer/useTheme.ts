@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { type Theme, type ThemeMode, type ThemeState, defaultThemeState, MAX_SAVED_THEMES, modeCounterpart, themeCssVars, validateTheme } from "../shared/theme";
+import { type Theme, type ThemeMode, type ThemeState, defaultThemeState, MAX_SAVED_THEMES, modeCounterpart, sameTheme, themeCssVars, validateTheme } from "../shared/theme";
 import { createThemeSaver, type ThemeBridge } from "./theme-saver";
 
 export const PREVIEW_SECONDS = 10;
@@ -28,6 +28,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [loaded, setLoaded] = useState(false); // the first read is done (no flash of the wrong theme)
   const live = useRef(false); // a preview is on screen
   const saver = useMemo(
     () =>
@@ -40,7 +41,6 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
       }),
     [bridge, root],
   );
-  const persist = saver.save;
 
   const clearTimer = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -48,7 +48,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
   };
 
   useEffect(() => {
-    void saver.load();
+    void saver.load().finally(() => setLoaded(true));
     return clearTimer;
   }, [saver]);
 
@@ -78,9 +78,8 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
     live.current = false;
     const kept = preview.theme;
     setPreview(null);
-    const rest = saver.current().saved.filter((x) => x.name !== kept.name);
-    persist({ active: kept, saved: [kept, ...rest].slice(0, MAX_SAVED_THEMES) });
-  }, [preview, persist]);
+    void saver.update((cur) => ({ active: kept, saved: [kept, ...cur.saved.filter((x) => !sameTheme(x, kept))].slice(0, MAX_SAVED_THEMES) }));
+  }, [preview, saver]);
 
   // The Light/Dark switch works without the AI and applies at once.
   const setMode = useCallback(
@@ -88,17 +87,17 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
       clearTimer();
       live.current = false;
       setPreview(null);
-      persist({ ...saver.current(), active: validateTheme(modeCounterpart(saver.current().active, mode)).theme });
+      void saver.update((cur) => ({ ...cur, active: validateTheme(modeCounterpart(cur.active, mode)).theme }));
     },
-    [persist],
+    [saver],
   );
 
   const reset = useCallback(() => {
     clearTimer();
     live.current = false;
     setPreview(null);
-    persist({ ...saver.current(), active: null });
-  }, [persist]);
+    void saver.update((cur) => ({ ...cur, active: null }));
+  }, [saver]);
 
-  return { state, preview, error, startPreview, keep, undo, setMode, reset };
+  return { state, preview, error, loaded, startPreview, keep, undo, setMode, reset };
 }

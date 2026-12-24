@@ -11,10 +11,18 @@ export function themePath(getPath: App["getPath"]): string {
   return path.join(getPath("userData"), "theme.json");
 }
 
-// Anything unreadable or odd falls back to the default look; stored values are re-checked on load.
+// No file yet or a damaged file means the default look (it is only a preference). A file that
+// cannot be read at all (permissions, a folder in its place) is an error the app tells you about.
 export function loadTheme(getPath: App["getPath"]): ThemeState {
+  let text: string;
   try {
-    return sanitizeThemeState(JSON.parse(fs.readFileSync(themePath(getPath), "utf-8")));
+    text = fs.readFileSync(themePath(getPath), "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return defaultThemeState();
+    throw err;
+  }
+  try {
+    return sanitizeThemeState(JSON.parse(text));
   } catch {
     return defaultThemeState();
   }
@@ -25,8 +33,18 @@ export function saveTheme(getPath: App["getPath"], state: unknown): ThemeState {
   const file = themePath(getPath);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${++counter}.tmp`; // unique per save, so racing saves cannot clobber each other
-  fs.rmSync(tmp, { force: true }); // never write through a leftover file or link
-  fs.writeFileSync(tmp, JSON.stringify(clean, null, 2), { mode: 0o600, flag: "wx" });
-  fs.renameSync(tmp, file);
+  try {
+    const fd = fs.openSync(tmp, "wx", 0o600);
+    try {
+      fs.writeSync(fd, JSON.stringify(clean, null, 2));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
   return clean;
 }

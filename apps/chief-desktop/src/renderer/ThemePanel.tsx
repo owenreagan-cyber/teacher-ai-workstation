@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { checkTheme, parseThemeIntent, PRESETS, type Theme, type ThemeMode } from "../shared/theme";
+import { checkTheme, parseThemeIntent, PRESETS, sameTheme, type Theme, type ThemeMode } from "../shared/theme";
 import { PREVIEW_SECONDS, type Preview } from "./useTheme";
 
 const CHIPS = ["Make it warmer", "Calmer, less glow", "Bigger text", "High contrast"];
@@ -35,7 +35,7 @@ export function ThemePanel({ active, saved, preview, error, onPreview, onKeep, o
   };
 
   const shown = preview?.theme ?? active;
-  const presetList = [PRESETS.midnight, PRESETS["warm-dusk"], PRESETS["school-light"], PRESETS["warm-light"], PRESETS["high-contrast"], ...saved.filter((s) => !Object.values(PRESETS).some((p) => JSON.stringify(p) === JSON.stringify(s)))];
+  const presetList = [PRESETS.midnight, PRESETS["warm-dusk"], PRESETS["school-light"], PRESETS["warm-light"], PRESETS["high-contrast"], ...saved.filter((s) => !Object.values(PRESETS).some((p) => sameTheme(p, s)))];
 
   return (
     <section aria-label="Theme" className="no-drag absolute right-4 top-[48px] z-20 max-h-[calc(100vh-64px)] w-[360px] overflow-y-auto rounded-[var(--radius-card,18px)] border border-line bg-surface p-4 shadow-xl">

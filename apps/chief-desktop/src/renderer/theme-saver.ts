@@ -7,53 +7,63 @@ export type ThemeBridge = {
 
 type Hooks = { show(state: ThemeState): void; error(message: string | null): void };
 
-// Keeps the wanted theme state, saves it one request at a time in order, and ignores a slow reply
-// to an older action, so quick clicks can never leave the screen and the saved file disagreeing.
+// Keeps the wanted theme state and saves changes one at a time, in order. A change is described as
+// a function of the current state and runs only after the first read from disk has finished, so a
+// click that lands early can never overwrite the saved themes it has not seen yet.
 export function createThemeSaver(bridge: ThemeBridge, hooks: Hooks) {
   let wanted: ThemeState = defaultThemeState();
   let confirmed: ThemeState = wanted;
   let seq = 0;
+  let ready: Promise<void> = Promise.resolve();
   let queue: Promise<void> = Promise.resolve();
+
+  const show = (state: ThemeState) => {
+    try {
+      hooks.show(state);
+    } catch {
+      /* a failing display hook must not stop a save */
+    }
+  };
 
   return {
     current: () => wanted,
-    async load(): Promise<void> {
-      const startedAt = seq;
-      try {
-        const res = await bridge.themeGet();
-        if (seq !== startedAt) return; // the person already changed something
-        wanted = confirmed = res.state;
-        hooks.show(wanted);
-      } catch {
-        if (seq === startedAt) hooks.error("Could not read your saved theme. Using the default look.");
-      }
-    },
-    save(next: ThemeState): Promise<void> {
-      const mine = ++seq;
-      wanted = next;
-      try {
-        hooks.show(next);
-      } catch {
-        /* a failing display hook must not stop the save */
-      }
-      queue = queue.then(async () => {
+    load(): Promise<void> {
+      ready = (async () => {
         try {
-          const res = await bridge.themeSet(next);
-          confirmed = res.state;
-          if (mine === seq) {
-            wanted = res.state;
-            hooks.show(res.state);
-            hooks.error(null);
-          }
+          const res = await bridge.themeGet();
+          wanted = confirmed = res.state;
+          show(wanted);
         } catch {
-          if (mine === seq) {
-            wanted = confirmed;
-            hooks.show(confirmed);
-            hooks.error("Could not save the theme. The look is back to what it was.");
-          }
+          hooks.error("Could not read your saved theme. Using the default look.");
         }
-      });
-      queue = queue.catch(() => {}); // a throwing hook must never block later saves
+      })();
+      return ready;
+    },
+    update(change: (current: ThemeState) => ThemeState): Promise<void> {
+      const mine = ++seq;
+      queue = queue
+        .then(async () => {
+          await ready;
+          const next = change(wanted);
+          wanted = next;
+          show(next);
+          try {
+            const res = await bridge.themeSet(next);
+            confirmed = res.state;
+            if (mine === seq) {
+              wanted = res.state;
+              show(res.state);
+              hooks.error(null);
+            }
+          } catch {
+            if (mine === seq) {
+              wanted = confirmed;
+              show(confirmed);
+              hooks.error("Could not save the theme. The look is back to what it was.");
+            }
+          }
+        })
+        .catch(() => {}); // a throwing hook must never block later saves
       return queue;
     },
   };

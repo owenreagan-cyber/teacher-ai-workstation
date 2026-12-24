@@ -43,6 +43,11 @@ export function App() {
   const [now, setNow] = useState(() => new Date());
   const [themeOpen, setThemeOpen] = useState(false);
   const theme = useTheme(window.chief);
+  // Both ways of closing the panel (its button and the header Theme button) undo a live preview.
+  const closeTheme = () => {
+    theme.undo();
+    setThemeOpen(false);
+  };
 
   const feedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -301,7 +306,7 @@ export function App() {
   }
 
   return (
-    <div className="flex h-full bg-bg text-ink">
+    <div className={`chief-glow flex h-full bg-bg text-ink ${theme.loaded ? "" : "invisible"}`}>
       <Rail collapsed={collapsed} active={activePage} dot={dot} stopped={stopped} onPage={goTo} onKillSwitch={() => void toggleKillSwitch()} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="drag relative flex min-h-[56px] shrink-0 items-center justify-end gap-2 border-b border-line px-4">
@@ -309,7 +314,7 @@ export function App() {
           <button
             type="button"
             aria-expanded={themeOpen}
-            onClick={() => setThemeOpen((o) => !o)}
+            onClick={() => (themeOpen ? closeTheme() : setThemeOpen(true))}
             className="no-drag min-h-[44px] rounded-full border border-line px-4 text-ink hover:bg-accent-soft"
           >
             Theme
@@ -325,10 +330,7 @@ export function App() {
               onKeep={theme.keep}
               onUndo={theme.undo}
               onReset={theme.reset}
-              onClose={() => {
-                theme.undo();
-                setThemeOpen(false);
-              }}
+              onClose={closeTheme}
             />
           )}
         </header>

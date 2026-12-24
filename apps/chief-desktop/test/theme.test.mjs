@@ -178,13 +178,17 @@ test("A-4: the panel opts out of the header's drag region", () => {
   assert.match(html, /<section[^>]*class="no-drag /);
 });
 
-test("A-9: saves use a unique temp name and leave no temp file behind", () => {
+test("A-9: saves leave no temp file, and a link in the way is replaced, not written through", () => {
   const file = path.join(dir, "theme.json");
   const decoy = path.join(dir, "decoy.txt");
   fs.writeFileSync(decoy, "keep me");
+  fs.rmSync(file, { force: true });
+  fs.symlinkSync(decoy, file);
   saveTheme(getPath, { active: T.PRESETS.midnight, saved: [] });
   assert.equal(fs.readFileSync(decoy, "utf-8"), "keep me");
+  assert.equal(fs.lstatSync(file).isSymbolicLink(), false);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
 });
 
 test("A-3/A-5: quick clicks and a slow first read can never leave screen and file disagreeing", async () => {
@@ -204,8 +208,8 @@ test("A-3/A-5: quick clicks and a slow first read can never leave screen and fil
   const shown = [];
   const saver = createThemeSaver(bridge, { show: (s) => shown.push(s), error: () => {} });
   const loading = saver.load();
-  const p1 = saver.save(light); // Light pressed before the first read answers
-  const p2 = saver.save(warm); // then a theme kept right after
+  const p1 = saver.update(() => light); // Light pressed before the first read answers
+  const p2 = saver.update(() => warm); // then a theme kept right after
   gates[0]();
   await Promise.all([loading, p1, p2]);
   assert.equal(file.state.active.name, "Warm dusk", "the last action wins in the file");
@@ -221,7 +225,7 @@ test("A-5: a failed read or save is reported and the screen goes back to the las
   const saver = createThemeSaver(bridge, { show: (s) => shown.push(s), error: (e) => errors.push(e) });
   await saver.load();
   assert.match(errors.at(-1), /Could not read/);
-  await saver.save({ active: T.PRESETS.midnight, saved: [] });
+  await saver.update(() => ({ active: T.PRESETS.midnight, saved: [] }));
   assert.match(errors.at(-1), /Could not save/);
   assert.equal(shown.at(-1).active, null);
 });
@@ -280,8 +284,8 @@ test("round 2 A-6/A-10: closing with a live preview says it undoes; a throwing h
     show: () => { if (boom) { boom = false; throw new Error("hook"); } },
     error: () => {},
   });
-  await saver.save({ active: T.PRESETS.midnight, saved: [] }).catch(() => {});
-  await saver.save({ active: T.PRESETS["warm-dusk"], saved: [] });
+  await saver.update(() => ({ active: T.PRESETS.midnight, saved: [] }));
+  await saver.update(() => ({ active: T.PRESETS["warm-dusk"], saved: [] }));
   assert.equal(file.s.active.name, "Warm dusk");
 });
 
@@ -298,4 +302,75 @@ test("round 3 A-5: a rejected theme named like a preset does not pose as that pr
   assert.match(theme.name, /standard colors/);
   assert.notEqual(theme.name, "Midnight");
   assert.ok(fixes.length > 0);
+});
+
+test("round 4 A-1: the glow is painted on the app root, which has the opaque background", () => {
+  const css = fs.readFileSync(new URL("../src/renderer/styles.css", import.meta.url), "utf-8");
+  const app = fs.readFileSync(new URL("../src/renderer/App.tsx", import.meta.url), "utf-8");
+  assert.match(css, /\.chief-glow\s*\{[^}]*radial-gradient/);
+  assert.match(app, /className=\{`chief-glow flex h-full bg-bg/);
+  const body = css.match(/body\s*\{[^}]*\}/)[0];
+  assert.doesNotMatch(body, /radial-gradient/, "a gradient on body is hidden behind the root background");
+});
+
+test("round 4 A-2: a click before the first read finishes cannot erase saved themes", async () => {
+  const { createThemeSaver } = require("../out-test/renderer/theme-saver.js");
+  const onDisk = { active: T.PRESETS["warm-dusk"], saved: [T.PRESETS["warm-dusk"], T.PRESETS.midnight] };
+  const file = { s: onDisk };
+  let release;
+  const bridge = {
+    themeGet: () => new Promise((res) => { release = () => res({ ok: true, state: file.s }); }),
+    themeSet: async (s) => { file.s = s; return { ok: true, state: s }; },
+  };
+  const saver = createThemeSaver(bridge, { show: () => {}, error: () => {} });
+  const loading = saver.load();
+  const saving = saver.update((cur) => ({ ...cur, active: T.modeCounterpart(cur.active, "light") })); // Light pressed at once
+  release();
+  await Promise.all([loading, saving]);
+  assert.equal(file.s.saved.length, 2, "kept themes survive");
+  assert.equal(file.s.active.mode, "light");
+});
+
+test("round 4 A-3: text must read at every point along the glow, not just its center", () => {
+  // Every color is #767676, which reads on pure black (4.6:1) and on pure white (4.5:1) but not on the
+  // gray in between. Checking only the two ends would accept this; checking along the glow must not.
+  const g = "#767676";
+  const { theme, fixes } = T.sanitizeTheme({ mode: "dark", bg: "#000000", surface: "#000000", ink: g, muted: g, line: g, accent: g, good: g, bad: g, warn: g, accentSoft: "#000000", warnSoft: "#000000", glow: "#FFFFFF", glowStrength: 1 });
+  assert.ok(fixes.some((f) => /cannot be made readable/.test(f)), "rejected, not accepted as is");
+  for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+    const m = (a, b) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k * theme.glowStrength) + parseInt(b.slice(i, i + 2), 16) * k * theme.glowStrength).toString(16).padStart(2, "0")).join("");
+    const at = m(theme.bg, theme.glow);
+    assert.ok(T.contrast(theme.ink, at) >= 4.4, `ink on ${at} (${k})`);
+  }
+});
+
+test("round 4 A-4: both ways of closing the panel undo a live preview", () => {
+  const app = fs.readFileSync(new URL("../src/renderer/App.tsx", import.meta.url), "utf-8");
+  assert.match(app, /const closeTheme = \(\) => \{\s*theme\.undo\(\);\s*setThemeOpen\(false\);/);
+  assert.match(app, /themeOpen \? closeTheme\(\) : setThemeOpen\(true\)/);
+  assert.match(app, /onClose=\{closeTheme\}/);
+});
+
+test("round 4 A-5: an unreadable theme file is reported, a missing or damaged one is not", () => {
+  const sub = fs.mkdtempSync(path.join(dir, "u-"));
+  assert.deepEqual(loadTheme(() => sub), { active: null, saved: [] });
+  fs.mkdirSync(path.join(sub, "theme.json")); // a folder where the file should be
+  assert.throws(() => loadTheme(() => sub));
+});
+
+test("round 4 A-6/A-9: a failed save leaves no temp file; invisible characters are stripped", () => {
+  const sub = fs.mkdtempSync(path.join(dir, "f-"));
+  fs.mkdirSync(path.join(sub, "theme.json")); // the final rename cannot replace a folder with a file
+  assert.throws(() => saveTheme(() => sub, { active: T.PRESETS.midnight, saved: [] }));
+  assert.deepEqual(fs.readdirSync(sub).filter((f) => f.endsWith(".tmp")), []);
+  assert.equal(T.validateTheme({ ...T.PRESETS.midnight, name: "A\uFEFF\u00ADb\u2060c\u{E0041}d" }).theme.name, "Abcd");
+});
+
+test("round 4 A-8: two different themes with the same name can both be kept; presets compare by value", () => {
+  assert.equal(T.sameTheme(T.PRESETS.midnight, { ...T.PRESETS.midnight }), true);
+  assert.equal(T.sameTheme(T.PRESETS.midnight, { ...T.PRESETS.midnight, accent: "#FF00AA" }), false);
+  const cool1 = T.parseThemeIntent("cooler", T.PRESETS.midnight).theme;
+  const cool2 = T.parseThemeIntent("cooler", T.PRESETS["warm-dusk"]).theme;
+  assert.equal(cool1.name, cool2.name);
+  assert.equal(T.sameTheme(cool1, cool2), false);
 });

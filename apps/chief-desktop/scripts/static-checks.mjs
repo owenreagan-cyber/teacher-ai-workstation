@@ -130,14 +130,15 @@ check("companion page is chosen by the URL hash only", /window\.location\.hash =
 const trustTs = read("src/shared/ipc-trust.ts");
 const companionChannels = [...(/COMPANION_CHANNELS = \[([\s\S]*?)\] as const/.exec(trustTs)?.[1] ?? "").matchAll(/"(chief:[a-z-]+)"/g)].map((m) => m[1]);
 check(
-  "companion may call exactly 8 named channels",
+  "companion may call exactly 7 named channels",
   JSON.stringify(companionChannels) ===
-    JSON.stringify(["chief:status", "chief:home", "chief:ask", "chief:history", "chief:cancel-ask", "chief:theme-get", "chief:companion-set", "chief:companion-open-main"]),
+    JSON.stringify(["chief:status", "chief:home", "chief:ask", "chief:history", "chief:theme-get", "chief:companion-set", "chief:companion-open-main"]),
   companionChannels.join(","),
 );
 check("companion list has no write, stop, device or credential channel", !companionChannels.some((c) => /config|ops|stop|resume|restart|device|credential|enroll|pair|theme-set|task|devscan|open-link|pin|protect/.test(c)));
 check("every IPC call is checked with its channel name", /trusted\(event, channel\)/.test(mainTs) && /senderAllowed\(/.test(mainTs));
-const rawHandles = ["main.ts", "ipc-cosd.ts", "dev-scan-ipc.ts", "companion.ts"].reduce((n, f) => n + (read(`src/main/${f}`).match(/ipcMain\.handle\(/g) ?? []).length, 0);
+const mainOnlyFiles = walk("src/main", [".ts"]);
+const rawHandles = mainOnlyFiles.reduce((n, f) => n + (read(f).match(/ipcMain\s*(?:\[\s*["']handle["']\s*\]|\.handle)\s*\(/g) ?? []).length, 0);
 check("one raw ipcMain.handle only (inside handle()), so no channel skips the sender check", rawHandles === 1, `found ${rawHandles}`);
 
 // 6a. Development scan (V0): the renderer can only send one boolean or a task id. The task kind and
@@ -183,10 +184,10 @@ for (const file of mainFiles) {
   }
   // The dock may only be hidden (menu-bar-only app, so the pill can float over full-screen apps).
   // Badges, menus, bouncing and icons stay forbidden: nothing from a conversation reaches the dock.
-  const dockUses = (text.replace(/^\s*\/\/.*$/gm, "").match(/\bapp\.dock\b[^;\n]*/g) ?? []).map((u) => u.replace(/\s*\/\/.*$/, "").trim());
+  const dockUses = (text.replace(/^\s*\/\/.*$/gm, "").match(/\bapp\s*(?:\.\s*dock|\[\s*["']dock["']\s*\])[^;\n]*/g) ?? []).map((u) => u.replace(/\s*\/\/.*$/, "").trim());
   // Hiding is allowed in main.ts only; no other main file may use the dock at all.
   const dockAllowed = file === path.join("src", "main", "main.ts") ? "app.dock?.hide()" : null;
-  check("main never touches the dock badge or menu", !/setBadge/.test(text) && dockUses.every((u) => u === dockAllowed), `${file}: ${dockUses.join(" | ")}`);
+  check("main touches the dock only to hide it (main.ts), never badge, menu or icon", !/setBadge/.test(text) && dockUses.every((u) => u === dockAllowed), `${file}: ${dockUses.join(" | ")}`);
   // cos.ts only validates the card and returns it to the renderer; the window and tray code never see it.
   if (file !== path.join("src", "main", "cos.ts")) {
     check("main never reads home card content", !/\bcard\b|homeCard|HomeCard/.test(text.replace(/^\s*\/\/.*$/gm, "")), file);

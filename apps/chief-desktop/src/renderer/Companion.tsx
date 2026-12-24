@@ -34,8 +34,25 @@ const ICON = {
 export function needsFromHome(home: { ok: boolean; needs?: { status: string; data: { items: NeedItem[] } | null } } | null): NeedItem[] | null {
   if (!home || !home.ok || !home.needs || !home.needs.data) return null;
   const items = home.needs.data.items;
+  if (!Array.isArray(items)) return null;
   if (home.needs.status === "current") return items;
   return items.length > 0 ? items : null;
+}
+
+// One quick-chat question. Never throws: a failure comes back as a message, and the caller puts the
+// question back in the box.
+export async function quickAsk(
+  bridge: Pick<ChiefBridge, "ask" | "history">,
+  q: string,
+): Promise<{ ok: true; turns: Turn[] | null; turn: Turn } | { ok: false; error: string }> {
+  try {
+    const res = await bridge.ask(q, QUICK_SESSION);
+    if (!res.ok) return { ok: false, error: errorMessage(res.error_kind as ErrorKind, res.error) };
+    const h = await bridge.history(QUICK_SESSION).catch(() => null);
+    return { ok: true, turns: h && h.ok ? h.turns : null, turn: { ...res, question: q } };
+  } catch {
+    return { ok: false, error: "Chief could not be reached. Your question is back in the box." };
+  }
 }
 
 // What the pill says, in words (never color alone).
@@ -58,7 +75,7 @@ export function dotClass(status: StatusResult | null, needs: number | null): str
 type ViewProps = {
   label: string;
   dot: string;
-  needs: NeedItem[];
+  needs: NeedItem[] | null; // null = could not read the list (never the same as "nothing")
   onState(next: CompanionState): void;
   onOpenMain(): void;
 };
@@ -92,7 +109,9 @@ export function PeekView({ label, dot, needs, onState, onOpenMain }: ViewProps) 
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
-        {needs.length === 0 ? (
+        {needs === null ? (
+          <p className="text-muted">Chief could not read your list just now. Open Chief to check.</p>
+        ) : needs.length === 0 ? (
           <p className="text-muted">Nothing needs you right now.</p>
         ) : (
           <ul className="space-y-2">
@@ -210,21 +229,27 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
 
   useEffect(() => {
     void refresh();
-    const t = setInterval(() => void refresh(), POLL_MS);
+    const t = setInterval(() => {
+      if (!document.hidden) void refresh(); // nothing to update while the pill is hidden from the tray
+    }, POLL_MS);
     return () => clearInterval(t);
   }, [refresh]);
 
   // A theme kept in the main window shows up here within a few seconds.
   const { reload } = theme;
   useEffect(() => {
-    const t = setInterval(() => void Promise.resolve(reload()).catch(() => undefined), THEME_POLL_MS);
+    const t = setInterval(() => {
+      if (!document.hidden) void Promise.resolve(reload()).catch(() => undefined);
+    }, THEME_POLL_MS);
     return () => clearInterval(t);
   }, [reload]);
 
   const viewRef = useRef<CompanionState>("pill");
+  const seq = useRef(0);
   const go = useCallback(
     (next: CompanionState) => {
       const before = viewRef.current;
+      const mine = ++seq.current;
       viewRef.current = next;
       setView(next);
       bridge
@@ -233,7 +258,9 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
           if (next === "chat") setTimeout(() => inputRef.current?.focus(), 0);
         })
         .catch(() => {
-          // The window did not change size, so the page must not pretend it did.
+          // The window did not change size, so the page must not pretend it did. Only the newest
+          // request may undo itself; an older failure must not override a later click.
+          if (mine !== seq.current) return;
           viewRef.current = before;
           setView(before);
         });
@@ -262,13 +289,10 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
     setInput("");
     setError(null);
     try {
-      const res = await bridge.ask(q, QUICK_SESSION);
-      if (res.ok) {
-        const h = await bridge.history(QUICK_SESSION);
-        if (h.ok) setTurns(h.turns);
-        else setTurns((prev) => [...prev, { ...res, question: q }]);
-      } else {
-        setError(errorMessage(res.error_kind as ErrorKind, res.error));
+      const r = await quickAsk(bridge, q);
+      if (r.ok) setTurns((prev) => r.turns ?? [...prev, r.turn]);
+      else {
+        setError(r.error);
         setInput(q);
       }
     } finally {
@@ -281,7 +305,7 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
   const count = needs === null ? null : needs.length;
   const label = pillLabel(status, count);
   const dot = dotClass(status, count);
-  const common = { label, dot, needs: needs ?? [], onState: go, onOpenMain: () => void bridge.companionOpenMain().catch(() => undefined) };
+  const common = { label, dot, needs, onState: go, onOpenMain: () => void bridge.companionOpenMain().catch(() => undefined) };
   return (
     <div className={`companion-shell h-screen w-screen overflow-hidden ${theme.loaded ? "" : "invisible"}`}>
       {view === "pill" && <PillView label={label} dot={dot} onState={go} />}

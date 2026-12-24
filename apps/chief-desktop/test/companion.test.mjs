@@ -144,6 +144,10 @@ test("the peek lists at most three needs and the chat shows the conversation", (
   assert.match(chat, /Hello\./);
   const empty = renderToStaticMarkup(h(V.PeekView, { label: "All quiet", dot: "bg-good", needs: [], onState: noop, onOpenMain: noop }));
   assert.match(empty, /Nothing needs you right now/);
+  // An unreadable list is NOT "nothing": the body must say so too, not only the header.
+  const unknown = renderToStaticMarkup(h(V.PeekView, { label: "Can't check", dot: "bg-muted", needs: null, onState: noop, onOpenMain: noop }));
+  assert.match(unknown, /could not read your list/);
+  assert.doesNotMatch(unknown, /Nothing needs you/);
 });
 
 test("the quick chat shows a thinking line and errors in words", () => {
@@ -165,8 +169,9 @@ test("who may call what: the companion gets only its named channels", () => {
   const base = { urlOk: true, fromMain: false, fromCompanion: false };
   // main window: everything
   for (const ch of ["chief:status", "chief:config-set", "chief:theme-set", "chief:cosd-stop"]) assert.equal(T.senderAllowed({ ...base, fromMain: true, channel: ch }), true, ch);
-  // companion: its eight, nothing else
-  assert.equal(T.COMPANION_CHANNELS.length, 8);
+  // companion: its seven, nothing else
+  assert.equal(T.COMPANION_CHANNELS.length, 7);
+  assert.equal(T.COMPANION_CHANNELS.includes("chief:cancel-ask"), false, "no control uses it, so no permission");
   for (const ch of T.COMPANION_CHANNELS) assert.equal(T.senderAllowed({ ...base, fromCompanion: true, channel: ch }), true, ch);
   for (const ch of ["chief:config-set", "chief:theme-set", "chief:stop", "chief:resume", "chief:cosd-stop", "chief:cosd-reconnect", "chief:ops-prefs-set", "chief:devscan-execute", "chief:open-link", "chief:set-pin", "chief:set-protection", ""]) {
     assert.equal(T.senderAllowed({ ...base, fromCompanion: true, channel: ch }), false, ch);
@@ -188,4 +193,27 @@ test("an unreadable needs list is unknown, never empty", () => {
   assert.deepEqual(V.needsFromHome({ ok: true, needs: { status: "current", data: { items: [] } } }), [], "only a current empty list is all quiet");
   assert.equal(V.needsFromHome({ ok: true, needs: { status: "stale", data: { items: [item(1)] } } }).length, 1, "stale items are still shown");
   assert.equal(V.pillLabel(ok, V.needsFromHome(null)?.length ?? null), "Can't check");
+});
+
+test("a reply of the wrong shape is unknown, not a crash", () => {
+  for (const bad of [{ ok: true, needs: { status: "current", data: { items: "x" } } }, { ok: true, needs: { status: "current", data: { items: null } } }, { ok: true, needs: { status: "stale", data: {} } }, { ok: true, needs: { status: "current", data: 5 } }]) {
+    assert.equal(V.needsFromHome(bad), null);
+  }
+});
+
+const turn = (q) => ({ ts: "t", question: q, answer: "a", tools_used: [], fast_path: false, model: null, notices: [], total_ms: 1, blocks: [] });
+test("a quick-chat send never throws and never loses the question", async () => {
+  const good = await V.quickAsk({ ask: async () => ({ ok: true, ...turn("") }), history: async () => ({ ok: true, turns: [turn("x")] }) }, "x");
+  assert.equal(good.ok, true);
+  assert.equal(good.turns.length, 1);
+  const noHistory = await V.quickAsk({ ask: async () => ({ ok: true, ...turn("") }), history: async () => { throw new Error("down"); } }, "x");
+  assert.equal(noHistory.ok, true);
+  assert.equal(noHistory.turns, null, "history failed: the caller appends this turn instead");
+  assert.equal(noHistory.turn.question, "x");
+  const refused = await V.quickAsk({ ask: async () => ({ ok: false, error: "no", error_kind: "usage" }), history: async () => ({ ok: true, turns: [] }) }, "x");
+  assert.equal(refused.ok, false);
+  assert.ok(refused.error.length > 0);
+  const threw = await V.quickAsk({ ask: async () => { throw new Error("untrusted sender"); }, history: async () => ({ ok: true, turns: [] }) }, "x");
+  assert.equal(threw.ok, false);
+  assert.match(threw.error, /back in the box/);
 });

@@ -72,7 +72,7 @@ export function createCompanion(devUrl: string | null): BrowserWindow {
 }
 
 export function setCompanionState(next: CompanionState): CompanionState {
-  if (!pill || pill.isDestroyed()) return state;
+  if (!pill || pill.isDestroyed()) throw new Error("no companion window");
   state = next;
   pill.setBounds(resizeAnchored(pill.getBounds(), next, areas()), false);
   // A chat needs the keyboard; the pill and the peek never take focus.

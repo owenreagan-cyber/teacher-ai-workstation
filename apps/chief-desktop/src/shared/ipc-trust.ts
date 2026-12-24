@@ -7,7 +7,6 @@ export const COMPANION_CHANNELS = [
   "chief:home",
   "chief:ask",
   "chief:history",
-  "chief:cancel-ask",
   "chief:theme-get",
   "chief:companion-set",
   "chief:companion-open-main",

@@ -156,6 +156,19 @@ class CardTests(PausedBase):
         self.make_task(quiet, payload={"n": 99})
         self.assertEqual(self.card(quiet)["recommended"], "stop_and_diagnose")
 
+    def test_a_suspected_loop_recommends_diagnose_even_when_most_work_is_done(self):
+        self.add_agent("cheap", provider="p", model="cheap-model", mode="api")
+        self.add_price("p", "cheap-model", 100_000, 100_000)
+        mid = self.active_mission()
+        for n in range(2):
+            self.finish_task(self.make_task(mid, payload={"n": n}))
+        for _ in range(5):
+            self.run_call(mid, agent_slug="main")
+        card = self.card(mid)
+        self.assertEqual(card["reason"], {"kind": "loop", "code": "no_progress"})
+        self.assertIn("switch_cheaper_model", self.ids(card), "the cheaper model was available")
+        self.assertEqual(card["recommended"], "stop_and_diagnose")
+
     def test_good_progress_with_no_cheaper_model_recommends_a_local_one(self):
         self.add_agent("local", provider="ollama", mode="local")
         mid = self.paused()

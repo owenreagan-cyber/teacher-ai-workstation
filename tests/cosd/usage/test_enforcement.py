@@ -108,6 +108,13 @@ class EndCallTests(EnforceTest):
         again = self.run_call(mid, tokens_in=100, tokens_out=100)
         self.assertEqual(again["crossed"], [])
 
+    def test_landing_exactly_on_a_band_reports_it_once_and_not_again_on_the_next_call(self):
+        mid = self.active_mission(max_cost_microusd=40_000)
+        exact = self.run_call(mid, tokens_in=10_000, tokens_out=10_000, worst_case_tokens_in=10_000, worst_case_tokens_out=10_000)
+        self.assertEqual([(c["limit"], c["band"]) for c in exact["crossed"]], [("cost", 50)])
+        after = self.run_call(mid, tokens_in=100, tokens_out=100)
+        self.assertEqual(after["crossed"], [], "the 50 percent band was already reported")
+
     def test_a_hundred_percent_pauses_the_mission_and_lists_anything_still_running(self):
         mid = self.active_mission(max_cost_microusd=4002)
         self.run_call(mid, tokens_in=1000, tokens_out=1000)

@@ -51,6 +51,7 @@ import {
 import { validateDisplayName } from "../shared/devices.js";
 import { notifyDaemonConnection, notifyTaskEvent } from "./notifications.js";
 import { loadOpsPrefs, saveOpsPrefs, type OpsPrefs } from "./ops-prefs.js";
+import { loadTheme, saveTheme } from "./theme-store.js";
 import { openLink, ResourceTable } from "./resources.js";
 import { APP_URL, devServerUrl, lockDownContents, lockDownSession, registerAppScheme, serveRenderer } from "./security.js";
 import { trayTemplateImage } from "./trayIcon.js";
@@ -542,6 +543,11 @@ function registerIpc(): void {
     cosdConnection.stopPolling();
     cosdConnection.startPolling(opsPrefs.progressViaEvents ? 60_000 : 15_000);
     return { ok: true };
+  });
+  handle("chief:theme-get", () => ({ ok: true, state: loadTheme(app.getPath.bind(app)) }));
+  handle("chief:theme-set", (state) => {
+    if (typeof state !== "object" || state === null) throw new Error("invalid theme");
+    return { ok: true, state: saveTheme(app.getPath.bind(app), state as never) };
   });
   handle("chief:stop", () => runtime.stop());
   handle("chief:resume", () => runtime.resume());

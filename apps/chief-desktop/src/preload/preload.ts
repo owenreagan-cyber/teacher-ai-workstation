@@ -69,6 +69,8 @@ const bridge: PreloadBridge = {
   runtimeSnapshot: () => electron.ipcRenderer.invoke("chief:runtime-snapshot"),
   opsPrefsGet: () => electron.ipcRenderer.invoke("chief:ops-prefs-get"),
   opsPrefsSet: (prefs) => electron.ipcRenderer.invoke("chief:ops-prefs-set", prefs),
+  themeGet: () => electron.ipcRenderer.invoke("chief:theme-get"),
+  themeSet: (state) => electron.ipcRenderer.invoke("chief:theme-set", state),
   stop: () => electron.ipcRenderer.invoke("chief:stop"),
   resume: () => electron.ipcRenderer.invoke("chief:resume"),
   setPin: (pinned) => electron.ipcRenderer.invoke("chief:set-pin", pinned === true),

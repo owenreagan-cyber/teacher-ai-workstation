@@ -67,7 +67,10 @@ body {
   background: var(--c-bg);
   color: var(--c-ink);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
+  /* The Glass glow is off until a theme sets --glow-strength, so the default look is unchanged. */
+  background-image: radial-gradient(900px 520px at 88% -8%, color-mix(in srgb, var(--c-glow, transparent) calc(var(--glow-strength, 0) * 100%), transparent), transparent);
+  background-repeat: no-repeat;
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }

@@ -1,6 +1,6 @@
 # Pill spike: does a floating pill survive full-screen apps?
 
-Throwaway test. It is not part of Chief and changes nothing on your Mac except the temporary files noted below.
+Throwaway test. It is not part of Chief. It is committed in the repo as `spikes/pill-fullscreen/`; on your Mac the same files were placed at `~/chief-prompts/pill-spike`, and every command below uses that folder. It leaves only the files listed under Cleanup.
 
 **The question:** Chief's companion is a small floating pill you can pull and chat with. It has to stay visible over full-screen apps and on every Space, without grabbing focus from what you are doing. Electron can do this on paper, but it is flaky in practice. A native Swift pill is the reliable fallback. This test puts both side by side on your real Mac so the decision rests on what you see.
 
@@ -67,4 +67,6 @@ If something fails at the default level, run it again with `floating` and `popup
 
 ## Cleanup
 
-Delete the folder `~/chief-prompts/pill-spike` when done. The Swift build leaves one file at `$TMPDIR/pillspike-swift`.
+Delete the folder `~/chief-prompts/pill-spike` when done; that also removes the Electron download inside it. The Swift run prints the temporary build folder it used; delete that too. The Electron run also leaves a few cache files you can delete: `~/Library/Application Support/pill-fullscreen-spike` and the Electron entries under `~/Library/Caches`. The npm download cache is shared with your other projects and is fine to leave.
+
+The Electron page here is disposable and is not a pattern to carry into the companion.

@@ -245,7 +245,7 @@ export function validateTheme(input: Theme): ValidatedTheme {
   // matching preset's colors and say so, keeping the person's size and spacing choices.
   const fallback = (why: string): ValidatedTheme => {
     const base = PRESETS[t.mode === "dark" ? "midnight" : "school-light"];
-    return { theme: { ...base, name: t.name, radius: t.radius, textScale: t.textScale, density: t.density }, fixes: [...fixes, why] };
+    return { theme: { ...base, name: `${t.name.slice(0, 18)} (standard colors)`, radius: t.radius, textScale: t.textScale, density: t.density }, fixes: [...fixes, why] };
   };
 
   const backdrops = [t.bg, t.surface, worstBackdrop(t)];
@@ -342,8 +342,6 @@ export function parseThemeIntent(text: string, current: Theme | null, systemMode
   if (/\bcool(er)?\b|\bblue\b/.test(q)) {
     return say({ ...base, name: "Cool", bg: shift(base.bg, "#0A1A33", 0.4), glow: "#1F6FD1", accent: "#8FD3FF" }, "Made it cooler.");
   }
-  if (/\blight( mode| theme)?\b|\bbright(er)?\b|\bdaylight\b/.test(q)) return say(modeCounterpart(base, "light"), "Switched to the light look.");
-  if (/\bdark( mode| theme)?\b|\bnight\b/.test(q)) return say(modeCounterpart(base, "dark"), "Switched to the dark look.");
   if (/(bigger|larger|increase).*(text|font|type)|(text|font|type).*(bigger|larger)/.test(q)) {
     return say({ ...base, textScale: Math.min(1.3, +(base.textScale + 0.1).toFixed(2)) }, "Bigger text.");
   }
@@ -356,6 +354,8 @@ export function parseThemeIntent(text: string, current: Theme | null, systemMode
   if (/(more|stronger).*(glow|shine)/.test(q)) return say({ ...base, glowStrength: Math.min(1, +(base.glowStrength + 0.25).toFixed(2)) }, "More glow.");
   if (/\bround(er)?\b/.test(q)) return say({ ...base, radius: Math.min(28, base.radius + 6) }, "Rounder corners.");
   if (/\bsharp(er)?\b|\bsquare(r)?\b/.test(q)) return say({ ...base, radius: Math.max(0, base.radius - 6) }, "Sharper corners.");
+  if (/\b(light(er)?)( mode| theme)?\b|\bbright(er)?\b|\bdaylight\b/.test(q)) return say(modeCounterpart(base, "light"), "Switched to the light look.");
+  if (/\b(dark(er)?)( mode| theme)?\b|\bnight\b/.test(q)) return say(modeCounterpart(base, "dark"), "Switched to the dark look.");
   return null;
 }
 

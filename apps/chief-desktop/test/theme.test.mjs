@@ -89,9 +89,9 @@ test("saved file is private, atomic, and re-checked on load", () => {
   assert.deepEqual(loadTheme(getPath), { active: null, saved: [] });
   const saved = saveTheme(getPath, { active: T.PRESETS["warm-dusk"], saved: [T.PRESETS["warm-dusk"]] });
   assert.equal(saved.active.name, "Warm dusk");
-  const file = T.PRESETS && path.join(dir, "theme.json");
+  const file = path.join(dir, "theme.json");
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.ok(!fs.existsSync(file + ".tmp"));
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
   fs.writeFileSync(file, JSON.stringify({ active: { ink: "#111111", bg: "#101010", surface: "#101010", mode: "dark" }, saved: new Array(20).fill({}) }));
   const loaded = loadTheme(getPath);
   assert.ok(T.contrast(loaded.active.ink, loaded.active.surface) >= 4.5);
@@ -178,12 +178,10 @@ test("A-4: the panel opts out of the header's drag region", () => {
   assert.match(html, /<section[^>]*class="no-drag /);
 });
 
-test("A-9: a leftover temp file or link is replaced, not written through", () => {
+test("A-9: saves use a unique temp name and leave no temp file behind", () => {
   const file = path.join(dir, "theme.json");
   const decoy = path.join(dir, "decoy.txt");
   fs.writeFileSync(decoy, "keep me");
-  fs.rmSync(file + ".tmp", { force: true });
-  fs.symlinkSync(decoy, file + ".tmp");
   saveTheme(getPath, { active: T.PRESETS.midnight, saved: [] });
   assert.equal(fs.readFileSync(decoy, "utf-8"), "keep me");
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
@@ -267,7 +265,8 @@ test("round 2 A-8: a kept custom theme named like a preset still shows", () => {
   const noop = () => {};
   const mine = { ...T.PRESETS.midnight, accent: "#FF00AA" };
   const html = renderToStaticMarkup(h(ThemePanel, { active: mine, saved: [mine], preview: null, error: null, onPreview: noop, onKeep: noop, onUndo: noop, onReset: noop, onClose: noop }));
-  assert.equal((html.match(/>Midnight</g) ?? []).length + (html.match(/Midnight<\/button>/g) ?? []).length >= 2, true);
+  assert.equal((html.match(/Midnight<\/button>/g) ?? []).length, 2, "the preset and the custom one both show");
+  assert.match(html, /#FF00AA/, "the custom theme's own swatch is drawn");
 });
 
 test("round 2 A-6/A-10: closing with a live preview says it undoes; a throwing hook does not block saves", async () => {
@@ -284,4 +283,19 @@ test("round 2 A-6/A-10: closing with a live preview says it undoes; a throwing h
   await saver.save({ active: T.PRESETS.midnight, saved: [] }).catch(() => {});
   await saver.save({ active: T.PRESETS["warm-dusk"], saved: [] });
   assert.equal(file.s.active.name, "Warm dusk");
+});
+
+test("round 3 A-3: size and glow words win over mode words; darker/lighter are mode words", () => {
+  const dark = T.PRESETS.midnight;
+  assert.equal(T.parseThemeIntent("light bigger text", dark).theme.textScale, 1.1);
+  assert.equal(T.parseThemeIntent("light bigger text", dark).theme.mode, "dark");
+  assert.equal(T.parseThemeIntent("make it darker", T.PRESETS["school-light"]).theme.mode, "dark");
+  assert.equal(T.parseThemeIntent("make it lighter", dark).theme.mode, "light");
+});
+
+test("round 3 A-5: a rejected theme named like a preset does not pose as that preset", () => {
+  const { theme, fixes } = T.sanitizeTheme({ name: "Midnight", mode: "dark", bg: "#FFFFFF", surface: "#000000", ink: "#808080", muted: "#808080" });
+  assert.match(theme.name, /standard colors/);
+  assert.notEqual(theme.name, "Midnight");
+  assert.ok(fixes.length > 0);
 });

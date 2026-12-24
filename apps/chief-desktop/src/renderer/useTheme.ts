@@ -40,7 +40,6 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
       }),
     [bridge, root],
   );
-  const stateRef = { get current() { return saver.current(); } };
   const persist = saver.save;
 
   const clearTimer = () => {
@@ -57,7 +56,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
     clearTimer();
     live.current = false;
     setPreview(null);
-    applyThemeVars(root, stateRef.current.active);
+    applyThemeVars(root, saver.current().active);
   }, [root]);
 
   // Show a theme right away; it undoes itself unless it is kept.
@@ -79,7 +78,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
     live.current = false;
     const kept = preview.theme;
     setPreview(null);
-    const rest = stateRef.current.saved.filter((x) => x.name !== kept.name);
+    const rest = saver.current().saved.filter((x) => x.name !== kept.name);
     persist({ active: kept, saved: [kept, ...rest].slice(0, MAX_SAVED_THEMES) });
   }, [preview, persist]);
 
@@ -89,7 +88,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
       clearTimer();
       live.current = false;
       setPreview(null);
-      persist({ ...stateRef.current, active: validateTheme(modeCounterpart(stateRef.current.active, mode)).theme });
+      persist({ ...saver.current(), active: validateTheme(modeCounterpart(saver.current().active, mode)).theme });
     },
     [persist],
   );
@@ -98,7 +97,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
     clearTimer();
     live.current = false;
     setPreview(null);
-    persist({ ...stateRef.current, active: null });
+    persist({ ...saver.current(), active: null });
   }, [persist]);
 
   return { state, preview, error, startPreview, keep, undo, setMode, reset };

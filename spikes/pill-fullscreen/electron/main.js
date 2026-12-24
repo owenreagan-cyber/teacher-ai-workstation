@@ -23,7 +23,7 @@ const level = levels.get(levelName);
 
 app.whenReady().then(() => {
   // Hide the Dock icon first so the process is already an accessory-style app.
-  if (app.dock) app.dock.hide();
+  app.dock.hide(); // this spike is macOS only
 
   const { workArea } = screen.getPrimaryDisplay();
   const width = 260;

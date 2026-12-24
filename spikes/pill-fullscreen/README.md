@@ -26,11 +26,11 @@ To compare window levels, add one word at the end: `bash run-swift.sh floating`.
 
 ## The checklist (do it for each pill)
 
-1. The pill appears in the top-right corner of your screen. It shows `front app: <name>`.
+1. The pill appears in the top-right corner of your screen. The Swift pill also shows `front app: <name>`; the Electron pill cannot, so for both pills watch the bold app name at the top-left of the menu bar (next to the Apple menu). That name is the real answer to "did focus stay".
 2. Open Safari. Click the green button to make it full screen.
 3. Is the pill visible on top of the full-screen Safari?
-4. Click into Safari's address bar and type a few letters. Does `front app:` in the pill stay `Safari`?
-5. Click the pill's text box and type. Does the text appear? Does `front app:` stay `Safari`?
+4. Click into Safari's address bar and type a few letters. Does the menu bar still say `Safari`?
+5. Click the pill's text box and type. Does the text appear? Does the menu bar still say `Safari`?
 6. Swipe three fingers left and right between the full-screen Safari and your desktop. Does the pill follow you on both?
 7. Press Command-Tab. Is the pill listed as an app? Is there a Dock icon? (Neither should appear.)
 8. Drag the pill by its background to the bottom-left, then let go. Does it stay there?
@@ -67,6 +67,6 @@ If something fails at the default level, run it again with `floating` and `popup
 
 ## Cleanup
 
-Delete the folder `~/chief-prompts/pill-spike` when done; that also removes the Electron download inside it. The Swift run prints the temporary build folder it used; delete that too. The Electron run also leaves a few cache files you can delete: `~/Library/Application Support/pill-fullscreen-spike` and the Electron entries under `~/Library/Caches`. The npm download cache is shared with your other projects and is fine to leave.
+Delete the folder `~/chief-prompts/pill-spike` when done; that also removes the Electron download inside it. The Swift run prints the temporary build folder it used; each run makes a new one, so delete them all. The Electron run also leaves a few cache files you can delete: `~/Library/Application Support/pill-fullscreen-spike` and the Electron entries under `~/Library/Caches`. The npm download cache is shared with your other projects and is fine to leave.
 
 The Electron page here is disposable and is not a pattern to carry into the companion.

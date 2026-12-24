@@ -156,15 +156,18 @@ function mix(a: string, b: string, t: number): string {
   return toHex([ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, ca[2] + (cb[2] - ca[2]) * t]);
 }
 
-// Push `fg` toward white (dark themes) or black (light themes) until it reads on every backdrop.
-function readableOn(fg: string, backdrops: string[], mode: ThemeMode, min: number): string {
-  const towards = mode === "dark" ? "#FFFFFF" : "#000000";
-  let out = fg;
-  for (let i = 0; i <= 20; i++) {
-    out = i === 0 ? fg : mix(fg, towards, i / 20);
-    if (backdrops.every((bd) => contrast(out, bd) >= min)) return out;
+// Move `fg` toward white or black until it reads on every backdrop. Tries the mode's own direction
+// first, then the other one; returns null when no color can read on all of them.
+function readableOn(fg: string, backdrops: string[], mode: ThemeMode, min: number): string | null {
+  const first = mode === "dark" ? "#FFFFFF" : "#000000";
+  const second = mode === "dark" ? "#000000" : "#FFFFFF";
+  for (const towards of [first, second]) {
+    for (let i = 0; i <= 20; i++) {
+      const out = i === 0 ? fg : mix(fg, towards, i / 20);
+      if (backdrops.every((bd) => contrast(out, bd) >= min)) return out;
+    }
   }
-  return out;
+  return null;
 }
 
 // ---- validation ---------------------------------------------------------------------------------
@@ -178,9 +181,33 @@ function worstBackdrop(t: Theme): string {
   return mix(t.surface, t.glow, t.glowStrength * 0.5);
 }
 
+function cleanName(v: unknown, fallback: string): string {
+  if (typeof v !== "string") return fallback;
+  // Printable characters only: no control or bidi-override characters in a name shown in the UI.
+  const name = v.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, "").trim().slice(0, 32);
+  return name || fallback;
+}
+
+// Make any input a complete, well-typed theme: wrong types and non-hex colors fall back to the preset.
+function coerce(input: unknown): Theme {
+  const r = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const mode: ThemeMode = r.mode === "light" ? "light" : "dark";
+  const base = PRESETS[mode === "dark" ? "midnight" : "school-light"];
+  const t: Theme = { ...base };
+  t.name = cleanName(r.name, base.name);
+  t.mode = mode;
+  for (const k of COLOR_KEYS) t[k] = typeof r[k] === "string" && HEX.test(r[k] as string) ? (r[k] as string).toUpperCase() : base[k];
+  const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+  t.glowStrength = num(r.glowStrength, base.glowStrength);
+  t.radius = num(r.radius, base.radius);
+  t.textScale = num(r.textScale, base.textScale);
+  t.density = r.density === "compact" ? "compact" : "comfortable";
+  return t;
+}
+
 export function validateTheme(input: Theme): ValidatedTheme {
   const fixes: string[] = [];
-  const t: Theme = { ...input };
+  const t = coerce(input);
 
   const nr = clamp(Math.round(t.radius), 0, 28);
   if (nr !== t.radius) fixes.push("Corner roundness kept within a usable range.");
@@ -188,30 +215,42 @@ export function validateTheme(input: Theme): ValidatedTheme {
   const ns = clamp(Math.round(t.textScale * 100) / 100, 1, 1.3);
   if (ns !== t.textScale) fixes.push("Text size kept at normal or larger.");
   t.textScale = ns;
-  t.glowStrength = clamp(t.glowStrength, 0, 1);
+  const ng = clamp(t.glowStrength, 0, 1);
+  if (ng !== t.glowStrength) fixes.push("Glow kept within range.");
+  t.glowStrength = ng;
+
+  // If no text color can read on this background, the theme cannot be shown as asked: use the
+  // matching preset's colors and say so, keeping the person's size and spacing choices.
+  const fallback = (why: string): ValidatedTheme => {
+    const base = PRESETS[t.mode === "dark" ? "midnight" : "school-light"];
+    return { theme: { ...base, name: t.name, radius: t.radius, textScale: t.textScale, density: t.density }, fixes: [...fixes, why] };
+  };
 
   const backdrops = [t.bg, t.surface, worstBackdrop(t)];
   const ink = readableOn(t.ink, backdrops, t.mode, MIN_TEXT_CONTRAST);
+  const muted = readableOn(t.muted, backdrops, t.mode, MIN_TEXT_CONTRAST);
+  if (ink === null || muted === null) return fallback("Those colors cannot be made readable together, so the standard colors are used.");
   if (ink !== t.ink) fixes.push("Main text made lighter or darker so it reads clearly.");
   t.ink = ink;
-  const muted = readableOn(t.muted, backdrops, t.mode, MIN_TEXT_CONTRAST);
   if (muted !== t.muted) fixes.push("Secondary text made easier to read.");
   t.muted = muted;
   const line = readableOn(t.line, [t.bg, t.surface], t.mode, MIN_CONTROL_CONTRAST);
+  if (line === null) return fallback("Outlines cannot be made visible on those colors, so the standard colors are used.");
   if (line !== t.line) fixes.push("Outlines made clearer so buttons stand out.");
   t.line = line;
   for (const key of ["good", "bad", "warn"] as const) {
     const fixed = readableOn(t[key], backdrops, t.mode, MIN_TEXT_CONTRAST);
+    if (fixed === null) return fallback("Status colors cannot be made readable on those colors, so the standard colors are used.");
     if (fixed !== t[key]) fixes.push(`The ${key === "good" ? "OK" : key === "bad" ? "problem" : "needs-you"} color made easier to read.`);
     t[key] = fixed;
   }
   const accent = readableOn(t.accent, [t.bg, t.surface], t.mode, MIN_CONTROL_CONTRAST);
+  if (accent === null) return fallback("The accent color cannot stand out on those colors, so the standard colors are used.");
   if (accent !== t.accent) fixes.push("Accent color made brighter so it stands out.");
   t.accent = accent;
   // Text on an accent button flips to black or white when the chosen color cannot read.
   if (contrast(t.onAccent, t.accent) < MIN_TEXT_CONTRAST) {
-    const flip = contrast("#000000", t.accent) >= contrast("#FFFFFF", t.accent) ? "#000000" : "#FFFFFF";
-    t.onAccent = flip;
+    t.onAccent = contrast("#000000", t.accent) >= contrast("#FFFFFF", t.accent) ? "#000000" : "#FFFFFF";
     fixes.push("Text on buttons switched so it reads on the accent color.");
   }
   return { theme: t, fixes };
@@ -239,23 +278,17 @@ const COLOR_KEYS = ["bg", "surface", "ink", "muted", "line", "accent", "accentSo
 // Accept a partial object (from disk or from a model). Unknown keys are dropped, bad values are
 // ignored, and the result is always a complete theme that has been through validateTheme.
 export function sanitizeTheme(raw: unknown, base: Theme = PRESETS.midnight): ValidatedTheme {
-  const out: Theme = { ...base };
+  const out: Record<string, unknown> = { ...base };
   if (typeof raw === "object" && raw !== null) {
-    const r = raw as Record<string, unknown>;
-    if (typeof r.name === "string" && r.name.trim()) out.name = r.name.trim().slice(0, 32);
-    if (r.mode === "dark" || r.mode === "light") out.mode = r.mode;
-    for (const k of COLOR_KEYS) if (typeof r[k] === "string" && HEX.test(r[k] as string)) out[k] = (r[k] as string).toUpperCase();
-    if (typeof r.glowStrength === "number" && Number.isFinite(r.glowStrength)) out.glowStrength = r.glowStrength;
-    if (typeof r.radius === "number" && Number.isFinite(r.radius)) out.radius = r.radius;
-    if (typeof r.textScale === "number" && Number.isFinite(r.textScale)) out.textScale = r.textScale;
-    if (r.density === "comfortable" || r.density === "compact") out.density = r.density;
+    const keys = ["name", "mode", ...COLOR_KEYS, "glowStrength", "radius", "textScale", "density"];
+    for (const k of keys) if (Object.hasOwn(raw, k)) out[k] = (raw as Record<string, unknown>)[k];
   }
-  return validateTheme(out);
+  return validateTheme(out as Theme);
 }
 
 // ---- chat commands, understood on this Mac with no model ---------------------------------------
 
-export type ThemeIntent = { theme: Theme; summary: string };
+export type ThemeIntent = { theme: Theme; summary: string; reset?: true };
 
 function shift(hex: string, towards: string, t: number): string {
   return mix(hex, towards, t);
@@ -265,7 +298,7 @@ export function parseThemeIntent(text: string, current: Theme | null): ThemeInte
   const q = text.toLowerCase();
   const base = current ?? PRESETS.midnight;
   const say = (theme: Theme, summary: string): ThemeIntent => ({ theme, summary });
-  if (/\b(reset|default|original)\b/.test(q)) return say(PRESETS.midnight, "Back to the default Midnight look.");
+  if (/\b(reset|default|original)\b/.test(q)) return { theme: PRESETS.midnight, summary: "Back to the default look, which follows your Mac.", reset: true };
   if (/high.?contrast/.test(q)) return say(PRESETS["high-contrast"], "Using High contrast: white on black, strong outlines.");
   if (/\bwarm(er)?\b|\bdusk\b|\bcozy\b/.test(q)) {
     if (base.mode === "light") {
@@ -320,12 +353,14 @@ export function themeCssVars(t: Theme): Record<string, string> {
 }
 
 export type ThemeState = { active: Theme | null; saved: Theme[] };
-export const DEFAULT_THEME_STATE: ThemeState = { active: null, saved: [] };
+export const defaultThemeState = (): ThemeState => ({ active: null, saved: [] });
 
 export function sanitizeThemeState(raw: unknown): ThemeState {
-  if (typeof raw !== "object" || raw === null) return { ...DEFAULT_THEME_STATE };
+  if (typeof raw !== "object" || raw === null) return defaultThemeState();
   const r = raw as { active?: unknown; saved?: unknown };
-  const active = r.active ? sanitizeTheme(r.active).theme : null;
-  const saved = Array.isArray(r.saved) ? r.saved.slice(0, MAX_SAVED_THEMES).map((s) => sanitizeTheme(s).theme) : [];
+  // Only a real theme object (with a known mode) switches the app off the default look.
+  const a = r.active as { mode?: unknown } | null | undefined;
+  const active = typeof a === "object" && a !== null && !Array.isArray(a) && (a.mode === "dark" || a.mode === "light") ? sanitizeTheme(a).theme : null;
+  const saved = Array.isArray(r.saved) ? r.saved.slice(0, MAX_SAVED_THEMES).map((x) => sanitizeTheme(x).theme) : [];
   return { active, saved };
 }

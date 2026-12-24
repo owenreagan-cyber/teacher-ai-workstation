@@ -58,6 +58,7 @@ test("unknown keys, bad colors and non-objects are dropped", () => {
   assert.equal(theme.accent, T.PRESETS.midnight.accent);
   assert.ok(/^#[0-9A-F]{6}$/.test(theme.ink));
   assert.equal(theme.script, undefined);
+  assert.equal(theme.bg, T.PRESETS.midnight.bg); // an inherited property is not read
   for (const bad of [null, undefined, 5, "x", []]) assert.ok(T.sanitizeTheme(bad).theme.bg);
   for (const v of Object.values(T.themeCssVars(theme))) assert.ok(!/[;{}<>]|url\(/i.test(v), v);
 });
@@ -69,7 +70,7 @@ test("chat commands work with no model, and unknown requests return null", () =>
   assert.equal(T.parseThemeIntent("make the text bigger", dark).theme.textScale, 1.1);
   assert.equal(T.parseThemeIntent("high contrast please", dark).theme.name, "High contrast");
   assert.ok(T.parseThemeIntent("calmer, less glow", dark).theme.glowStrength < dark.glowStrength);
-  assert.equal(T.parseThemeIntent("reset", T.PRESETS["warm-dusk"]).theme.name, "Midnight");
+  assert.equal(T.parseThemeIntent("reset", T.PRESETS["warm-dusk"]).reset, true);
   assert.equal(T.parseThemeIntent("what is the weather", dark), null);
   const smaller = T.parseThemeIntent("smaller text", dark);
   assert.equal(smaller.theme.textScale, 1);
@@ -132,4 +133,96 @@ test("every control in the panel and switch is at least 44 px tall", () => {
   assert.ok(controls.length >= 12);
   for (const c of controls) assert.match(c, /min-h-\[44px\]/, c);
   assert.match(html, /aria-pressed="true"/);
+});
+
+test("A-1: colors that cannot be made readable fall back to the standard ones, and say so", () => {
+  const white = T.sanitizeTheme({ mode: "dark", bg: "#FFFFFF", surface: "#FFFFFF", ink: "#000000" });
+  assert.ok(T.contrast(white.theme.ink, white.theme.surface) >= 4.5, "white-on-white must not survive");
+  const glow = T.sanitizeTheme({ mode: "dark", glow: "#FFFFFF", glowStrength: 1 });
+  for (const t of [white.theme, glow.theme]) for (const c of T.checkTheme(t)) assert.ok(c.ok, c.label);
+  const gray = T.sanitizeTheme({ mode: "dark", bg: "#808080", surface: "#808080", ink: "#808080", muted: "#808080" });
+  assert.ok(T.contrast(gray.theme.ink, "#808080") >= 4.5, "mid gray is fixable by flipping the text color");
+  const mid = T.sanitizeTheme({ mode: "dark", bg: "#FFFFFF", surface: "#000000", ink: "#808080", muted: "#808080" });
+  assert.ok(mid.fixes.some((f) => /cannot be made readable/.test(f)));
+  assert.equal(mid.theme.bg, T.PRESETS.midnight.bg);
+});
+
+test("A-2: validateTheme itself rejects wrong types and non-color strings", () => {
+  const { theme } = T.validateTheme({ name: 5, mode: "neon", bg: "url(https://x)", ink: "rgb(1,2,3)", radius: "9", textScale: NaN, accent: null });
+  assert.equal(theme.mode, "dark");
+  for (const v of Object.values(T.themeCssVars(theme))) assert.ok(!/[;{}<>]|url\(|NaN/i.test(v), v);
+  assert.equal(typeof theme.name, "string");
+});
+
+test("A-6: a corrupt active value keeps the default look instead of switching to Midnight", () => {
+  for (const bad of ["x", 5, {}, [], { mode: "neon" }]) assert.equal(T.sanitizeThemeState({ active: bad, saved: [] }).active, null);
+  assert.equal(T.sanitizeThemeState({ active: { mode: "light" }, saved: [] }).active.mode, "light");
+});
+
+test("A-7/A-14: glow clamp is reported, names lose control characters", () => {
+  assert.ok(T.validateTheme({ ...T.PRESETS.midnight, glowStrength: 4 }).fixes.some((f) => /Glow/.test(f)));
+  assert.equal(T.validateTheme({ ...T.PRESETS.midnight, name: "A\u202Eb\nc" }).theme.name, "Abc");
+});
+
+test("A-7: with no theme chosen, the panel does not claim checks for a theme that is not applied", () => {
+  const noop = () => {};
+  const html = renderToStaticMarkup(h(ThemePanel, { active: null, saved: [], preview: null, error: null, onPreview: noop, onKeep: noop, onUndo: noop, onReset: noop, onClose: noop }));
+  assert.match(html, /Following your Mac/);
+  assert.doesNotMatch(html, /Pass:/);
+});
+
+test("A-4: the panel opts out of the header's drag region", () => {
+  const noop = () => {};
+  const html = renderToStaticMarkup(h(ThemePanel, { active: null, saved: [], preview: null, error: null, onPreview: noop, onKeep: noop, onUndo: noop, onReset: noop, onClose: noop }));
+  assert.match(html, /<section[^>]*class="no-drag /);
+});
+
+test("A-9: a leftover temp file or link is replaced, not written through", () => {
+  const file = path.join(dir, "theme.json");
+  const decoy = path.join(dir, "decoy.txt");
+  fs.writeFileSync(decoy, "keep me");
+  fs.rmSync(file + ".tmp", { force: true });
+  fs.symlinkSync(decoy, file + ".tmp");
+  saveTheme(getPath, { active: T.PRESETS.midnight, saved: [] });
+  assert.equal(fs.readFileSync(decoy, "utf-8"), "keep me");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test("A-3/A-5: quick clicks and a slow first read can never leave screen and file disagreeing", async () => {
+  const { createThemeSaver } = require("../out-test/renderer/theme-saver.js");
+  const light = { active: T.modeCounterpart(null, "light"), saved: [] };
+  const warm = { active: T.PRESETS["warm-dusk"], saved: [T.PRESETS["warm-dusk"]] };
+  const file = { state: { active: null, saved: [] } };
+  const gates = [];
+  const bridge = {
+    themeGet: () => new Promise((res) => gates.push(() => res({ ok: true, state: file.state }))),
+    themeSet: async (s) => {
+      await new Promise((r) => setTimeout(r, file.state === null ? 0 : Math.random() * 5));
+      file.state = s;
+      return { ok: true, state: s };
+    },
+  };
+  const shown = [];
+  const saver = createThemeSaver(bridge, { show: (s) => shown.push(s), error: () => {} });
+  const loading = saver.load();
+  const p1 = saver.save(light); // Light pressed before the first read answers
+  const p2 = saver.save(warm); // then a theme kept right after
+  gates[0]();
+  await Promise.all([loading, p1, p2]);
+  assert.equal(file.state.active.name, "Warm dusk", "the last action wins in the file");
+  assert.equal(shown.at(-1).active.name, "Warm dusk", "and on screen");
+  assert.ok(!shown.some((s, i) => i > 1 && s.active === null), "the late first read did not put the old state back");
+});
+
+test("A-5: a failed read or save is reported and the screen goes back to the last good state", async () => {
+  const { createThemeSaver } = require("../out-test/renderer/theme-saver.js");
+  const errors = [];
+  const shown = [];
+  const bridge = { themeGet: async () => { throw new Error("x"); }, themeSet: async () => { throw new Error("x"); } };
+  const saver = createThemeSaver(bridge, { show: (s) => shown.push(s), error: (e) => errors.push(e) });
+  await saver.load();
+  assert.match(errors.at(-1), /Could not read/);
+  await saver.save({ active: T.PRESETS.midnight, saved: [] });
+  assert.match(errors.at(-1), /Could not save/);
+  assert.equal(shown.at(-1).active, null);
 });

@@ -29,21 +29,22 @@ export function ThemePanel({ active, saved, preview, error, onPreview, onKeep, o
       return;
     }
     setReply(intent.summary);
-    onPreview(intent.theme, intent.summary);
+    if (intent.reset) onReset();
+    else onPreview(intent.theme, intent.summary);
   };
 
-  const shown = preview?.theme ?? active ?? PRESETS.midnight;
+  const shown = preview?.theme ?? active;
   const presetList = [PRESETS.midnight, PRESETS["warm-dusk"], PRESETS["school-light"], PRESETS["high-contrast"], ...saved.filter((s) => !Object.values(PRESETS).some((p) => p.name === s.name))];
 
   return (
-    <section aria-label="Theme" className="absolute right-4 top-[48px] z-20 w-[360px] rounded-[18px] border border-line bg-surface p-4 shadow-xl">
+    <section aria-label="Theme" className="no-drag absolute right-4 top-[48px] z-20 w-[360px] rounded-[var(--radius-card,18px)] border border-line bg-surface p-4 shadow-xl">
       <div className="flex items-center justify-between">
         <h2 className="text-[1.15em] font-semibold text-ink">Theme</h2>
         <button type="button" className={BTN} onClick={onClose} aria-label="Close theme panel">Close</button>
       </div>
 
       {preview && (
-        <div role="status" className="mt-3 rounded-[14px] border border-warn bg-warn-soft p-3 text-ink">
+        <div role="status" className="mt-3 rounded-[var(--radius-card,14px)] border border-warn bg-warn-soft p-3 text-ink">
           <p>
             Previewing “{preview.theme.name}”. Undoes itself in {PREVIEW_SECONDS} seconds.
           </p>
@@ -81,7 +82,8 @@ export function ThemePanel({ active, saved, preview, error, onPreview, onKeep, o
 
       <h3 className="mt-4 font-medium text-ink">Checked before you saw it</h3>
       <ul className="mt-1 space-y-1 text-muted">
-        {checkTheme(shown).map((c) => (
+        {shown === null && <li>Following your Mac's light or dark setting. Pick a theme to see its checks.</li>}
+        {shown !== null && checkTheme(shown).map((c) => (
           <li key={c.label}>{c.ok ? "Pass" : "Fail"}: {c.label}</li>
         ))}
         {preview?.fixes.map((f) => (
@@ -91,8 +93,8 @@ export function ThemePanel({ active, saved, preview, error, onPreview, onKeep, o
 
       <h3 className="mt-4 font-medium text-ink">Saved themes</h3>
       <div className="mt-2 flex flex-wrap gap-2">
-        {presetList.map((t) => (
-          <button key={t.name} type="button" className={BTN + " whitespace-nowrap"} onClick={() => onPreview(t, `Using ${t.name}.`)}>
+        {presetList.map((t, i) => (
+          <button key={`${i}-${t.name}`} type="button" className={BTN + " whitespace-nowrap"} onClick={() => onPreview(t, `Using ${t.name}.`)}>
             <span aria-hidden="true" className="mr-2 inline-block h-[14px] w-[14px] rounded-full align-middle" style={{ background: t.accent }} />
             {t.name}
           </button>

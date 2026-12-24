@@ -547,7 +547,7 @@ function registerIpc(): void {
   handle("chief:theme-get", () => ({ ok: true, state: loadTheme(app.getPath.bind(app)) }));
   handle("chief:theme-set", (state) => {
     if (typeof state !== "object" || state === null) throw new Error("invalid theme");
-    return { ok: true, state: saveTheme(app.getPath.bind(app), state as never) };
+    return { ok: true, state: saveTheme(app.getPath.bind(app), state) };
   });
   handle("chief:stop", () => runtime.stop());
   handle("chief:resume", () => runtime.resume());

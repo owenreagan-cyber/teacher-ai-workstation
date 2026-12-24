@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { type Theme, type ThemeMode, type ThemeState, DEFAULT_THEME_STATE, MAX_SAVED_THEMES, modeCounterpart, themeCssVars, validateTheme } from "../shared/theme";
+import { type Theme, type ThemeMode, type ThemeState, defaultThemeState, MAX_SAVED_THEMES, modeCounterpart, themeCssVars, validateTheme } from "../shared/theme";
+import { createThemeSaver, type ThemeBridge } from "./theme-saver";
 
 export const PREVIEW_SECONDS = 10;
 
@@ -18,20 +19,28 @@ export function applyThemeVars(el: StyleTarget, theme: Theme | null): void {
 
 const PROBE: Theme = validateTheme(modeCounterpart(null, "dark")).theme;
 
-export type ThemeBridge = {
-  themeGet(): Promise<{ ok: true; state: ThemeState }>;
-  themeSet(state: ThemeState): Promise<{ ok: true; state: ThemeState }>;
-};
+export type { ThemeBridge };
 
 export type Preview = { theme: Theme; summary: string; fixes: string[] };
 
 export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.documentElement) {
-  const [state, setState] = useState<ThemeState>(DEFAULT_THEME_STATE);
+  const [state, setState] = useState<ThemeState>(defaultThemeState);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stateRef = useRef(state);
-  stateRef.current = state;
+  const saver = useMemo(
+    () =>
+      createThemeSaver(bridge, {
+        show: (next) => {
+          setState(next);
+          applyThemeVars(root, next.active);
+        },
+        error: setError,
+      }),
+    [bridge, root],
+  );
+  const stateRef = { get current() { return saver.current(); } };
+  const persist = saver.save;
 
   const clearTimer = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -39,27 +48,9 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
   };
 
   useEffect(() => {
-    void bridge.themeGet().then((res) => {
-      setState(res.state);
-      applyThemeVars(root, res.state.active);
-    });
+    void saver.load();
     return clearTimer;
-  }, [bridge, root]);
-
-  const persist = useCallback(
-    async (next: ThemeState) => {
-      try {
-        const res = await bridge.themeSet(next);
-        setState(res.state);
-        applyThemeVars(root, res.state.active);
-        setError(null);
-      } catch {
-        setError("Could not save the theme. The look is back to what it was.");
-        applyThemeVars(root, stateRef.current.active);
-      }
-    },
-    [bridge, root],
-  );
+  }, [saver]);
 
   const undo = useCallback(() => {
     clearTimer();
@@ -84,8 +75,8 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
     clearTimer();
     const kept = preview.theme;
     setPreview(null);
-    const rest = stateRef.current.saved.filter((s) => s.name !== kept.name);
-    void persist({ active: kept, saved: [kept, ...rest].slice(0, MAX_SAVED_THEMES) });
+    const rest = stateRef.current.saved.filter((x) => x.name !== kept.name);
+    persist({ active: kept, saved: [kept, ...rest].slice(0, MAX_SAVED_THEMES) });
   }, [preview, persist]);
 
   // The Light/Dark switch works without the AI and applies at once.
@@ -93,7 +84,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
     (mode: ThemeMode) => {
       clearTimer();
       setPreview(null);
-      void persist({ ...stateRef.current, active: validateTheme(modeCounterpart(stateRef.current.active, mode)).theme });
+      persist({ ...stateRef.current, active: validateTheme(modeCounterpart(stateRef.current.active, mode)).theme });
     },
     [persist],
   );
@@ -101,7 +92,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
   const reset = useCallback(() => {
     clearTimer();
     setPreview(null);
-    void persist({ ...stateRef.current, active: null });
+    persist({ ...stateRef.current, active: null });
   }, [persist]);
 
   return { state, preview, error, startPreview, keep, undo, setMode, reset };

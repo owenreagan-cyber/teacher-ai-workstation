@@ -104,14 +104,21 @@ class CardTests(PausedBase):
                 self.assertEqual(cand["billing_mode"], "local")
 
     def test_an_internal_mission_is_not_offered_an_agent_that_may_not_touch_its_data(self):
-        self.add_agent("narrow", provider="q", mode="api", data_classes=("public",))
+        self.add_agent("narrow", provider="q", model="narrow-model", mode="api", data_classes=("public",))
+        self.add_price("q", "narrow-model", 1, 1)
+        self.add_agent("narrow-cheap", provider="p", model="narrow-cheap-model", mode="api", data_classes=("public",))
+        self.add_price("p", "narrow-cheap-model", 1, 1)  # cheaper than the main model, but may not touch internal data
         card = self.card(self.paused())
+        for option in card["options"]:
+            self.assertEqual([c["slug"] for c in option["candidates"] if c["slug"].startswith("narrow")], [], option["id"])
         self.assertNotIn("switch_other_cloud", self.ids(card))
+        self.assertNotIn("switch_cheaper_model", self.ids(card))
 
     def test_the_reviewer_is_never_offered_the_implementers_model_family(self):
         """D-010: a switch cannot break review independence."""
         mid = self.active_mission(max_attempts=1)
         impl = self.add_agent("impl", provider="p", model="m2", family="fam-shared", role="implementer")
+        self.add_price("p", "m2")
         rev = self.add_agent("rev", provider="q", role="reviewer", family="fam-rev")
         self.make_task(mid, payload={"a": 1}, agent_id=impl, role="implementer")
         self.make_task(mid, payload={"a": 2}, agent_id=rev, role="reviewer")
@@ -119,8 +126,8 @@ class CardTests(PausedBase):
         self.add_agent("impl-other", provider="r", role="implementer", family="fam-other")
         self.add_agent("rev-same", provider="r", role="reviewer", family="fam-shared")  # the implementer's family
         self.add_agent("rev-other", provider="r", role="reviewer", family="fam-fresh")
-        self.ok(self.call(mid, agent_slug="impl", provider="p", model="m"))
-        self.refused(self.call(mid, agent_slug="impl", provider="p", model="m"), "attempts_exhausted")
+        self.ok(self.call(mid, agent_slug="impl", provider="p", model="m2"))
+        self.refused(self.call(mid, agent_slug="impl", provider="p", model="m2"), "attempts_exhausted")
         card = self.card(mid)
         offered = self.candidates(card, "switch_other_cloud")
         self.assertIn("impl-other", offered)
@@ -132,7 +139,7 @@ class CardTests(PausedBase):
         mid = self.active_mission(max_attempts=1)
         impl = self.add_agent("impl", provider="p", model="m3", family="fam-shared", role="implementer")
         self.make_task(mid, payload={"a": 1}, agent_id=impl, role="implementer")
-        self.add_agent("reviewer-now", provider="p", model="m", family="fam-rev", role="reviewer")
+        self.add_agent("reviewer-now", provider="p", model="m", family="fam-rev", role="reviewer")  # priced as p/m already
         self.add_agent("rev-same", provider="r", role="reviewer", family="fam-shared")
         self.add_agent("rev-other", provider="r", role="reviewer", family="fam-fresh")
         self.ok(self.call(mid, agent_slug="reviewer-now"))
@@ -248,6 +255,21 @@ class DecisionTests(PausedBase):
         self.refused(self.enf.decide(mid, "switch_other_cloud", "owen", "local_owner"), "candidate_not_offered")
         self.refused(self.enf.decide(mid, "switch_other_cloud", "owen", "local_owner", candidate_slug="not-offered"), "candidate_not_offered")
         self.refused(self.enf.decide(mid, "stop_and_diagnose", "owen", "local_owner", candidate_slug="other"), "invalid_field")
+
+    def test_a_candidate_offered_under_one_option_is_refused_under_another(self):
+        self.add_agent("cheap", provider="p", model="cheap-model", mode="api")
+        self.add_price("p", "cheap-model", 100_000, 100_000)
+        self.add_agent("other", provider="q", mode="api")
+        self.add_agent("local", provider="ollama", mode="local")
+        mid = self.paused()
+        card = self.card(mid)
+        self.assertEqual(self.candidates(card, "switch_cheaper_model"), ["cheap"])
+        self.assertEqual(self.candidates(card, "switch_other_cloud"), ["other"])
+        self.assertEqual(self.candidates(card, "run_local"), ["local"])
+        for option, wrong in (("switch_cheaper_model", "other"), ("switch_other_cloud", "cheap"), ("run_local", "other"), ("switch_other_cloud", "local")):
+            with self.subTest(option=option, candidate=wrong):
+                self.refused(self.enf.decide(mid, option, "owen", "local_owner", candidate_slug=wrong), "candidate_not_offered")
+        self.assertEqual(self.events(mid, "limit_decision"), [])
 
     def test_a_switch_is_recorded_and_the_mission_stays_paused(self):
         self.add_agent("other", provider="q", mode="api")

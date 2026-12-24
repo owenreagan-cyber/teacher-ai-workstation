@@ -159,10 +159,13 @@ class SignalTests(EnforceTest):
     def test_detection_reads_and_never_writes(self):
         mid = self.active_mission()
         self.task_with_attempts(mid, 3)
-        tables = ("tasks", "usage_ledger", "mission_events", "execution_attempts", "task_evidence")
-        before = {t: self.count(t) for t in tables}
+        before = self.snapshot()
+        extra = lambda: [tuple(r) for t in ("execution_attempts", "task_evidence") for r in self.db.query_all(f"SELECT * FROM {t} ORDER BY rowid", ())]  # noqa: E731,E501  test-only fixed names
+        extra_before = extra()
         self.signals(mid)
-        self.assertEqual({t: self.count(t) for t in tables}, before)
+        self.signals(mid)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(extra(), extra_before)
 
 
 class SignalEnforcementTests(EnforceTest):
@@ -187,12 +190,20 @@ class SignalEnforcementTests(EnforceTest):
         for _ in range(5):
             self.run_call(mid)
         with self.db.transaction() as conn:  # let the mission run again without dismissing the signal
-            conn.execute("UPDATE missions SET state = 'ACTIVE', version = version + 1 WHERE mission_id = ?", (mid,))
-        before = self.count("usage_ledger")
+            conn.execute(
+                "UPDATE missions SET state = 'ACTIVE', state_reason = '', version = version + 1 WHERE mission_id = ?", (mid,)
+            )
+        self.assertEqual((self.mission(mid)["state"], self.mission(mid)["state_reason"]), ("ACTIVE", ""))
+        before = self.snapshot_ledger()
         refused = self.refused(self.call(mid), "suspected_loop")
         self.assertEqual(refused["error"]["signals"], ["no_progress"])
-        self.assertEqual(self.count("usage_ledger"), before)
-        self.assertEqual(self.mission(mid)["state_reason"], "loop:no_progress")
+        self.assertTrue(refused["paused"])
+        self.assertEqual(self.snapshot_ledger(), before)
+        after = self.mission(mid)
+        self.assertEqual((after["state"], after["state_reason"]), ("BLOCKED", "loop:no_progress"), "the refusal itself paused it")
+
+    def snapshot_ledger(self) -> list[tuple]:
+        return [tuple(r) for r in self.db.query_all("SELECT * FROM usage_ledger ORDER BY rowid", ())]
 
     def firing_cause(self, mid: str) -> str:
         from cosd.loop_signals import detect_loop_signals

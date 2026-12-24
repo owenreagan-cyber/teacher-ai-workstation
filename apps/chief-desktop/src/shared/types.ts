@@ -163,5 +163,7 @@ export interface ChiefBridge {
   runtimeSnapshot(): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: string }>;
   opsPrefsGet(): Promise<{ ok: true; prefs: OpsPrefs }>;
   opsPrefsSet(prefs: OpsPrefs): Promise<{ ok: true }>;
+  themeGet(): Promise<{ ok: true; state: import("./theme.js").ThemeState }>;
+  themeSet(state: import("./theme.js").ThemeState): Promise<{ ok: true; state: import("./theme.js").ThemeState }>;
   onEvent(listener: (event: ShellEvent) => void): () => void;
 }

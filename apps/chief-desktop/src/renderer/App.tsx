@@ -8,6 +8,8 @@ import { DevicesPage } from "./Devices";
 import { errorMessage, statusDot } from "./messages";
 import { Rail } from "./Rail";
 import { SettingsPage } from "./Settings";
+import { ModeSwitch, ThemePanel } from "./ThemePanel";
+import { useTheme } from "./useTheme";
 import { AgentsPage, type HomeState, MacPage, TodayPage } from "./Today";
 
 const SESSION = "default";
@@ -39,6 +41,13 @@ export function App() {
   const [mode, setModeState] = useState<ChatMode>(() => loadChatMode(storage()));
   const [width, setWidth] = useState(() => window.innerWidth);
   const [now, setNow] = useState(() => new Date());
+  const [themeOpen, setThemeOpen] = useState(false);
+  const theme = useTheme(window.chief);
+  // Both ways of closing the panel (its button and the header Theme button) undo a live preview.
+  const closeTheme = () => {
+    theme.undo();
+    setThemeOpen(false);
+  };
 
   const feedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -297,11 +306,33 @@ export function App() {
   }
 
   return (
-    <div className="flex h-full bg-bg text-ink">
+    <div className={`chief-glow flex h-full bg-bg text-ink ${theme.loaded ? "" : "invisible"}`}>
       <Rail collapsed={collapsed} active={activePage} dot={dot} stopped={stopped} onPage={goTo} onKillSwitch={() => void toggleKillSwitch()} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="drag flex h-[44px] shrink-0 items-center justify-end gap-2 border-b border-line px-4">
+        <header className="drag relative flex min-h-[56px] shrink-0 items-center justify-end gap-2 border-b border-line px-4">
+          <ModeSwitch mode={theme.preview?.theme.mode ?? theme.state.active?.mode ?? null} onMode={theme.setMode} />
+          <button
+            type="button"
+            aria-expanded={themeOpen}
+            onClick={() => (themeOpen ? closeTheme() : setThemeOpen(true))}
+            className="no-drag min-h-[44px] rounded-full border border-line px-4 text-ink hover:bg-accent-soft"
+          >
+            Theme
+          </button>
           <ModeControl mode={mode} onMode={setMode} />
+          {themeOpen && (
+            <ThemePanel
+              active={theme.state.active}
+              saved={theme.state.saved}
+              preview={theme.preview}
+              error={theme.error}
+              onPreview={theme.startPreview}
+              onKeep={theme.keep}
+              onUndo={theme.undo}
+              onReset={theme.reset}
+              onClose={closeTheme}
+            />
+          )}
         </header>
         <div className="flex min-h-0 flex-1">
           <main className="min-w-0 flex-1 overflow-y-auto">{content}</main>

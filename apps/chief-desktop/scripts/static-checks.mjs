@@ -91,7 +91,7 @@ const ALLOWED = [
   "devScanReport", "listDevices", "getDevice", "createDevice", "updateDevice",
   "disableDevice", "enableDevice", "revokeDevice", "removeDevice", "bootstrapDevice", "deviceCredentials",
   "rotateDeviceCredential", "revokeDeviceCredential", "createEnrollmentInvitation", "listPendingEnrollments",
-  "getEnrollment", "approveEnrollment", "rejectEnrollment", "cancelEnrollment", "cosdStart", "cosdStop", "cosdRestart", "runtimeSnapshot", "opsPrefsGet", "opsPrefsSet",
+  "getEnrollment", "approveEnrollment", "rejectEnrollment", "cancelEnrollment", "cosdStart", "cosdStop", "cosdRestart", "runtimeSnapshot", "opsPrefsGet", "opsPrefsSet", "themeGet", "themeSet",
   "stop", "resume", "setPin", "setProtection", "hide", "onEvent",
 ];
 const bridgeBody = preload.match(/const bridge: PreloadBridge = \{([\s\S]*?)\n\};/)?.[1] ?? "";

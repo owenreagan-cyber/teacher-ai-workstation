@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Pill spike</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; font: 12px -apple-system, BlinkMacSystemFont, sans-serif; }
+  .pill {
+    box-sizing: border-box; height: 100%; margin: 0; padding: 10px 14px;
+    border-radius: 22px; background: rgba(40, 42, 48, 0.82);
+    -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px);
+    color: #f2f2f4; -webkit-app-region: drag; user-select: none;
+  }
+  .title { font-weight: 600; margin-bottom: 6px; }
+  input {
+    -webkit-app-region: no-drag; user-select: text; width: 100%; box-sizing: border-box;
+    padding: 3px 6px; border-radius: 5px; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(255,255,255,.1); color: inherit; font: inherit;
+  }
+  .tick { margin-top: 5px; font: 10px ui-monospace, Menlo, monospace; opacity: .65; }
+</style>
+</head>
+<body>
+  <div class="pill">
+    <div class="title" id="title">Chief  (Electron pill)</div>
+    <input id="field" placeholder="type here to test focus">
+    <div class="tick" id="tick">alive: 0s</div>
+  </div>
+<script>
+  const level = new URLSearchParams(location.search).get("level") || "status";
+  document.getElementById("title").textContent = "Chief  (Electron pill, level: " + level + ")";
+  const t0 = Date.now();
+  // A moving counter proves the page keeps rendering while another app is full screen.
+  setInterval(() => {
+    document.getElementById("tick").textContent = "alive: " + Math.floor((Date.now() - t0) / 1000) + "s";
+  }, 500);
+</script>
+</body>
+</html>

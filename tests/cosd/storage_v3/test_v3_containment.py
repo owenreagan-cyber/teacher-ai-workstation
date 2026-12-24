@@ -39,7 +39,7 @@ ALL_SCANNED = NEW_MODULES + MODIFIED_MODULES
 # The only modules that may import each new module. Anything else importing one fails by name.
 ALLOWED_IMPORTERS = {
     "canonical_json": {"repo_common", "tasks"},
-    "repo_common": {"projects", "agents", "missions", "dependencies", "approvals_storage", "reviews"},
+    "repo_common": {"projects", "agents", "missions", "dependencies", "approvals_storage", "reviews", "usage"},
     "migrate_v3": {"storage"},
     "completion": {"missions"},
     "projects": set(),

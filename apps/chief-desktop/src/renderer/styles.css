@@ -121,3 +121,18 @@ body {
     animation: none;
   }
 }
+
+/* The floating companion: a frosted card in a see-through window. Surfaces stay mostly opaque so
+   text keeps the contrast the theme checks promise, whatever is behind the pill. */
+html.companion,
+html.companion body,
+html.companion #root {
+  background: transparent;
+}
+.companion-shell {
+  background: color-mix(in srgb, var(--c-surface) 94%, transparent);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-card, 18px);
+  color: var(--c-ink);
+  backdrop-filter: blur(24px) saturate(1.2);
+}

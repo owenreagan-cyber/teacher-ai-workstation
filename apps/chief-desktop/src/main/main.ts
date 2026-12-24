@@ -52,6 +52,8 @@ import { validateDisplayName } from "../shared/devices.js";
 import { notifyDaemonConnection, notifyTaskEvent } from "./notifications.js";
 import { loadOpsPrefs, saveOpsPrefs, type OpsPrefs } from "./ops-prefs.js";
 import { loadTheme, saveTheme } from "./theme-store.js";
+import { createCompanion, keepCompanionOnScreen, setCompanionState } from "./companion.js";
+import { isCompanionState } from "../shared/companion.js";
 import { openLink, ResourceTable } from "./resources.js";
 import { APP_URL, devServerUrl, lockDownContents, lockDownSession, registerAppScheme, serveRenderer } from "./security.js";
 import { trayTemplateImage } from "./trayIcon.js";
@@ -141,8 +143,13 @@ function start(): void {
   saved = loadWindowState(stateFile());
   prefs = loadPrefs(prefsFile());
   if (prefs.startAtLogin === null) setStartAtLogin(true); // first run: on by default
+  // Menu-bar-only app: this is what lets the pill float over full-screen apps (tested on the Mac).
+  if (process.platform === "darwin") app.dock?.hide();
   createWindow(!openedAtLogin());
   createTray();
+  createCompanion(devUrl);
+  screen.on("display-metrics-changed", keepCompanionOnScreen);
+  screen.on("display-removed", keepCompanionOnScreen);
   registerHotkey();
   registerIpc();
   cosdConnection.startPolling(opsPrefs.progressViaEvents ? 60_000 : 15_000);
@@ -267,6 +274,7 @@ function showWindow(): void {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
+  app.focus({ steal: true }); // a menu-bar-only app must ask to come forward
   win.focus();
 }
 
@@ -542,6 +550,14 @@ function registerIpc(): void {
     saveOpsPrefs(app.getPath.bind(app), opsPrefs);
     cosdConnection.stopPolling();
     cosdConnection.startPolling(opsPrefs.progressViaEvents ? 60_000 : 15_000);
+    return { ok: true };
+  });
+  handle("chief:companion-set", (next) => {
+    if (!isCompanionState(next)) throw new Error("invalid companion state");
+    return { ok: true, state: setCompanionState(next) };
+  });
+  handle("chief:companion-open-main", () => {
+    showWindow();
     return { ok: true };
   });
   handle("chief:theme-get", () => ({ ok: true, state: loadTheme(app.getPath.bind(app)) }));

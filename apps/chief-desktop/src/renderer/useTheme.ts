@@ -99,5 +99,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
     void saver.update((cur) => ({ ...cur, active: null }));
   }, [saver]);
 
-  return { state, preview, error, loaded, startPreview, keep, undo, setMode, reset };
+  const reload = useCallback(() => (live.current ? Promise.resolve() : saver.load()), [saver]);
+
+  return { state, preview, error, loaded, reload, startPreview, keep, undo, setMode, reset };
 }

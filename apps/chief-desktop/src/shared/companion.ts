@@ -1,0 +1,63 @@
+// The floating companion: pill, peek and quick chat. Pure rules (sizes, where the window may sit,
+// how it grows) so tests run them without Electron.
+
+export type CompanionState = "pill" | "peek" | "chat";
+export const COMPANION_STATES: CompanionState[] = ["pill", "peek", "chat"];
+
+export const COMPANION_SIZES: Record<CompanionState, { width: number; height: number }> = {
+  pill: { width: 316, height: 64 },
+  peek: { width: 360, height: 252 },
+  chat: { width: 380, height: 540 },
+};
+
+export const COMPANION_MARGIN = 16;
+const MIN_VISIBLE = 48; // a saved position counts only if this much of the pill is on a screen
+
+export type Rect = { x: number; y: number; width: number; height: number };
+export type CompanionSaved = { x: number; y: number };
+
+export function isCompanionState(v: unknown): v is CompanionState {
+  return typeof v === "string" && (COMPANION_STATES as string[]).includes(v);
+}
+
+const overlap = (a: Rect, b: Rect): number => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+
+// Keep a window fully inside one work area (the one it overlaps most).
+export function clampToAreas(r: Rect, areas: Rect[]): Rect {
+  if (areas.length === 0) return r;
+  const area = areas.reduce((best, a) => (overlap(r, a) > overlap(r, best) ? a : best), areas[0]);
+  const x = Math.min(Math.max(r.x, area.x), area.x + area.width - r.width);
+  const y = Math.min(Math.max(r.y, area.y), area.y + area.height - r.height);
+  return { ...r, x: Math.round(x), y: Math.round(y) };
+}
+
+// First launch: top right of the main screen, under the menu bar.
+export function defaultBounds(area: Rect, state: CompanionState = "pill"): Rect {
+  const s = COMPANION_SIZES[state];
+  return { x: area.x + area.width - s.width - COMPANION_MARGIN, y: area.y + COMPANION_MARGIN, ...s };
+}
+
+// A remembered position is used only if the pill would still be visible on a connected screen
+// (a second monitor may have been unplugged since).
+export function placePill(saved: CompanionSaved | null, areas: Rect[], main: Rect): Rect {
+  const s = COMPANION_SIZES.pill;
+  if (saved) {
+    const r = { x: saved.x, y: saved.y, ...s };
+    if (areas.some((a) => overlap(r, a) >= MIN_VISIBLE * MIN_VISIBLE)) return clampToAreas(r, areas);
+  }
+  return defaultBounds(main);
+}
+
+// Growing or shrinking keeps the top-right corner where it is, so the pill expands left and down
+// and never jumps. The result is kept on screen.
+export function resizeAnchored(cur: Rect, state: CompanionState, areas: Rect[]): Rect {
+  const s = COMPANION_SIZES[state];
+  return clampToAreas({ x: cur.x + cur.width - s.width, y: cur.y, ...s }, areas);
+}
+
+export function sanitizeSaved(raw: unknown): CompanionSaved | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const ok = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 100_000;
+  return ok(r.x) && ok(r.y) ? { x: Math.round(r.x), y: Math.round(r.y) } : null;
+}

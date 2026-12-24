@@ -1,6 +1,7 @@
 """P1-S3b-2: the pause-and-ask card, Owen's answer, and the reminders (required tests 3 to 6, 10)."""
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from datetime import timedelta
@@ -71,6 +72,14 @@ class CardTests(PausedBase):
         card = self.card(self.paused())
         self.assertEqual(self.candidates(card, "switch_cheaper_model"), ["cheap"])
 
+    def test_an_equally_priced_model_is_not_cheaper(self):
+        self.add_agent("same-price", provider="p", model="same-model", mode="api")
+        self.add_price("p", "same-model", 1_000_000, 1_000_000)  # exactly the main model's price
+        self.add_agent("one-cheaper", provider="p", model="a-bit-less", mode="api")
+        self.add_price("p", "a-bit-less", 1_000_000, 999_999)
+        card = self.card(self.paused())
+        self.assertEqual(self.candidates(card, "switch_cheaper_model"), ["one-cheaper"])
+
     def test_an_agent_with_no_billing_mode_is_never_offered(self):
         self.add_agent("mystery", provider="q", mode=None)
         self.add_agent("known", provider="q", mode="subscription")
@@ -134,10 +143,13 @@ class CardTests(PausedBase):
     def test_a_switch_never_creates_or_enables_an_agent(self):
         self.add_agent("off", provider="q", mode="api", status="disabled")
         self.add_agent("gone", provider="q2", mode="api", status="unavailable")
-        before = self.count("agents")
-        card = self.card(self.paused())
+        mid = self.paused()
+        before = self.snapshot()
+        card = self.card(mid)
         self.assertNotIn("switch_other_cloud", self.ids(card))
-        self.assertEqual(self.count("agents"), before)
+        self.assertEqual(self.snapshot(), before, "no agent was created, enabled or changed")
+        statuses = {r["slug"]: r["status"] for r in self.db.query_all("SELECT slug, status FROM agents", ())}
+        self.assertEqual((statuses["off"], statuses["gone"]), ("disabled", "unavailable"))
 
     def test_the_recommendation_follows_the_spec(self):
         loop = self.active_mission()
@@ -180,10 +192,12 @@ class CardTests(PausedBase):
         self.add_price("p", "cheap-model", 100_000, 100_000)
         mid = self.paused()  # one call was reserved but never settled: no price history yet
         for option in self.card(mid)["options"]:
-            self.assertIn("basis", option["estimate"])
+            self.assertIsInstance(option["estimate"]["basis"], str)
+            self.assertTrue(option["estimate"]["basis"].strip(), option["id"])
         cheaper = self.option(self.card(mid), "switch_cheaper_model")["estimate"]
         self.assertTrue(cheaper["estimate"])
         self.assertIsNone(cheaper["microusd"])
+        self.assertEqual(cheaper["basis"], "no price history to estimate from")
 
     def test_an_estimate_uses_the_missions_own_history_scaled_by_price(self):
         self.add_agent("cheap", provider="p", model="cheap-model", mode="api")
@@ -207,10 +221,11 @@ class CardTests(PausedBase):
 
     def test_building_the_card_writes_nothing(self):
         mid = self.paused()
-        tables = ("usage_ledger", "mission_events", "missions", "tasks")
-        before = {t: self.count(t) for t in tables}
+        self.make_task(mid, payload={"n": 1})
+        before = self.snapshot()
         self.card(mid)
-        self.assertEqual({t: self.count(t) for t in tables}, before)
+        self.card(mid)
+        self.assertEqual(self.snapshot(), before)
 
 
 class DecisionTests(PausedBase):
@@ -240,9 +255,13 @@ class DecisionTests(PausedBase):
         done = self.ok(self.enf.decide(mid, "switch_other_cloud", "owen", "local_owner", reason="try another", candidate_slug="other"))
         self.assertFalse(done["decision"]["applied"])
         self.assertEqual(self.mission(mid)["state"], "BLOCKED")
-        self.assertEqual(self.events(mid, "limit_decision")[0]["candidate_slug"], "other")
+        event = self.events(mid, "limit_decision")[0]
+        self.assertEqual((event["candidate_slug"], event["reason"]), ("other", "try another"))
         self.refused(self.call(mid), "mission_blocked")
-        self.assertIn("usage.decision", self.audit.kinds())
+        decisions = [f for kind, f in self.audit.records if kind == "usage.decision"]
+        self.assertEqual(len(decisions), 1)
+        self.assertEqual(decisions[0]["candidate_slug"], "other")
+        self.assertNotIn("try another", json.dumps(decisions[0]), "Owen's words stay in the mission, not the log")
 
     def test_cancelling_ends_the_mission_and_keeps_the_ledger(self):
         mid = self.paused()
@@ -306,6 +325,18 @@ class ReminderTests(PausedBase):
         self.ok(self.enf.mark_reminded(mid))
         self.tick(days=1, hours=1)
         self.assertEqual(self.due(), [mid])
+
+    def test_a_reminder_is_due_exactly_on_the_hour_and_exactly_on_each_day_after(self):
+        mid = self.paused()
+        self.tick(minutes=59, seconds=59)
+        self.assertEqual(self.due(), [])
+        self.tick(seconds=1)
+        self.assertEqual(self.due(), [mid], "due exactly one hour after the pause")
+        self.ok(self.enf.mark_reminded(mid))
+        self.tick(hours=23, minutes=59, seconds=59)
+        self.assertEqual(self.due(), [])
+        self.tick(seconds=1)
+        self.assertEqual(self.due(), [mid], "due exactly a day after the first reminder")
 
     def test_an_answered_pause_sends_no_more_reminders(self):
         self.add_agent("other", provider="q", mode="api")

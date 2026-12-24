@@ -129,6 +129,29 @@ class EndCallTests(EnforceTest):
         self.assertEqual(self.mission(mid)["state"], "BLOCKED")
         self.assertIsNotNone(done["card"])
 
+    def test_settling_the_last_permitted_attempt_pauses_at_a_hundred_percent(self):
+        mid = self.active_mission(max_attempts=1)
+        done = self.run_call(mid)
+        self.assertTrue(done["paused"], done)
+        self.assertEqual(done["pause_reason"], "limit:attempts_reached")
+        self.assertEqual(self.mission(mid)["state"], "BLOCKED")
+        self.assertEqual(done["card"]["reason"], {"kind": "limit", "code": "attempts_reached"})
+        self.assertIn(("attempts", 100), [(c["limit"], c["band"]) for c in done["crossed"]])
+        self.refused(self.call(mid), "mission_blocked")
+
+    def test_settling_the_same_reservation_twice_is_refused_and_reports_nothing_new(self):
+        mid = self.active_mission(max_cost_microusd=40_000)
+        res = self.ok(self.call(mid, worst_case_tokens_in=10_000, worst_case_tokens_out=10_000))["reservation"]["entry_id"]
+        first = self.enf.end_call(res, 10, tokens_in=10_000, tokens_out=10_000, outcome="completed")
+        self.assertEqual([(c["limit"], c["band"]) for c in first["crossed"]], [("cost", 50)])
+        audit_before = len(self.audit.records)
+        ledger = self.count("usage_ledger")
+        again = self.refused(self.enf.end_call(res, 10, tokens_in=10_000, tokens_out=10_000), "already_closed")
+        self.assertNotIn("crossed", again)
+        self.assertEqual(self.count("usage_ledger"), ledger)
+        self.assertEqual(len(self.audit.records), audit_before)
+        self.assertEqual(self.mission(mid)["state"], "ACTIVE")
+
     def test_an_overrun_pauses_the_mission(self):
         mid = self.active_mission()
         begun = self.ok(self.call(mid))["reservation"]["entry_id"]

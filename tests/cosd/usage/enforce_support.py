@@ -113,5 +113,15 @@ class EnforceTest(UsageTest):
         )
         return [json.loads(r["details_json"]) for r in rows]
 
+    SNAPSHOT_TABLES = ("missions", "tasks", "agents", "usage_ledger", "mission_events", "mission_limits", "model_prices")
+
+    def snapshot(self) -> dict[str, list[tuple]]:
+        """Every row of the tables enforcement could touch, by content, so an in-place UPDATE shows up."""
+        out = {}
+        for table in self.SNAPSHOT_TABLES:
+            rows = self.db.query_all(f"SELECT * FROM {table} ORDER BY rowid", ())  # test-only, fixed table names
+            out[table] = [tuple(r) for r in rows]
+        return out
+
     def option(self, card: dict[str, Any], option_id: str) -> dict[str, Any] | None:
         return next((o for o in card["options"] if o["id"] == option_id), None)

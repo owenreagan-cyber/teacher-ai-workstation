@@ -64,7 +64,10 @@ MAX_REASON = 500
 
 
 def _guard(fn):
-    """Nothing raises past the service boundary and nothing is retried: a retry could repeat a write."""
+    """Nothing raises past the service boundary, and a storage error is not retried here: a retry could repeat a write.
+
+    (The one deliberate second attempt is in ``_pause``, which re-reads the mission version after a stale write.)
+    """
 
     def wrapper(self, *args, **kwargs):
         try:

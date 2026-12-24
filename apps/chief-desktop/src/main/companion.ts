@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { app, BrowserWindow, screen } from "electron";
+import { app, BrowserWindow, screen, type WebContents } from "electron";
 
 import { type CompanionState, clampToAreas, COMPANION_SIZES, placePill, type Rect, resizeAnchored } from "../shared/companion.js";
 import { loadCompanion, saveCompanion } from "./companion-store.js";
@@ -21,6 +21,7 @@ export function createCompanion(devUrl: string | null): BrowserWindow {
     ...bounds,
     show: false,
     frame: false,
+    closable: false, // nothing should be able to close the pill; use the tray to hide it
     acceptFirstMouse: true, // the pill is clicked while another app is active; the first click must count
     transparent: true,
     backgroundColor: "#00000000",
@@ -84,3 +85,18 @@ export function keepCompanionOnScreen(): void {
   pill.setBounds(clampToAreas(pill.getBounds(), areas()), false);
 }
 
+// The companion's web contents, so main can tell its IPC calls apart from the main window's.
+export function companionContents(): WebContents | null {
+  return pill && !pill.isDestroyed() ? pill.webContents : null;
+}
+
+export function companionVisible(): boolean {
+  return pill !== null && !pill.isDestroyed() && pill.isVisible();
+}
+
+// Tray item: hide or show the pill. It comes back on the next launch (always visible after login).
+export function toggleCompanion(): void {
+  if (!pill || pill.isDestroyed()) return;
+  if (pill.isVisible()) pill.hide();
+  else pill.showInactive();
+}

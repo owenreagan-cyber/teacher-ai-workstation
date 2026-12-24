@@ -28,6 +28,16 @@ const ICON = {
   open: "M14 4h6v6M10 14L20 4M20 14v6H4V4h6",
 };
 
+// The pill's list of needs from a home reply. null means "could not read it", never "nothing":
+// only a current section may say the list is empty; a stale or unavailable one is "unknown"
+// unless it still holds items to show.
+export function needsFromHome(home: { ok: boolean; needs?: { status: string; data: { items: NeedItem[] } | null } } | null): NeedItem[] | null {
+  if (!home || !home.ok || !home.needs || !home.needs.data) return null;
+  const items = home.needs.data.items;
+  if (home.needs.status === "current") return items;
+  return items.length > 0 ? items : null;
+}
+
 // What the pill says, in words (never color alone).
 export function pillLabel(status: StatusResult | null, needs: number | null): string {
   if (status === null) return "Checking…";
@@ -190,9 +200,12 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
     // Set both together so the pill never shows a half-known state.
     const unreachable: StatusResult = { ok: false, error: "Could not reach Chief.", error_kind: "internal" };
     setStatus(st.status === "fulfilled" ? st.value : unreachable);
-    const h = home.status === "fulfilled" ? home.value : null;
-    // null means "could not read the list", never "empty list".
-    setNeeds(h && h.ok ? (h.needs.data ? h.needs.data.items : []) : null);
+    setNeeds(needsFromHome(home.status === "fulfilled" ? (home.value as Parameters<typeof needsFromHome>[0]) : null));
+  }, [bridge]);
+
+  // The window may be larger than the pill if this page was reloaded; start from the pill.
+  useEffect(() => {
+    bridge.companionSet("pill").catch(() => undefined);
   }, [bridge]);
 
   useEffect(() => {

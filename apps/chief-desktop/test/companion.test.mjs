@@ -13,6 +13,7 @@ const { renderToStaticMarkup } = require("react-dom/server");
 const C = require("../out/shared/companion.js");
 const { loadCompanion, saveCompanion } = require("../out/main/companion-store.js");
 const V = require("../out-test/renderer/Companion.js");
+const T = require("../out/shared/ipc-trust.js");
 
 const h = React.createElement;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chief-companion-test-"));
@@ -158,4 +159,33 @@ test("a window bigger than the screen keeps its top-left (header and collapse bu
   const chat = C.resizeAnchored({ x: 600, y: 60, ...C.COMPANION_SIZES.pill }, "chat", [small]);
   assert.equal(chat.y, small.y, "top edge is on screen even though 540 px does not fit in 400 px");
   assert.ok(chat.x >= small.x);
+});
+
+test("who may call what: the companion gets only its named channels", () => {
+  const base = { urlOk: true, fromMain: false, fromCompanion: false };
+  // main window: everything
+  for (const ch of ["chief:status", "chief:config-set", "chief:theme-set", "chief:cosd-stop"]) assert.equal(T.senderAllowed({ ...base, fromMain: true, channel: ch }), true, ch);
+  // companion: its eight, nothing else
+  assert.equal(T.COMPANION_CHANNELS.length, 8);
+  for (const ch of T.COMPANION_CHANNELS) assert.equal(T.senderAllowed({ ...base, fromCompanion: true, channel: ch }), true, ch);
+  for (const ch of ["chief:config-set", "chief:theme-set", "chief:stop", "chief:resume", "chief:cosd-stop", "chief:cosd-reconnect", "chief:ops-prefs-set", "chief:devscan-execute", "chief:open-link", "chief:set-pin", "chief:set-protection", ""]) {
+    assert.equal(T.senderAllowed({ ...base, fromCompanion: true, channel: ch }), false, ch);
+  }
+  // an unknown window, or a page that is not ours, gets nothing
+  assert.equal(T.senderAllowed({ ...base, channel: "chief:status" }), false);
+  assert.equal(T.senderAllowed({ ...base, fromMain: true, urlOk: false, channel: "chief:status" }), false);
+  assert.equal(T.senderAllowed({ ...base, fromCompanion: true, urlOk: false, channel: "chief:status" }), false);
+});
+
+const item = (n) => need(n);
+test("an unreadable needs list is unknown, never empty", () => {
+  assert.equal(V.needsFromHome(null), null, "the call threw");
+  assert.equal(V.needsFromHome({ ok: false }), null, "the daemon said no");
+  assert.equal(V.needsFromHome({ ok: true, needs: { status: "unavailable", data: null } }), null);
+  assert.equal(V.needsFromHome({ ok: true, needs: { status: "unavailable", data: { items: [] } } }), null);
+  assert.equal(V.needsFromHome({ ok: true, needs: { status: "stale", data: { items: [] } } }), null, "stale and empty is not all quiet");
+  assert.equal(V.needsFromHome({ ok: true, needs: { status: "updating", data: { items: [] } } }), null);
+  assert.deepEqual(V.needsFromHome({ ok: true, needs: { status: "current", data: { items: [] } } }), [], "only a current empty list is all quiet");
+  assert.equal(V.needsFromHome({ ok: true, needs: { status: "stale", data: { items: [item(1)] } } }).length, 1, "stale items are still shown");
+  assert.equal(V.pillLabel(ok, V.needsFromHome(null)?.length ?? null), "Can't check");
 });

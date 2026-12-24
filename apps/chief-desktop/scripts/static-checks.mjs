@@ -113,6 +113,7 @@ for (const [what, re] of [
   ["content protection", /setContentProtection\(true\)/],
   ["shows without taking focus", /showInactive\(\)/],
   ["first click on the pill counts", /acceptFirstMouse:\s*true/],
+  ["nothing can close the pill", /closable:\s*false/],
   ["not in the task switcher", /skipTaskbar:\s*true/],
   ["sandbox", /sandbox:\s*true/],
   ["context isolation", /contextIsolation:\s*true/],
@@ -124,6 +125,20 @@ check("main hides the dock (menu-bar-only app)", /process\.platform === "darwin"
 check("companion state is validated before use", /isCompanionState\(next\)/.test(mainTs) && /invalid companion state/.test(mainTs));
 check("companion bridge passes a string state only", /companionSet: \(state\) => electron\.ipcRenderer\.invoke\("chief:companion-set", String\(state\)\)/.test(preload));
 check("companion page is chosen by the URL hash only", /window\.location\.hash === "#companion"/.test(read("src/renderer/main.tsx")));
+// The companion window is a second sender. It may call exactly these channels and no others; every
+// other channel stays main-window-only. Changing this list is a reviewed decision, so it is pinned.
+const trustTs = read("src/shared/ipc-trust.ts");
+const companionChannels = [...(/COMPANION_CHANNELS = \[([\s\S]*?)\] as const/.exec(trustTs)?.[1] ?? "").matchAll(/"(chief:[a-z-]+)"/g)].map((m) => m[1]);
+check(
+  "companion may call exactly 8 named channels",
+  JSON.stringify(companionChannels) ===
+    JSON.stringify(["chief:status", "chief:home", "chief:ask", "chief:history", "chief:cancel-ask", "chief:theme-get", "chief:companion-set", "chief:companion-open-main"]),
+  companionChannels.join(","),
+);
+check("companion list has no write, stop, device or credential channel", !companionChannels.some((c) => /config|ops|stop|resume|restart|device|credential|enroll|pair|theme-set|task|devscan|open-link|pin|protect/.test(c)));
+check("every IPC call is checked with its channel name", /trusted\(event, channel\)/.test(mainTs) && /senderAllowed\(/.test(mainTs));
+const rawHandles = ["main.ts", "ipc-cosd.ts", "dev-scan-ipc.ts", "companion.ts"].reduce((n, f) => n + (read(`src/main/${f}`).match(/ipcMain\.handle\(/g) ?? []).length, 0);
+check("one raw ipcMain.handle only (inside handle()), so no channel skips the sender check", rawHandles === 1, `found ${rawHandles}`);
 
 // 6a. Development scan (V0): the renderer can only send one boolean or a task id. The task kind and
 // the approved roots are fixed in the main process; the native folder picker lives only there.

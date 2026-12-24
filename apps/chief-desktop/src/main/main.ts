@@ -52,8 +52,9 @@ import { validateDisplayName } from "../shared/devices.js";
 import { notifyDaemonConnection, notifyTaskEvent } from "./notifications.js";
 import { loadOpsPrefs, saveOpsPrefs, type OpsPrefs } from "./ops-prefs.js";
 import { loadTheme, saveTheme } from "./theme-store.js";
-import { createCompanion, keepCompanionOnScreen, setCompanionState } from "./companion.js";
+import { companionContents, companionVisible, createCompanion, keepCompanionOnScreen, setCompanionState, toggleCompanion } from "./companion.js";
 import { isCompanionState } from "../shared/companion.js";
+import { senderAllowed } from "../shared/ipc-trust.js";
 import { openLink, ResourceTable } from "./resources.js";
 import { APP_URL, devServerUrl, lockDownContents, lockDownSession, registerAppScheme, serveRenderer } from "./security.js";
 import { trayTemplateImage } from "./trayIcon.js";
@@ -346,6 +347,7 @@ function trayMenu(): Menu {
   if (hotkeyNotice) items.push({ label: hotkeyNotice, enabled: false }, { type: "separator" });
   items.push(
     { label: win?.isVisible() ? "Hide Chief" : "Show Chief", click: () => toggleWindow() },
+    { label: companionVisible() ? "Hide pill" : "Show pill", click: () => toggleCompanion() },
     {
       label: "Daily Brief",
       click: () => {
@@ -422,15 +424,20 @@ app.on("window-all-closed", () => {
 
 // ----------------------------------------------------------------------------- IPC
 
-function trusted(event: IpcMainInvokeEvent): boolean {
+function trusted(event: IpcMainInvokeEvent, channel: string): boolean {
   const url = event.senderFrame?.url ?? "";
-  if (!win || event.sender !== win.webContents) return false;
-  return url.startsWith(APP_URL.replace("index.html", "")) || (devUrl !== null && url.startsWith(new URL(devUrl).origin + "/"));
+  const urlOk = url.startsWith(APP_URL.replace("index.html", "")) || (devUrl !== null && url.startsWith(new URL(devUrl).origin + "/"));
+  return senderAllowed({
+    channel,
+    fromMain: win !== null && event.sender === win.webContents,
+    fromCompanion: companionContents() !== null && event.sender === companionContents(),
+    urlOk,
+  });
 }
 
 function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
   ipcMain.handle(channel, (event, ...args) => {
-    if (!trusted(event)) throw new Error("untrusted sender");
+    if (!trusted(event, channel)) throw new Error("untrusted sender");
     return fn(...args);
   });
 }

@@ -56,6 +56,8 @@ fixtures/artifact-quality/
 # cos EventKit helper build output
 cos/helpers/eventkit-reader/.build/
 cos/helpers/eventkit-reader/build/
+cos/helpers/maps-eta/.build/
+cos/helpers/maps-eta/build/
 
 # cos Raycast extension: dependencies and generated build artifacts
 apps/raycast-chief-of-staff/node_modules/

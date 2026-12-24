@@ -1,6 +1,6 @@
 """cos home: one snapshot for the Today page of the Chief window (no model).
 
-Sections: weather, calendar, reminders, mac, needs, builds, agents. Each carries
+Sections: weather, commute, calendar, reminders, mac, needs, builds, agents. Each carries
 its own freshness:
 
   {"status": "current" | "updating" | "stale" | "unavailable",
@@ -45,8 +45,8 @@ from cos.brief import greeting
 from cos.config import ensure_private_subdir, open_private, weather_places
 from cos.executor import run_tool
 
-SECTIONS = ("weather", "calendar", "reminders", "mac", "needs", "builds", "agents")
-INTERVALS = {"weather": 15 * 60, "calendar": 5 * 60, "reminders": 5 * 60, "mac": 30,
+SECTIONS = ("weather", "commute", "calendar", "reminders", "mac", "needs", "builds", "agents")
+INTERVALS = {"weather": 15 * 60, "commute": 15 * 60, "calendar": 5 * 60, "reminders": 5 * 60, "mac": 30,
              "needs": 60, "builds": 10 * 60, "agents": 60}
 STATUSES = ("current", "updating", "stale", "unavailable")
 CACHE_NAME = "home.json"
@@ -111,6 +111,12 @@ def weather_data(result: dict) -> dict:
             "conditions": result.get("conditions"), "is_day": result.get("is_day"),
             "high_f": result.get("high_f"), "low_f": result.get("low_f"),
             "rain_chance_pct": result.get("rain_chance_pct"), "wind_mph": result.get("wind_mph"), "days": days}
+
+
+def commute_data(result: dict) -> dict:
+    keys = ("provider", "source", "active", "note", "workday", "outbound", "from", "to", "minutes",
+            "typical_minutes", "delay_minutes", "distance_miles", "leave_by", "arrive_by", "as_of")
+    return {k: result.get(k) for k in keys}
 
 
 def course_chip(title: str) -> tuple[str | None, str]:
@@ -227,6 +233,7 @@ def default_sources(rt) -> list[Source]:
 
     return [
         Source("weather", INTERVALS["weather"], lambda: weather_data(_tool(reg, gate, "weather.today"))),
+        Source("commute", INTERVALS["commute"], lambda: commute_data(_tool(reg, gate, "commute.eta"))),
         Source("calendar", INTERVALS["calendar"], lambda: calendar_data(_tool(reg, gate, "calendar.today"))),
         Source("reminders", INTERVALS["reminders"], lambda: reminders_data(_tool(reg, gate, "reminders.due"))),
         Source("mac", INTERVALS["mac"], lambda: mac_data(_tool(reg, gate, "mac.status"))),

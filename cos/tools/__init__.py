@@ -47,10 +47,10 @@ class ToolContext:
 
 
 def build_registry(ctx: ToolContext) -> Registry:
-    from cos.tools import calendar, mac_status, reminders, status_scripts, time_tool, weather, web_search
+    from cos.tools import calendar, commute, mac_status, reminders, status_scripts, time_tool, weather, web_search
 
     registry = Registry()
-    for module in (time_tool, weather, mac_status, calendar, reminders, web_search):
+    for module in (time_tool, weather, commute, mac_status, calendar, reminders, web_search):
         for tool in module.tools(ctx):
             registry.register(tool)
     for tool in status_scripts.tools(ctx, on_disabled=registry.disable):

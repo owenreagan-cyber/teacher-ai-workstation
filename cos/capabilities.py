@@ -42,6 +42,8 @@ def _registry(config) -> tuple[Capability, ...]:
     return (
         Capability(("time.now",), "tell the time and date, and count the days until a date"),
         Capability(("weather.today",), "give " + _weather_where(config), "weather from Open-Meteo"),
+        Capability(("commute.eta",), "tell you the drive time to work or home and when to leave",
+                   "Apple Maps or Google Maps (you choose in Settings)"),
         Capability(("calendar.today",), "read today's calendar",
                    "macOS Calendar and Reminders (read-only)"),
         Capability(("reminders.due",), "read the reminders that are due"),

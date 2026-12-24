@@ -21,7 +21,7 @@ from cos.tools import calendar, mac_status, reminders, status_scripts, time_tool
 class RegistryContentsTests(StateDirTest):
     def test_all_m1_tools_registered_read_only(self):
         reg = build_registry(make_ctx(self.config()))
-        expected = {"time.now": "P2", "weather.today": "P2", "mac.status": "P1",
+        expected = {"time.now": "P2", "weather.today": "P2", "commute.eta": "P2", "mac.status": "P1",
                     "calendar.today": "P1", "reminders.due": "P1", "status.daily": "P1",
                     "status.next_action": "P1", "status.local_llm": "P1", "web.search": "P2"}
         self.assertEqual({t.name: t.data_class for t in reg.all()}, expected)

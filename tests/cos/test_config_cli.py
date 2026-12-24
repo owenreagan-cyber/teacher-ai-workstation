@@ -40,7 +40,10 @@ class ConfigCliTests(StateDirTest):
         self.assertEqual(got["values"]["places"]["home"]["name"], "Sims, NC")
         self.assertEqual(got["values"]["auto_search"], True)
         self.assertEqual(got["values"]["model"], "qwen3.6:35b")
-        self.assertEqual(got["settable"], ["places", "auto_search", "model", "model_keep_alive"])
+        self.assertEqual(got["settable"], ["places", "auto_search", "model", "model_keep_alive", "commute_provider",
+                                           "commute_from", "commute_to", "commute_arrive_by", "commute_daily_limit"])
+        self.assertEqual((got["values"]["commute_provider"], got["values"]["commute_from"],
+                          got["values"]["commute_to"], got["values"]["commute_arrive_by"]), ("off", "home", "work", None))
         self.assertTrue(got["path"].endswith("config.json"))
         self.assertFalse((self.state / "config.json").exists(), "get writes nothing")
 

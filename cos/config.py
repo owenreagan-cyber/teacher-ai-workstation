@@ -51,6 +51,11 @@ DEFAULTS = {
     "search_daily_limit": 30,
     "search_monthly_limit": 600,
     "auto_search": True,
+    "commute_provider": "off",
+    "commute_from": "home",
+    "commute_to": "work",
+    "commute_arrive_by": None,
+    "commute_daily_limit": 40,
 }
 
 
@@ -64,6 +69,8 @@ PLACE_FIELDS = ("name", "latitude", "longitude")
 MAX_PLACES = 10
 MAX_PLACE_NAME = 60
 MAX_MODEL_NAME = 100
+COMMUTE_PROVIDERS = ("off", "apple", "google")
+ARRIVE_BY_RE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 # Ollama keep_alive: "0" (unload right after the request) or a duration such as "30m", "2h", "1h30m".
 KEEP_ALIVE_RE = re.compile(r"0|(?:\d+(?:\.\d+)?(?:ms|s|m|h))+")
@@ -168,6 +175,11 @@ class Config:
     search_monthly_limit: int = 600
     places: dict[str, Place] = field(default_factory=dict)
     auto_search: bool = True
+    commute_provider: str = "off"  # "off", "apple" (Apple Maps) or "google" (Google Maps)
+    commute_from: str = "home"  # keys of "places"; the clock flips the direction after noon
+    commute_to: str = "work"
+    commute_arrive_by: str | None = None  # "HH:MM" (24 hour), for the "leave by" time
+    commute_daily_limit: int = 40  # most Google Maps requests per day (Apple Maps is free)
 
     @property
     def audit_path(self) -> Path:
@@ -321,6 +333,23 @@ def config_from(user: dict, root: Path, fixtures: Path | None = None) -> Config:
             raise ConfigError(f"{name} must be a whole number of searches (0 turns search off)")
     latitude = _coord(data["latitude"], -90, 90, "latitude")
     longitude = _coord(data["longitude"], -180, 180, "longitude")
+    places = resolve_places(data["places"], latitude, longitude)
+    if data["commute_provider"] not in COMMUTE_PROVIDERS:
+        raise ConfigError('commute_provider must be "off", "apple" or "google"')
+    for name in ("commute_from", "commute_to"):
+        v = data[name]
+        if not isinstance(v, str) or not PLACE_KEY_RE.fullmatch(v):
+            raise ConfigError(f"{name} must be the key of a place (lowercase letters, digits, _)")
+        if data["commute_provider"] != "off" and v not in places:
+            raise ConfigError(f"{name} {v!r} is not one of your places: {', '.join(places) or 'none set'}")
+    if data["commute_from"] == data["commute_to"]:
+        raise ConfigError("commute_from and commute_to must be two different places")
+    arrive = data["commute_arrive_by"]
+    if arrive is not None and not (isinstance(arrive, str) and ARRIVE_BY_RE.fullmatch(arrive)):
+        raise ConfigError('commute_arrive_by must be a 24-hour time such as "07:30", or null')
+    limit = data["commute_daily_limit"]
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 0 <= limit <= 500:
+        raise ConfigError("commute_daily_limit must be a whole number from 0 to 500")
     return Config(
         model=str(data["model"]),
         fallback_model=str(data["fallback_model"]) if data["fallback_model"] else None,
@@ -335,8 +364,13 @@ def config_from(user: dict, root: Path, fixtures: Path | None = None) -> Config:
         model_keep_alive=keep_alive,
         search_daily_limit=data["search_daily_limit"],
         search_monthly_limit=data["search_monthly_limit"],
-        places=resolve_places(data["places"], latitude, longitude),
+        places=places,
         auto_search=data["auto_search"],
+        commute_provider=data["commute_provider"],
+        commute_from=data["commute_from"],
+        commute_to=data["commute_to"],
+        commute_arrive_by=arrive,
+        commute_daily_limit=limit,
     )
 
 
@@ -364,7 +398,8 @@ def write_config_value(key: str, value, root: Path | None = None) -> Path:
 
 
 # What `cos config set` (and so the Settings screen) may change. Everything else stays a hand edit.
-SETTABLE = ("places", "auto_search", "model", "model_keep_alive")
+SETTABLE = ("places", "auto_search", "model", "model_keep_alive", "commute_provider", "commute_from",
+            "commute_to", "commute_arrive_by", "commute_daily_limit")
 
 
 def config_values(cfg: Config) -> dict:
@@ -378,4 +413,9 @@ def config_values(cfg: Config) -> dict:
         "model_keep_alive": cfg.model_keep_alive,
         "search_daily_limit": cfg.search_daily_limit,
         "search_monthly_limit": cfg.search_monthly_limit,
+        "commute_provider": cfg.commute_provider,
+        "commute_from": cfg.commute_from,
+        "commute_to": cfg.commute_to,
+        "commute_arrive_by": cfg.commute_arrive_by,
+        "commute_daily_limit": cfg.commute_daily_limit,
     }

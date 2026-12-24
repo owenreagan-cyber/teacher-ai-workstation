@@ -15,6 +15,12 @@ Allowed destinations (scheme, host, port) are fixed in code:
   - local Ollama on 127.0.0.1 / localhost, port 11434, plain http
   - Open-Meteo forecast API over https
   - Brave Search API over https (web.search; the query is only ever text Owen typed)
+  - Google Routes API over https (commute.eta, only when Owen chose Google Maps; it sends two
+    coordinates rounded to about 100 m, the key travels in a header and is never logged)
+
+The commute's Apple Maps option runs a small helper (cos/helpers/maps-eta) that asks Apple Maps
+for a drive time through MapKit. It is the one subprocess here that reaches the network, and it
+only ever receives two rounded coordinates; it is off unless Owen chose Apple Maps.
 
 Anything else raises EgressDenied before a socket is opened. Redirects are
 refused (a 3xx could point elsewhere) and environment proxies are ignored.
@@ -31,6 +37,7 @@ ALLOWED = frozenset({
     ("http", "localhost", 11434),
     ("https", "api.open-meteo.com", 443),
     ("https", "api.search.brave.com", 443),
+    ("https", "routes.googleapis.com", 443),
 })
 MAX_RESPONSE_BYTES = 2_000_000
 DEFAULT_PORTS = {"http": 80, "https": 443}

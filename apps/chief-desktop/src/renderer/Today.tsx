@@ -390,7 +390,7 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
           type="button"
           onClick={onBrief}
           disabled={briefing}
-          className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-on-accent hover:opacity-90 disabled:opacity-50"
+          className="min-h-[44px] rounded-lg bg-accent px-4 text-[13px] font-medium text-on-accent hover:opacity-90 disabled:opacity-50"
         >
           {briefing ? "Building brief…" : "Today's brief"}
         </button>
@@ -398,7 +398,7 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
           type="button"
           disabled
           aria-describedby="dev-mode-note"
-          className="rounded-lg border border-line px-3 py-1.5 text-[13px] text-muted disabled:cursor-not-allowed"
+          className="min-h-[44px] rounded-lg border border-line px-4 text-[13px] text-muted disabled:cursor-not-allowed"
         >
           Dev Mode
         </button>

@@ -91,7 +91,7 @@ const ALLOWED = [
   "devScanReport", "listDevices", "getDevice", "createDevice", "updateDevice",
   "disableDevice", "enableDevice", "revokeDevice", "removeDevice", "bootstrapDevice", "deviceCredentials",
   "rotateDeviceCredential", "revokeDeviceCredential", "createEnrollmentInvitation", "listPendingEnrollments",
-  "getEnrollment", "approveEnrollment", "rejectEnrollment", "cancelEnrollment", "cosdStart", "cosdStop", "cosdRestart", "runtimeSnapshot", "opsPrefsGet", "opsPrefsSet", "themeGet", "themeSet",
+  "getEnrollment", "approveEnrollment", "rejectEnrollment", "cancelEnrollment", "cosdStart", "cosdStop", "cosdRestart", "runtimeSnapshot", "opsPrefsGet", "opsPrefsSet", "themeGet", "themeSet", "companionSet", "companionOpenMain",
   "stop", "resume", "setPin", "setProtection", "hide", "onEvent",
 ];
 const bridgeBody = preload.match(/const bridge: PreloadBridge = \{([\s\S]*?)\n\};/)?.[1] ?? "";
@@ -101,6 +101,45 @@ check("preload exposes only window.chief", (preload.match(/exposeInMainWorld\(/g
 const invokes = [...preload.matchAll(/ipcRenderer\.invoke\(([^,)]+)/g)].map((m) => m[1]);
 check("every invoke uses a literal chief: channel", invokes.length === ALLOWED.length - 1 && invokes.every((c) => /^"chief:[a-z0-9-]+"$/.test(c)), invokes.join(","));
 check("preload never sends or exposes ipcRenderer", !/ipcRenderer\.(send|sendSync|postMessage)\b/.test(preload) && !/exposeInMainWorld\([^)]*ipcRenderer/.test(preload));
+
+// 5b. The floating companion keeps the window settings that passed the full-screen test, and the
+// same lockdown as the main window. Its two IPC channels take a validated state or nothing.
+const companionTs = read("src/main/companion.ts");
+for (const [what, re] of [
+  ["panel window type", /type:\s*"panel"/],
+  ["status window level", /setAlwaysOnTop\(true,\s*"status"\)/],
+  ["visible over full-screen apps", /visibleOnFullScreen:\s*true/],
+  ["no app transform on that call", /skipTransformProcessType:\s*true/],
+  ["content protection", /setContentProtection\(true\)/],
+  ["shows without taking focus", /showInactive\(\)/],
+  ["first click on the pill counts", /acceptFirstMouse:\s*true/],
+  ["nothing can close the pill", /closable:\s*false/],
+  ["not in the task switcher", /skipTaskbar:\s*true/],
+  ["sandbox", /sandbox:\s*true/],
+  ["context isolation", /contextIsolation:\s*true/],
+  ["no node integration", /nodeIntegration:\s*false/],
+  ["devtools only when unpackaged", /devTools:\s*!app\.isPackaged/],
+  ["no webview tag", /webviewTag:\s*false/],
+]) check(`companion window has ${what}`, re.test(companionTs));
+check("main hides the dock (menu-bar-only app)", /process\.platform === "darwin"\)\s*app\.dock\?\.hide\(\)/.test(mainTs));
+check("companion state is validated before use", /isCompanionState\(next\)/.test(mainTs) && /invalid companion state/.test(mainTs));
+check("companion bridge passes a string state only", /companionSet: \(state\) => electron\.ipcRenderer\.invoke\("chief:companion-set", String\(state\)\)/.test(preload));
+check("companion page is chosen by the URL hash only", /window\.location\.hash === "#companion"/.test(read("src/renderer/main.tsx")));
+// The companion window is a second sender. It may call exactly these channels and no others; every
+// other channel stays main-window-only. Changing this list is a reviewed decision, so it is pinned.
+const trustTs = read("src/shared/ipc-trust.ts");
+const companionChannels = [...(/COMPANION_CHANNELS = \[([\s\S]*?)\] as const/.exec(trustTs)?.[1] ?? "").matchAll(/"(chief:[a-z-]+)"/g)].map((m) => m[1]);
+check(
+  "companion may call exactly 7 named channels",
+  JSON.stringify(companionChannels) ===
+    JSON.stringify(["chief:status", "chief:home", "chief:ask", "chief:history", "chief:theme-get", "chief:companion-set", "chief:companion-open-main"]),
+  companionChannels.join(","),
+);
+check("companion list has no write, stop, device or credential channel", !companionChannels.some((c) => /config|ops|stop|resume|restart|device|credential|enroll|pair|theme-set|task|devscan|open-link|pin|protect/.test(c)));
+check("every IPC call is checked with its channel name", /trusted\(event, channel\)/.test(mainTs) && /senderAllowed\(/.test(mainTs));
+const mainOnlyFiles = walk("src/main", [".ts"]);
+const rawHandles = mainOnlyFiles.reduce((n, f) => n + (read(f).match(/ipcMain\s*(?:\[\s*["']handle["']\s*\]|\.handle)\s*\(/g) ?? []).length, 0);
+check("one raw ipcMain.handle only (inside handle()), so no channel skips the sender check", rawHandles === 1, `found ${rawHandles}`);
 
 // 6a. Development scan (V0): the renderer can only send one boolean or a task id. The task kind and
 // the approved roots are fixed in the main process; the native folder picker lives only there.
@@ -143,7 +182,12 @@ for (const file of mainFiles) {
   } else {
     check("main shows no notifications", !/\bNotification\b/.test(text), file);
   }
-  check("main never touches the dock badge or menu", !/\bapp\.dock\b|setBadge/.test(text), file);
+  // The dock may only be hidden (menu-bar-only app, so the pill can float over full-screen apps).
+  // Badges, menus, bouncing and icons stay forbidden: nothing from a conversation reaches the dock.
+  const dockUses = (text.replace(/^\s*\/\/.*$/gm, "").match(/\bapp\s*(?:\.\s*dock|\[\s*["']dock["']\s*\])[^;\n]*/g) ?? []).map((u) => u.replace(/\s*\/\/.*$/, "").trim());
+  // Hiding is allowed in main.ts only; no other main file may use the dock at all.
+  const dockAllowed = file === path.join("src", "main", "main.ts") ? "app.dock?.hide()" : null;
+  check("main touches the dock only to hide it (main.ts), never badge, menu or icon", !/setBadge/.test(text) && dockUses.every((u) => u === dockAllowed), `${file}: ${dockUses.join(" | ")}`);
   // cos.ts only validates the card and returns it to the renderer; the window and tray code never see it.
   if (file !== path.join("src", "main", "cos.ts")) {
     check("main never reads home card content", !/\bcard\b|homeCard|HomeCard/.test(text.replace(/^\s*\/\/.*$/gm, "")), file);

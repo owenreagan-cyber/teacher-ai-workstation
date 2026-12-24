@@ -112,7 +112,7 @@ export function ModeControl({ mode, onMode }: { mode: ChatMode; onMode: (mode: C
           aria-checked={mode === m}
           title={m === "hide" ? "Hide chat · ⌘\\" : `${names[m]} chat`}
           onClick={() => onMode(m)}
-          className={`rounded-md px-2.5 py-0.5 text-[12px] ${mode === m ? "bg-accent text-on-accent" : "text-muted hover:text-ink"}`}
+          className={`min-h-[44px] rounded-md px-3 text-[12px] ${mode === m ? "bg-accent text-on-accent" : "text-muted hover:text-ink"}`}
         >
           {names[m]}
         </button>

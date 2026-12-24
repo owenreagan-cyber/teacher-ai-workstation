@@ -165,5 +165,7 @@ export interface ChiefBridge {
   opsPrefsSet(prefs: OpsPrefs): Promise<{ ok: true }>;
   themeGet(): Promise<{ ok: true; state: import("./theme.js").ThemeState }>;
   themeSet(state: import("./theme.js").ThemeState): Promise<{ ok: true; state: import("./theme.js").ThemeState }>;
+  companionSet(state: import("./companion.js").CompanionState): Promise<{ ok: true; state: import("./companion.js").CompanionState }>;
+  companionOpenMain(): Promise<{ ok: true }>;
   onEvent(listener: (event: ShellEvent) => void): () => void;
 }

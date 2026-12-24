@@ -1,0 +1,17 @@
+{
+  "provider": "apple",
+  "source": "Apple Maps",
+  "active": true,
+  "note": null,
+  "workday": true,
+  "outbound": true,
+  "from": "Sims, NC",
+  "to": "Clayton, NC",
+  "minutes": 28,
+  "typical_minutes": null,
+  "delay_minutes": null,
+  "distance_miles": 17.4,
+  "leave_by": "7:02 AM",
+  "arrive_by": "7:30 AM",
+  "as_of": "6:34 AM"
+}

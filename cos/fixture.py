@@ -153,6 +153,17 @@ def _search(ctx, fixture_dir):
                                           budget=web_search.budget_for(ctx, record=False))
 
 
+def _commute(fixture_dir):
+    path = Path(fixture_dir) / "commute.json"
+
+    def read(args):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"error": "commute is off (fixture mode has no commute.json)"}
+    return read
+
+
 def _missing(tool_name):
     return lambda args: {"error": f"{tool_name} has no fixture reader (fixture mode)"}
 
@@ -162,6 +173,8 @@ def _reader(tool, ctx, fixture_dir):
         return tool.func  # pure: reads only ctx.clock, which is the fixture clock
     if tool.name == "weather.today":
         return _weather(ctx, fixture_dir)
+    if tool.name == "commute.eta":
+        return _commute(fixture_dir)
     if tool.name == "mac.status":
         return _mac(fixture_dir)
     if tool.name == "calendar.today":

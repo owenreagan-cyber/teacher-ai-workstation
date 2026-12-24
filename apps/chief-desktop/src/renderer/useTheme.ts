@@ -28,12 +28,13 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const live = useRef(false); // a preview is on screen
   const saver = useMemo(
     () =>
       createThemeSaver(bridge, {
         show: (next) => {
           setState(next);
-          applyThemeVars(root, next.active);
+          if (!live.current) applyThemeVars(root, next.active); // a late reply never repaints over a live preview
         },
         error: setError,
       }),
@@ -54,6 +55,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
 
   const undo = useCallback(() => {
     clearTimer();
+    live.current = false;
     setPreview(null);
     applyThemeVars(root, stateRef.current.active);
   }, [root]);
@@ -62,6 +64,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
   const startPreview = useCallback(
     (theme: Theme, summary: string) => {
       clearTimer();
+      live.current = true;
       const checked = validateTheme(theme);
       applyThemeVars(root, checked.theme);
       setPreview({ theme: checked.theme, summary, fixes: checked.fixes });
@@ -73,6 +76,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
   const keep = useCallback(() => {
     if (!preview) return;
     clearTimer();
+    live.current = false;
     const kept = preview.theme;
     setPreview(null);
     const rest = stateRef.current.saved.filter((x) => x.name !== kept.name);
@@ -83,6 +87,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
   const setMode = useCallback(
     (mode: ThemeMode) => {
       clearTimer();
+      live.current = false;
       setPreview(null);
       persist({ ...stateRef.current, active: validateTheme(modeCounterpart(stateRef.current.active, mode)).theme });
     },
@@ -91,6 +96,7 @@ export function useTheme(bridge: ThemeBridge, root: StyleTarget = document.docum
 
   const reset = useCallback(() => {
     clearTimer();
+    live.current = false;
     setPreview(null);
     persist({ ...stateRef.current, active: null });
   }, [persist]);

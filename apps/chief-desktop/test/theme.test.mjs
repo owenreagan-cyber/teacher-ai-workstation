@@ -39,17 +39,18 @@ test("a model proposing unreadable colors gets them fixed and told about it", ()
 test("light themes are fixed toward dark text, not white", () => {
   const { theme } = T.sanitizeTheme({ mode: "light", bg: "#FFFFFF", surface: "#FFFFFF", ink: "#EEEEEE", muted: "#DDDDDD" });
   assert.ok(T.contrast(theme.ink, "#FFFFFF") >= 4.5);
-  assert.ok(luminance(theme.ink) < 0.2);
+  assert.ok(T.contrast(theme.ink, "#000000") < 4.5, "dark text, not white");
 });
-function luminance(hex) {
-  return T.contrast(hex, "#000000") / 21;
-}
 
 test("sizes are clamped: text never below normal, corners within range", () => {
-  const { theme } = T.sanitizeTheme({ textScale: 0.5, radius: 999, glowStrength: 9 });
+  const { theme, fixes } = T.sanitizeTheme({ textScale: 0.5, radius: 999, glowStrength: -3 });
   assert.equal(theme.textScale, 1);
   assert.equal(theme.radius, 28);
-  assert.equal(theme.glowStrength, 1);
+  assert.equal(theme.glowStrength, 0);
+  assert.ok(fixes.some((f) => /Glow/.test(f)));
+  // a glow too bright to read on never survives: the standard colors replace the theme
+  const bright = T.sanitizeTheme({ glowStrength: 9, glow: "#FFFFFF" });
+  for (const c of T.checkTheme(bright.theme)) assert.ok(c.ok, c.label);
   assert.equal(T.sanitizeTheme({ textScale: 5 }).theme.textScale, 1.3);
 });
 
@@ -225,4 +226,62 @@ test("A-5: a failed read or save is reported and the screen goes back to the las
   await saver.save({ active: T.PRESETS.midnight, saved: [] });
   assert.match(errors.at(-1), /Could not save/);
   assert.equal(shown.at(-1).active, null);
+});
+
+test("round 2 A-1: text must read on the real center of the glow, not a proxy", () => {
+  const { theme } = T.sanitizeTheme({ mode: "dark", bg: "#101010", surface: "#202020", ink: "#E8E8E8", glow: "#C0C0C0", glowStrength: 0.6 });
+  const center = (a, b, k) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
+  const real = center(theme.bg, theme.glow, theme.glowStrength);
+  assert.ok(T.contrast(theme.ink, real) >= 4.5, `ink on ${real}`);
+  assert.ok(T.contrast(theme.muted, real) >= 4.5);
+  for (const c of T.checkTheme(theme)) assert.ok(c.ok, c.label);
+});
+
+test("round 2 A-3: text must read on the soft banner and hover colors", () => {
+  const { theme, fixes } = T.sanitizeTheme({ mode: "dark", warnSoft: "#F1F3FA", accentSoft: "#E0E4F0" });
+  for (const soft of [theme.warnSoft, theme.accentSoft]) {
+    assert.ok(T.contrast(theme.ink, soft) >= 4.5);
+    assert.ok(T.contrast(theme.muted, soft) >= 4.5);
+  }
+  assert.ok(fixes.some((f) => /background changed/.test(f)));
+});
+
+test("round 2 A-5/A-7: long input is cut, and 'bigger text' on a light Mac stays light", () => {
+  const long = "x".repeat(2_000_000) + " warmer";
+  const t0 = Date.now();
+  assert.equal(T.parseThemeIntent(long, null), null);
+  assert.ok(Date.now() - t0 < 500);
+  const bigger = T.parseThemeIntent("bigger text", null, "light");
+  assert.equal(bigger.theme.mode, "light");
+  assert.equal(T.parseThemeIntent("calmer", null, "light").theme.mode, "light");
+});
+
+test("round 2 A-4: density commands are gone until spacing is wired; text size now scales rem too", () => {
+  assert.equal(T.parseThemeIntent("make it compact", T.PRESETS.midnight), null);
+  assert.ok(!("--gap" in T.themeCssVars(T.PRESETS.midnight)));
+  const css = fs.readFileSync(new URL("../src/renderer/styles.css", import.meta.url), "utf-8");
+  assert.match(css, /html\s*\{\s*font-size:\s*calc\(100% \* var\(--text-scale, 1\)\)/);
+});
+
+test("round 2 A-8: a kept custom theme named like a preset still shows", () => {
+  const noop = () => {};
+  const mine = { ...T.PRESETS.midnight, accent: "#FF00AA" };
+  const html = renderToStaticMarkup(h(ThemePanel, { active: mine, saved: [mine], preview: null, error: null, onPreview: noop, onKeep: noop, onUndo: noop, onReset: noop, onClose: noop }));
+  assert.equal((html.match(/>Midnight</g) ?? []).length + (html.match(/Midnight<\/button>/g) ?? []).length >= 2, true);
+});
+
+test("round 2 A-6/A-10: closing with a live preview says it undoes; a throwing hook does not block saves", async () => {
+  const noop = () => {};
+  const html = renderToStaticMarkup(h(ThemePanel, { active: null, saved: [], preview: { theme: T.PRESETS.midnight, summary: "x", fixes: [] }, error: null, onPreview: noop, onKeep: noop, onUndo: noop, onReset: noop, onClose: noop }));
+  assert.match(html, />Undo and close</);
+  const { createThemeSaver } = require("../out-test/renderer/theme-saver.js");
+  let boom = true;
+  const file = { s: null };
+  const saver = createThemeSaver({ themeGet: async () => ({ ok: true, state: { active: null, saved: [] } }), themeSet: async (s) => { file.s = s; return { ok: true, state: s }; } }, {
+    show: () => { if (boom) { boom = false; throw new Error("hook"); } },
+    error: () => {},
+  });
+  await saver.save({ active: T.PRESETS.midnight, saved: [] }).catch(() => {});
+  await saver.save({ active: T.PRESETS["warm-dusk"], saved: [] });
+  assert.equal(file.s.active.name, "Warm dusk");
 });

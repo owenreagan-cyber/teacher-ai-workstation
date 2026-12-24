@@ -49,7 +49,7 @@ export const PRESETS: Record<string, Theme> = {
     warn: "#FFC46B",
     warnSoft: "#3A2A18",
     glow: "#1F8F9B",
-    glowStrength: 0.6,
+    glowStrength: 0.35,
     radius: 18,
     textScale: 1,
     density: "comfortable",
@@ -86,11 +86,32 @@ export const PRESETS: Record<string, Theme> = {
     accent: "#2459C3",
     accentSoft: "#E6EDFB",
     onAccent: "#FFFFFF",
-    good: "#1F7A4D",
+    good: "#1A6B42",
     bad: "#9B2C1F",
     warn: "#8A4205",
     warnSoft: "#FFF1DE",
     glow: "#BBD3FF",
+    glowStrength: 0.35,
+    radius: 18,
+    textScale: 1,
+    density: "comfortable",
+  },
+  "warm-light": {
+    name: "Warm light",
+    mode: "light",
+    bg: "#FBF1E6",
+    surface: "#FFFFFF",
+    ink: "#2A1C12",
+    muted: "#5E4A3A",
+    line: "#8A6A52",
+    accent: "#B4540A",
+    accentSoft: "#FFE8D2",
+    onAccent: "#FFFFFF",
+    good: "#1A6B42",
+    bad: "#9B2C1F",
+    warn: "#8A4205",
+    warnSoft: "#FFF1DE",
+    glow: "#FFD3A8",
     glowStrength: 0.35,
     radius: 18,
     textScale: 1,
@@ -176,9 +197,10 @@ export type ValidatedTheme = { theme: Theme; fixes: string[] };
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
-// The glow is the brightest backdrop the text can sit on, so text must also read on a bit of it.
+// The page glow is painted over the background at full strength at its center (see styles.css), so
+// that mix is the worst backdrop text on the page can sit on.
 function worstBackdrop(t: Theme): string {
-  return mix(t.surface, t.glow, t.glowStrength * 0.5);
+  return mix(t.bg, t.glow, t.glowStrength);
 }
 
 function cleanName(v: unknown, fallback: string): string {
@@ -234,6 +256,17 @@ export function validateTheme(input: Theme): ValidatedTheme {
   t.ink = ink;
   if (muted !== t.muted) fixes.push("Secondary text made easier to read.");
   t.muted = muted;
+  // Banners and hover states put normal text on these soft colors. If it cannot read there, derive
+  // the soft color from the surface instead of trusting the proposal.
+  for (const [soft, from, label] of [["accentSoft", t.accent, "highlight"], ["warnSoft", t.warn, "needs-you banner"]] as const) {
+    if (contrast(t.ink, t[soft]) < MIN_TEXT_CONTRAST || contrast(t.muted, t[soft]) < MIN_TEXT_CONTRAST) {
+      t[soft] = mix(t.surface, from, 0.18);
+      fixes.push(`The ${label} background changed so text reads on it.`);
+      if (contrast(t.ink, t[soft]) < MIN_TEXT_CONTRAST || contrast(t.muted, t[soft]) < MIN_TEXT_CONTRAST) {
+        return fallback("Those colors cannot be made readable together, so the standard colors are used.");
+      }
+    }
+  }
   const line = readableOn(t.line, [t.bg, t.surface], t.mode, MIN_CONTROL_CONTRAST);
   if (line === null) return fallback("Outlines cannot be made visible on those colors, so the standard colors are used.");
   if (line !== t.line) fixes.push("Outlines made clearer so buttons stand out.");
@@ -259,8 +292,9 @@ export function validateTheme(input: Theme): ValidatedTheme {
 // The checks the Theme panel shows ("Checked before you saw it").
 export function checkTheme(t: Theme): { label: string; ok: boolean }[] {
   const back = [t.bg, t.surface, worstBackdrop(t)];
-  const minInk = Math.min(...back.map((b) => contrast(t.ink, b)));
-  const minMuted = Math.min(...back.map((b) => contrast(t.muted, b)));
+  const textBack = [...back, t.accentSoft, t.warnSoft];
+  const minInk = Math.min(...textBack.map((b) => contrast(t.ink, b)));
+  const minMuted = Math.min(...textBack.map((b) => contrast(t.muted, b)));
   const minLine = Math.min(contrast(t.line, t.bg), contrast(t.line, t.surface));
   const minStatus = Math.min(...(["good", "bad", "warn"] as const).flatMap((k) => back.map((b) => contrast(t[k], b))));
   return [
@@ -294,16 +328,15 @@ function shift(hex: string, towards: string, t: number): string {
   return mix(hex, towards, t);
 }
 
-export function parseThemeIntent(text: string, current: Theme | null): ThemeIntent | null {
-  const q = text.toLowerCase();
-  const base = current ?? PRESETS.midnight;
+export function parseThemeIntent(text: string, current: Theme | null, systemMode: ThemeMode = "dark"): ThemeIntent | null {
+  const q = text.slice(0, 200).toLowerCase(); // a pasted wall of text is cut short before matching
+  // With no theme chosen the app follows the Mac, so build on that mode, not always on Midnight.
+  const base = current ?? modeCounterpart(null, systemMode);
   const say = (theme: Theme, summary: string): ThemeIntent => ({ theme, summary });
   if (/\b(reset|default|original)\b/.test(q)) return { theme: PRESETS.midnight, summary: "Back to the default look, which follows your Mac.", reset: true };
   if (/high.?contrast/.test(q)) return say(PRESETS["high-contrast"], "Using High contrast: white on black, strong outlines.");
   if (/\bwarm(er)?\b|\bdusk\b|\bcozy\b/.test(q)) {
-    if (base.mode === "light") {
-      return say({ ...base, name: "Warm light", bg: shift(base.bg, "#FFE9D1", 0.5), glow: "#FFD3A8", accent: shift(base.accent, "#B8540A", 0.5) }, "Made it warmer.");
-    }
+    if (base.mode === "light") return say({ ...PRESETS["warm-light"], textScale: base.textScale, density: base.density }, "Made it warmer: soft cream with burnt-orange accents.");
     return say({ ...PRESETS["warm-dusk"], textScale: base.textScale, density: base.density }, "Made it warmer: amber accents on a dark brown background.");
   }
   if (/\bcool(er)?\b|\bblue\b/.test(q)) {
@@ -323,8 +356,6 @@ export function parseThemeIntent(text: string, current: Theme | null): ThemeInte
   if (/(more|stronger).*(glow|shine)/.test(q)) return say({ ...base, glowStrength: Math.min(1, +(base.glowStrength + 0.25).toFixed(2)) }, "More glow.");
   if (/\bround(er)?\b/.test(q)) return say({ ...base, radius: Math.min(28, base.radius + 6) }, "Rounder corners.");
   if (/\bsharp(er)?\b|\bsquare(r)?\b/.test(q)) return say({ ...base, radius: Math.max(0, base.radius - 6) }, "Sharper corners.");
-  if (/\bcompact\b|\btight(er)?\b/.test(q)) return say({ ...base, density: "compact" }, "Tighter spacing. Buttons stay 44 px.");
-  if (/\broomy\b|\bspacious\b|\bcomfortable\b/.test(q)) return say({ ...base, density: "comfortable" }, "Roomier spacing.");
   return null;
 }
 
@@ -348,7 +379,6 @@ export function themeCssVars(t: Theme): Record<string, string> {
     "--glow-strength": String(t.glowStrength),
     "--radius-card": `${t.radius}px`,
     "--text-scale": String(t.textScale),
-    "--gap": t.density === "compact" ? "8px" : "14px",
   };
 }
 

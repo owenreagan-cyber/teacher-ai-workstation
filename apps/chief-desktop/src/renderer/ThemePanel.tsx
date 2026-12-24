@@ -23,7 +23,8 @@ export function ThemePanel({ active, saved, preview, error, onPreview, onKeep, o
   const [reply, setReply] = useState<string | null>(null);
 
   const ask = (message: string) => {
-    const intent = parseThemeIntent(message, preview?.theme ?? active);
+    const system: ThemeMode = typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    const intent = parseThemeIntent(message, preview?.theme ?? active, system);
     if (!intent) {
       setReply("I can do: warmer, cooler, light, dark, bigger text, calmer, rounder, sharper, high contrast, or reset.");
       return;
@@ -34,13 +35,13 @@ export function ThemePanel({ active, saved, preview, error, onPreview, onKeep, o
   };
 
   const shown = preview?.theme ?? active;
-  const presetList = [PRESETS.midnight, PRESETS["warm-dusk"], PRESETS["school-light"], PRESETS["high-contrast"], ...saved.filter((s) => !Object.values(PRESETS).some((p) => p.name === s.name))];
+  const presetList = [PRESETS.midnight, PRESETS["warm-dusk"], PRESETS["school-light"], PRESETS["warm-light"], PRESETS["high-contrast"], ...saved.filter((s) => !Object.values(PRESETS).some((p) => JSON.stringify(p) === JSON.stringify(s)))];
 
   return (
-    <section aria-label="Theme" className="no-drag absolute right-4 top-[48px] z-20 w-[360px] rounded-[var(--radius-card,18px)] border border-line bg-surface p-4 shadow-xl">
+    <section aria-label="Theme" className="no-drag absolute right-4 top-[48px] z-20 max-h-[calc(100vh-64px)] w-[360px] overflow-y-auto rounded-[var(--radius-card,18px)] border border-line bg-surface p-4 shadow-xl">
       <div className="flex items-center justify-between">
         <h2 className="text-[1.15em] font-semibold text-ink">Theme</h2>
-        <button type="button" className={BTN} onClick={onClose} aria-label="Close theme panel">Close</button>
+        <button type="button" className={BTN} onClick={onClose} aria-label={preview ? "Undo the preview and close" : "Close theme panel"}>{preview ? "Undo and close" : "Close"}</button>
       </div>
 
       {preview && (
@@ -65,6 +66,7 @@ export function ThemePanel({ active, saved, preview, error, onPreview, onKeep, o
         }}
       >
         <input
+          maxLength={200}
           aria-label="Describe the look you want"
           className="min-h-[44px] min-w-0 flex-1 rounded-full border border-line bg-bg px-4 text-ink placeholder:text-muted"
           placeholder="Try: make it warmer"

@@ -61,6 +61,11 @@ body,
   height: 100%;
 }
 
+/* Text size from the theme: scales rem-based sizes too (1 = unchanged). */
+html {
+  font-size: calc(100% * var(--text-scale, 1));
+}
+
 body {
   margin: 0;
   overflow: hidden;

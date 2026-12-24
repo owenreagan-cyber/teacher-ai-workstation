@@ -31,7 +31,11 @@ export function createThemeSaver(bridge: ThemeBridge, hooks: Hooks) {
     save(next: ThemeState): Promise<void> {
       const mine = ++seq;
       wanted = next;
-      hooks.show(next);
+      try {
+        hooks.show(next);
+      } catch {
+        /* a failing display hook must not stop the save */
+      }
       queue = queue.then(async () => {
         try {
           const res = await bridge.themeSet(next);
@@ -49,6 +53,7 @@ export function createThemeSaver(bridge: ThemeBridge, hooks: Hooks) {
           }
         }
       });
+      queue = queue.catch(() => {}); // a throwing hook must never block later saves
       return queue;
     },
   };

@@ -26,8 +26,9 @@ const overlap = (a: Rect, b: Rect): number => Math.max(0, Math.min(a.x + a.width
 export function clampToAreas(r: Rect, areas: Rect[]): Rect {
   if (areas.length === 0) return r;
   const area = areas.reduce((best, a) => (overlap(r, a) > overlap(r, best) ? a : best), areas[0]);
-  const x = Math.min(Math.max(r.x, area.x), area.x + area.width - r.width);
-  const y = Math.min(Math.max(r.y, area.y), area.y + area.height - r.height);
+  // Max last: if the window is bigger than the screen, its top-left (drag header, collapse button) stays visible.
+  const x = Math.max(Math.min(r.x, area.x + area.width - r.width), area.x);
+  const y = Math.max(Math.min(r.y, area.y + area.height - r.height), area.y);
   return { ...r, x: Math.round(x), y: Math.round(y) };
 }
 

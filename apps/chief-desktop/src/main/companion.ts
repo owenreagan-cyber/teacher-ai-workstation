@@ -21,6 +21,7 @@ export function createCompanion(devUrl: string | null): BrowserWindow {
     ...bounds,
     show: false,
     frame: false,
+    acceptFirstMouse: true, // the pill is clicked while another app is active; the first click must count
     transparent: true,
     backgroundColor: "#00000000",
     hasShadow: true,
@@ -83,6 +84,3 @@ export function keepCompanionOnScreen(): void {
   pill.setBounds(clampToAreas(pill.getBounds(), areas()), false);
 }
 
-export function companionWindow(): BrowserWindow | null {
-  return pill && !pill.isDestroyed() ? pill : null;
-}

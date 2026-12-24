@@ -84,9 +84,13 @@ const ok = { ok: true, kill_switch: false, kill_switch_reason: null, model: "m",
 
 test("the pill says its state in words, and the dot color follows it", () => {
   assert.equal(V.pillLabel(null, null), "Checking…");
-  assert.equal(V.pillLabel({ ok: false, error: "x", error_kind: "daemon_down" }, null), "Chief offline");
+  assert.equal(V.pillLabel({ ok: false, error: "x", error_kind: "internal" }, null), "Chief offline");
   assert.equal(V.pillLabel({ ...ok, kill_switch: true }, 0), "Stopped");
   assert.equal(V.pillLabel(ok, 0), "All quiet");
+  // The list could not be read: never report "all quiet", never a green dot.
+  assert.equal(V.pillLabel(ok, null), "Can't check");
+  assert.match(V.dotClass(ok, null), /muted/);
+  assert.doesNotMatch(V.dotClass(ok, null), /good/);
   assert.equal(V.pillLabel(ok, 1), "1 needs you");
   assert.equal(V.pillLabel(ok, 3), "3 need you");
   assert.match(V.dotClass(ok, 0), /good/);
@@ -147,4 +151,11 @@ test("the quick chat shows a thinking line and errors in words", () => {
   assert.match(busy, /disabled/);
   const err = renderToStaticMarkup(h(V.QuickChatView, { ...chatProps, error: "Something went wrong." }));
   assert.match(err, /role="alert"/);
+});
+
+test("a window bigger than the screen keeps its top-left (header and collapse button) visible", () => {
+  const small = { x: 0, y: 25, width: 1024, height: 400 };
+  const chat = C.resizeAnchored({ x: 600, y: 60, ...C.COMPANION_SIZES.pill }, "chat", [small]);
+  assert.equal(chat.y, small.y, "top edge is on screen even though 540 px does not fit in 400 px");
+  assert.ok(chat.x >= small.x);
 });

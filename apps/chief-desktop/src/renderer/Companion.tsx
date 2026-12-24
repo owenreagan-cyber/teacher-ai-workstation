@@ -33,14 +33,16 @@ export function pillLabel(status: StatusResult | null, needs: number | null): st
   if (status === null) return "Checking…";
   if (!status.ok) return "Chief offline";
   if (status.kill_switch) return "Stopped";
-  if (needs !== null && needs > 0) return needs === 1 ? "1 needs you" : `${needs} need you`;
+  if (needs === null) return "Can't check";
+  if (needs > 0) return needs === 1 ? "1 needs you" : `${needs} need you`;
   return "All quiet";
 }
 
 export function dotClass(status: StatusResult | null, needs: number | null): string {
   if (status === null || !status.ok) return "bg-muted";
   if (status.kill_switch) return "bg-bad";
-  return needs !== null && needs > 0 ? "bg-warn" : "bg-good";
+  if (needs === null) return "bg-muted";
+  return needs > 0 ? "bg-warn" : "bg-good";
 }
 
 type ViewProps = {
@@ -184,9 +186,13 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
   }, []);
 
   const refresh = useCallback(async () => {
-    setStatus(await bridge.status());
-    const home = await bridge.home(true);
-    setNeeds(home.ok && home.needs.data ? home.needs.data.items : home.ok ? [] : null);
+    const [st, home] = await Promise.allSettled([bridge.status(), bridge.home(true)]);
+    // Set both together so the pill never shows a half-known state.
+    const unreachable: StatusResult = { ok: false, error: "Could not reach Chief.", error_kind: "internal" };
+    setStatus(st.status === "fulfilled" ? st.value : unreachable);
+    const h = home.status === "fulfilled" ? home.value : null;
+    // null means "could not read the list", never "empty list".
+    setNeeds(h && h.ok ? (h.needs.data ? h.needs.data.items : []) : null);
   }, [bridge]);
 
   useEffect(() => {
@@ -198,23 +204,33 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
   // A theme kept in the main window shows up here within a few seconds.
   const { reload } = theme;
   useEffect(() => {
-    const t = setInterval(() => void reload(), THEME_POLL_MS);
+    const t = setInterval(() => void Promise.resolve(reload()).catch(() => undefined), THEME_POLL_MS);
     return () => clearInterval(t);
   }, [reload]);
 
+  const viewRef = useRef<CompanionState>("pill");
   const go = useCallback(
     (next: CompanionState) => {
+      const before = viewRef.current;
+      viewRef.current = next;
       setView(next);
-      void bridge.companionSet(next).then(() => {
-        if (next === "chat") setTimeout(() => inputRef.current?.focus(), 0);
-      });
+      bridge
+        .companionSet(next)
+        .then(() => {
+          if (next === "chat") setTimeout(() => inputRef.current?.focus(), 0);
+        })
+        .catch(() => {
+          // The window did not change size, so the page must not pretend it did.
+          viewRef.current = before;
+          setView(before);
+        });
     },
     [bridge],
   );
 
   useEffect(() => {
     if (view !== "chat") return;
-    void bridge.history(QUICK_SESSION).then((res) => res.ok && setTurns(res.turns));
+    bridge.history(QUICK_SESSION).then((res) => res.ok && setTurns(res.turns)).catch(() => undefined);
   }, [view, bridge]);
 
   useEffect(() => {
@@ -252,7 +268,7 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
   const count = needs === null ? null : needs.length;
   const label = pillLabel(status, count);
   const dot = dotClass(status, count);
-  const common = { label, dot, needs: needs ?? [], onState: go, onOpenMain: () => void bridge.companionOpenMain() };
+  const common = { label, dot, needs: needs ?? [], onState: go, onOpenMain: () => void bridge.companionOpenMain().catch(() => undefined) };
   return (
     <div className={`companion-shell h-screen w-screen overflow-hidden ${theme.loaded ? "" : "invisible"}`}>
       {view === "pill" && <PillView label={label} dot={dot} onState={go} />}

@@ -112,6 +112,7 @@ for (const [what, re] of [
   ["no app transform on that call", /skipTransformProcessType:\s*true/],
   ["content protection", /setContentProtection\(true\)/],
   ["shows without taking focus", /showInactive\(\)/],
+  ["first click on the pill counts", /acceptFirstMouse:\s*true/],
   ["not in the task switcher", /skipTaskbar:\s*true/],
   ["sandbox", /sandbox:\s*true/],
   ["context isolation", /contextIsolation:\s*true/],
@@ -167,8 +168,10 @@ for (const file of mainFiles) {
   }
   // The dock may only be hidden (menu-bar-only app, so the pill can float over full-screen apps).
   // Badges, menus, bouncing and icons stay forbidden: nothing from a conversation reaches the dock.
-  const dockUses = (text.replace(/^\s*\/\/.*$/gm, "").match(/\bapp\.dock\b[^;\n]*/g) ?? []).map((u) => u.trim());
-  check("main never touches the dock badge or menu", !/setBadge/.test(text) && dockUses.every((u) => u === "app.dock?.hide()"), `${file}: ${dockUses.join(" | ")}`);
+  const dockUses = (text.replace(/^\s*\/\/.*$/gm, "").match(/\bapp\.dock\b[^;\n]*/g) ?? []).map((u) => u.replace(/\s*\/\/.*$/, "").trim());
+  // Hiding is allowed in main.ts only; no other main file may use the dock at all.
+  const dockAllowed = file === path.join("src", "main", "main.ts") ? "app.dock?.hide()" : null;
+  check("main never touches the dock badge or menu", !/setBadge/.test(text) && dockUses.every((u) => u === dockAllowed), `${file}: ${dockUses.join(" | ")}`);
   // cos.ts only validates the card and returns it to the renderer; the window and tray code never see it.
   if (file !== path.join("src", "main", "cos.ts")) {
     check("main never reads home card content", !/\bcard\b|homeCard|HomeCard/.test(text.replace(/^\s*\/\/.*$/gm, "")), file);

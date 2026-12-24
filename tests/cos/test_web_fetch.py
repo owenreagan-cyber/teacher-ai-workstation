@@ -10,7 +10,7 @@ import os
 import stat
 import sys
 import unittest
-from datetime import datetime
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -123,6 +123,33 @@ class ApprovedSitesTests(StateDirTest):
                 s.approve("espn.com")
             self.assertEqual((self.state / FILE).read_text(), bad)  # never overwritten
 
+    def test_two_writers_at_once_never_lose_an_approval(self):
+        import threading
+        errors = []
+
+        def work(prefix):
+            try:
+                mine = ApprovedSites(self.state, lambda: FIXED_NOW)
+                for i in range(15):
+                    mine.approve(f"{prefix}{i}.example")
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+        threads = [threading.Thread(target=work, args=(p,)) for p in ("a", "b")]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(self.sites().list()), 30)
+
+    def test_a_looser_file_is_tightened_by_the_next_change(self):
+        s = self.sites()
+        s.approve("espn.com")
+        os.chmod(self.state / FILE, 0o644)
+        s.approve("nba.com")
+        self.assertEqual(stat.S_IMODE((self.state / FILE).stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((self.state / (FILE + ".lock")).stat().st_mode), 0o600)
+
     def test_a_cap_on_how_many_sites(self):
         s = self.sites()
         for i in range(MAX_SITES):
@@ -208,6 +235,55 @@ class RequestApprovedTests(unittest.TestCase):
         with self.assertRaises(egress.EgressError):
             self.read(net=Net(lookup_error=OSError("no dns")))
 
+    def test_the_first_unreachable_address_falls_through_to_the_next_checked_one(self):
+        class Flaky(Net):
+            def transport(self, ip, *a):
+                self.requests.append(ip)
+                if ip == "2606:2800:220:1:248:1893:25c8:1946":
+                    raise OSError("no route to host")
+                return page()
+        net = Flaky(addresses=["2606:2800:220:1:248:1893:25c8:1946", PUBLIC])
+        out, _ = self.read(net=net)
+        self.assertEqual(net.requests, ["2606:2800:220:1:248:1893:25c8:1946", PUBLIC])
+        self.assertIn(b"Hornets", out["body"])
+
+    def test_every_address_failing_is_one_plain_error_and_attempts_are_capped(self):
+        class Dead(Net):
+            def transport(self, ip, *a):
+                self.requests.append(ip)
+                raise ConnectionRefusedError("refused")
+        net = Dead(addresses=[f"93.184.216.{i}" for i in range(1, 9)])
+        with self.assertRaises(egress.EgressError):
+            self.read(net=net)
+        self.assertEqual(len(net.requests), egress.MAX_ADDRESSES_TRIED)
+
+    def test_a_bad_certificate_is_not_retried_on_another_address(self):
+        import ssl
+
+        class BadCert(Net):
+            def transport(self, ip, *a):
+                self.requests.append(ip)
+                raise ssl.SSLCertVerificationError("bad certificate")
+        net = BadCert(addresses=[PUBLIC, "93.184.216.35"])
+        with self.assertRaises(egress.EgressError) as cm:
+            self.read(net=net)
+        self.assertIn("certificate", str(cm.exception))
+        self.assertEqual(len(net.requests), 1)
+
+    def test_the_time_left_shrinks_across_attempts(self):
+        now, seen = [100.0], []
+
+        class Slow(Net):
+            def transport(self, ip, host, target, timeout, max_bytes):
+                seen.append(timeout)
+                now[0] += 2.0  # each failed attempt uses two seconds
+                raise OSError("slow")
+        with mock.patch.object(egress.time, "monotonic", lambda: now[0]):
+            with self.assertRaises(egress.EgressError):
+                self.read(net=Slow(addresses=[PUBLIC, "93.184.216.35", "93.184.216.36", "93.184.216.37"]),
+                          timeout=5.0)
+        self.assertEqual(seen, [5.0, 3.0, 1.0])  # the fourth address is never tried: no time left
+
     def test_redirects_are_refused_and_name_the_other_site(self):
         for status in (301, 302, 303, 307, 308):
             net = Net(response=page("", status=status, headers={"location": "https://www.espn.com/scores"}))
@@ -215,6 +291,11 @@ class RequestApprovedTests(unittest.TestCase):
                 self.read(net=net)
             self.assertIn("www.espn.com", str(cm.exception))
             self.assertEqual(len(net.requests), 1)  # never followed
+        net = Net(response=page("", status=301, headers={"location": "https://www.espn.com/scores?token=abc"}))
+        with self.assertRaises(egress.EgressDenied) as cm:
+            self.read(net=net)
+        for secret in ["token", "abc", "scores"]:
+            self.assertNotIn(secret, str(cm.exception))
         net = Net(response=page("", status=301, headers={"location": "/new"}))
         with self.assertRaises(egress.EgressDenied) as cm:
             self.read(net=net)
@@ -306,6 +387,8 @@ class FetchToolTests(StateDirTest):
         self.approve("espn.com")
         self.net.response = page("line one\n\n\nline two", ctype="text/plain")
         self.assertEqual(self.run_fetch()["text"], "line one\nline two")
+        self.net.response = page('{"score": "101-99"}', ctype="application/json")
+        self.assertEqual(self.run_fetch()["text"], '{"score": "101-99"}')
 
     def test_long_pages_are_cut(self):
         self.approve("espn.com")
@@ -336,6 +419,7 @@ class FetchToolTests(StateDirTest):
                      {"url": "x" * 2001, "url_source": "typed"}, {"url": 5, "url_source": "typed"}]:
             self.assertIn("error", web_fetch.fetch(ctx, args), args)
         self.assertEqual(self.net.requests, [])
+        self.assertFalse((self.state / web_fetch.USAGE_FILE).exists())
 
     def test_http_and_odd_addresses_are_plain_refusals_not_approval_requests(self):
         self.approve("espn.com")
@@ -351,7 +435,7 @@ class FetchToolTests(StateDirTest):
         out = self.run_fetch()
         self.assertTrue(out["limit_reached"])
         self.assertEqual(len(self.net.requests), web_fetch.FETCH_DAILY_LIMIT)
-        self.clock = datetime(2026, 10, 2, 7, 30, tzinfo=FIXED_NOW.tzinfo)  # tomorrow
+        self.clock = FIXED_NOW + timedelta(days=1)  # tomorrow
         self.assertNotIn("error", web_fetch.fetch(self.ctx(), {"url": "https://espn.com/", "url_source": "typed"}))
 
     def test_unreadable_usage_record_pauses_reading(self):

@@ -138,6 +138,8 @@ def _take_one(ctx) -> str | None:
         fh.seek(0)
         fh.truncate()
         fh.write(json.dumps({"days": days}))
+        fh.flush()
+        os.fsync(fh.fileno())
     return None
 
 

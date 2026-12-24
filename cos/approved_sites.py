@@ -111,10 +111,13 @@ class ApprovedSites:
             return False
 
     def _write_locked(self, mutate) -> dict:
+        """Read, change and replace the file under an exclusive lock on a separate lock file (the
+        data file itself is replaced, so a lock on it would not protect a second writer)."""
         ensure_state_dir(self.state_dir)
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, FILE_MODE)
-        with os.fdopen(fd, "r+", encoding="utf-8") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
+        lock_fd = os.open(self.path.with_name(FILE + ".lock"), os.O_RDWR | os.O_CREAT, FILE_MODE)
+        with os.fdopen(lock_fd, "r+") as lock:
+            os.fchmod(lock.fileno(), FILE_MODE)
+            fcntl.flock(lock, fcntl.LOCK_EX)
             sites = self._read()
             result = mutate(sites)
             if result is not False:
@@ -122,6 +125,7 @@ class ApprovedSites:
                 tmp = self.path.with_name(FILE + ".tmp")
                 tfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
                 with os.fdopen(tfd, "w", encoding="utf-8") as out:
+                    os.fchmod(out.fileno(), FILE_MODE)
                     out.write(body)
                     out.flush()
                     os.fsync(out.fileno())

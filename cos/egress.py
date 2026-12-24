@@ -133,6 +133,7 @@ def _host_only(url: str) -> str:
 
 MAX_PAGE_BYTES = 1_000_000
 FETCH_TIMEOUT_S = 15.0
+MAX_ADDRESSES_TRIED = 4
 PAGE_USER_AGENT = "Chief/1.0 (Owen's personal assistant; read-only)"
 TEXT_TYPES = ("text/", "application/json", "application/xml", "application/xhtml+xml",
               "application/rss+xml", "application/atom+xml", "application/ld+json")
@@ -183,11 +184,16 @@ def _https_get(ip: str, host: str, target: str, timeout: float, max_bytes: int):
             "Accept": "text/html,text/plain,application/json,application/xml;q=0.9,*/*;q=0.1",
             "Connection": "close"})
         resp = conn.getresponse()
+        if time.monotonic() > deadline:
+            raise EgressError(f"{host} took longer than {int(timeout)} seconds to answer")
         headers = {k.lower(): v for k, v in resp.getheaders()}
         chunks, total = [], 0
         while total <= max_bytes:
-            if time.monotonic() > deadline:
+            left = deadline - time.monotonic()
+            if left <= 0:
                 raise EgressError(f"reading from {host} took longer than {int(timeout)} seconds")
+            if conn.sock is not None:
+                conn.sock.settimeout(left)
             chunk = resp.read(min(65536, max_bytes + 1 - total))
             if not chunk:
                 break
@@ -240,14 +246,24 @@ def request_approved(url: str, *, is_approved, audit=None, resolver=_resolve, tr
         if audit is not None:
             audit("egress_denied", url_host=host, reason="non_public_address")
         raise EgressDenied(f"{host} points at a non-public address, so it was not contacted")
-    try:
-        status, headers, body = transport(addresses[0], host, target, timeout, max_bytes)
-    except EgressError:
-        raise
-    except (ssl.SSLError, ssl.CertificateError) as e:
-        raise EgressError(f"{host} did not present a valid certificate ({type(e).__name__})")
-    except (OSError, http.client.HTTPException) as e:
-        raise EgressError(f"request to {host} failed: {type(e).__name__}")
+    deadline = time.monotonic() + timeout
+    status = headers = body = None
+    last = "no address could be reached"
+    for ip in addresses[:MAX_ADDRESSES_TRIED]:  # every one of these was checked public above
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        try:
+            status, headers, body = transport(ip, host, target, left, max_bytes)
+            break
+        except EgressError:
+            raise
+        except (ssl.SSLError, ssl.CertificateError) as e:
+            raise EgressError(f"{host} did not present a valid certificate ({type(e).__name__})")
+        except (OSError, http.client.HTTPException) as e:
+            last = type(e).__name__
+    if status is None:
+        raise EgressError(f"request to {host} failed: {last}")
     if 300 <= status < 400:
         where = _host_only(headers.get("location", "")) if headers.get("location", "").startswith(
             ("http://", "https://")) else host

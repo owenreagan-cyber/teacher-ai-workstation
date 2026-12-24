@@ -43,7 +43,8 @@ from pathlib import Path
 from cos import egress
 from cos.config import Config, ConfigError
 from cos.registry import Registry
-from cos.tools import ToolContext, build_registry, calendar, reminders, status_scripts, weather, web_search
+from cos.tools import (ToolContext, build_registry, calendar, reminders, status_scripts, weather, web_fetch,
+                       web_search)
 from cos.tools.time_tool import fmt_time
 
 STATUS_FLAGS = {name: flag for name, flag, _desc, _kws in status_scripts.SCRIPTS}
@@ -153,6 +154,23 @@ def _search(ctx, fixture_dir):
                                           budget=web_search.budget_for(ctx, record=False))
 
 
+def _fetch(ctx, fixture_dir):
+    """web.fetch reads page.html from the fixture folder. The real address and approval rules still
+    apply, and an unapproved site still asks for approval; nothing touches the network."""
+    path = Path(fixture_dir) / "page.html"
+
+    def page(url, is_approved, audit=None):
+        host, _target = egress.check_page_url(url, is_approved)
+        try:
+            body = path.read_bytes()
+        except OSError as e:
+            raise egress.EgressError(f"fixture page.html unreadable ({type(e).__name__})")
+        return {"host": host, "status": 200, "content_type": "text/html", "body": body, "charset": "utf-8"}
+
+    ctx.page = page
+    return lambda args: web_fetch.fetch(ctx, args)
+
+
 def _commute(fixture_dir):
     path = Path(fixture_dir) / "commute.json"
 
@@ -185,6 +203,8 @@ def _reader(tool, ctx, fixture_dir):
         return _status(fixture_dir, tool.name)
     if tool.name == "web.search":
         return _search(ctx, fixture_dir)
+    if tool.name == "web.fetch":
+        return _fetch(ctx, fixture_dir)
     return _missing(tool.name)
 
 

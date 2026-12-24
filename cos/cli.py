@@ -369,6 +369,45 @@ def cmd_auto_search(cfg: Config, args) -> int:
     return EXIT_OK
 
 
+def cmd_sites(cfg: Config, args) -> int:
+    """List, approve or revoke the websites Chief may read (web.fetch). Audited."""
+    from cos.approved_sites import ApprovedSites, SitesError
+    sites = ApprovedSites(cfg.state_dir)
+    audit = AuditLog(cfg.audit_path, extra={"fixture": True} if cfg.fixture_dir else None)
+    try:
+        if args.action == "list":
+            rows = sites.list()
+            if args.json:
+                print(json.dumps({"ok": True, "sites": rows}))
+            elif rows:
+                for r in rows:
+                    print(f"{r['host']}  (approved {r['approved_at'][:10]})" + (f"  {r['note']}" if r["note"] else ""))
+            else:
+                print("No sites approved yet. Chief reads web pages only on sites you approve: "
+                      "cos sites approve <site>")
+            return EXIT_OK
+        if not args.site:
+            _emit_error(args.json, f"cos sites {args.action} needs a site name, such as espn.com", "usage")
+            return EXIT_USAGE
+        if args.action == "approve":
+            host, changed = sites.approve(args.site, args.note or "")
+        else:
+            host, changed = sites.revoke(args.site)
+    except SitesError as e:
+        _emit_error(args.json, str(e), "usage")
+        return EXIT_USAGE
+    if changed:
+        audit("sites_change", action=args.action, host=host)
+    if args.json:
+        print(json.dumps({"ok": True, "action": args.action, "host": host, "changed": changed}))
+    elif args.action == "approve":
+        print(f"{host} is approved: Chief can read pages on {host} (and only that exact name)."
+              if changed else f"{host} was already approved.")
+    else:
+        print(f"{host} is no longer approved." if changed else f"{host} was not on the list.")
+    return EXIT_OK
+
+
 def _config_report(cfg: Config) -> dict:
     from cos.capabilities import home_relative
     return {"ok": True, "path": home_relative(cfg.state_dir / "config.json"), "values": config_values(cfg),
@@ -466,6 +505,12 @@ def parser() -> argparse.ArgumentParser:
     auto.add_argument("action", choices=["on", "off", "status"])
     auto.add_argument("--json", action="store_true")
     auto.set_defaults(func=cmd_auto_search, config_only=True)
+    sites_p = sub.add_parser("sites", help="websites Chief may read: list, approve, revoke")
+    sites_p.add_argument("action", choices=["list", "approve", "revoke"])
+    sites_p.add_argument("site", nargs="?", help="a website name such as espn.com")
+    sites_p.add_argument("--note", help="why (shown in the list)")
+    sites_p.add_argument("--json", action="store_true")
+    sites_p.set_defaults(func=cmd_sites, config_only=True)
     conf = sub.add_parser("config", help="read or change settings in config.json (validated, audited)")
     conf.add_argument("action", choices=["get", "set"])
     conf.add_argument("key", nargs="?")

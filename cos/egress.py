@@ -22,12 +22,24 @@ The commute's Apple Maps option runs a small helper (cos/helpers/maps-eta) that 
 for a drive time through MapKit. It is the one subprocess here that reaches the network, and it
 only ever receives two rounded coordinates; it is off unless Owen chose Apple Maps.
 
+One narrow, separate door, request_approved(), serves web.fetch. It never widens ALLOWED. It
+reads a page only from a site Owen approved one by one (cos/approved_sites.py), only over https
+on port 443, never follows a redirect, sends no cookies or login, refuses any address that is
+private, loopback, link-local or otherwise not public (the name is resolved once, every address is
+checked, and the connection goes to the address that was checked), verifies the certificate, and
+reads only text-like pages up to a fixed size and time.
+
 Anything else raises EgressDenied before a socket is opened. Redirects are
 refused (a 3xx could point elsewhere) and environment proxies are ignored.
 Refusals are reported to the audit callback when one is given.
 """
 from __future__ import annotations
 
+import http.client
+import ipaddress
+import socket
+import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -114,3 +126,150 @@ def _host_only(url: str) -> str:
         return urllib.parse.urlsplit(url).hostname or "?"
     except ValueError:
         return "?"
+
+
+# ---------------------------------------------------------------------------------------------
+# request_approved: read one page from a site Owen approved (web.fetch)
+
+MAX_PAGE_BYTES = 1_000_000
+FETCH_TIMEOUT_S = 15.0
+PAGE_USER_AGENT = "Chief/1.0 (Owen's personal assistant; read-only)"
+TEXT_TYPES = ("text/", "application/json", "application/xml", "application/xhtml+xml",
+              "application/rss+xml", "application/atom+xml", "application/ld+json")
+
+
+def _public_address(ip_text: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(ip_text)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip.sixtofour is not None or ip.teredo is not None:
+            return False
+    return bool(ip.is_global and not ip.is_multicast and not ip.is_reserved and not ip.is_unspecified)
+
+
+def _resolve(host: str) -> list[str]:
+    infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    seen: list[str] = []
+    for info in infos:
+        addr = info[4][0]
+        if addr not in seen:
+            seen.append(addr)
+    return seen
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    """An https connection to one already-checked address, still verifying the host name."""
+
+    def __init__(self, ip: str, host: str, timeout: float):
+        super().__init__(host, 443, timeout=timeout, context=ssl.create_default_context())
+        self._ip = ip
+
+    def connect(self):
+        sock = socket.create_connection((self._ip, 443), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _https_get(ip: str, host: str, target: str, timeout: float, max_bytes: int):
+    """(status, headers, body bytes up to max_bytes + 1) from one GET with no cookies or login."""
+    deadline = time.monotonic() + timeout
+    conn = _PinnedHTTPS(ip, host, timeout)
+    try:
+        conn.request("GET", target, headers={
+            "Host": host, "User-Agent": PAGE_USER_AGENT, "Accept-Encoding": "identity",
+            "Accept": "text/html,text/plain,application/json,application/xml;q=0.9,*/*;q=0.1",
+            "Connection": "close"})
+        resp = conn.getresponse()
+        headers = {k.lower(): v for k, v in resp.getheaders()}
+        chunks, total = [], 0
+        while total <= max_bytes:
+            if time.monotonic() > deadline:
+                raise EgressError(f"reading from {host} took longer than {int(timeout)} seconds")
+            chunk = resp.read(min(65536, max_bytes + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        return resp.status, headers, b"".join(chunks)
+    finally:
+        conn.close()
+
+
+def check_page_url(url: str, is_approved) -> tuple[str, str]:
+    """(host, request target) for an https page URL on an approved site, else EgressDenied."""
+    if not isinstance(url, str) or len(url) > 2000 or any(ord(c) < 33 or ord(c) > 126 for c in url):
+        raise EgressDenied("not a usable web address")
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError as e:
+        raise EgressDenied(f"unparseable url ({e})")
+    if (parts.scheme or "").lower() != "https":
+        raise EgressDenied("only https pages can be read")
+    if parts.username is not None or parts.password is not None:
+        raise EgressDenied("credentials in url are not allowed")
+    if port not in (None, 443):
+        raise EgressDenied("only the standard https port is allowed")
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not host or not is_approved(host):
+        raise EgressDenied(f"site not approved: {host or '?'}")
+    target = parts.path or "/"
+    if parts.query:
+        target += "?" + parts.query
+    return host, target
+
+
+def request_approved(url: str, *, is_approved, audit=None, resolver=_resolve, transport=_https_get,
+                     timeout: float = FETCH_TIMEOUT_S, max_bytes: int = MAX_PAGE_BYTES) -> dict:
+    """Read one page from a site Owen approved. Returns {"host", "status", "content_type", "body"}.
+    Raises EgressDenied (refused before any request, or a redirect / non-text page) or EgressError."""
+    try:
+        host, target = check_page_url(url, is_approved)
+    except EgressDenied as e:
+        if audit is not None:
+            audit("egress_denied", url_host=_host_only(url), reason=str(e))
+        raise
+    try:
+        addresses = resolver(host)
+    except OSError:
+        raise EgressError(f"could not find {host} (name lookup failed)")
+    if not addresses or not all(_public_address(a) for a in addresses):
+        if audit is not None:
+            audit("egress_denied", url_host=host, reason="non_public_address")
+        raise EgressDenied(f"{host} points at a non-public address, so it was not contacted")
+    try:
+        status, headers, body = transport(addresses[0], host, target, timeout, max_bytes)
+    except EgressError:
+        raise
+    except (ssl.SSLError, ssl.CertificateError) as e:
+        raise EgressError(f"{host} did not present a valid certificate ({type(e).__name__})")
+    except (OSError, http.client.HTTPException) as e:
+        raise EgressError(f"request to {host} failed: {type(e).__name__}")
+    if 300 <= status < 400:
+        where = _host_only(headers.get("location", "")) if headers.get("location", "").startswith(
+            ("http://", "https://")) else host
+        if audit is not None:
+            audit("egress_denied", url_host=host, reason="redirect_refused")
+        hint = (f" It sends readers to {where}; approve that site too if you want it."
+                if where != host else " It redirected to another page on the same site, which is not followed.")
+        raise EgressDenied(f"{host} redirected ({status}) and redirects are not followed.{hint}")
+    if status >= 400:
+        raise EgressError(f"HTTP {status} from {host}", status=status)
+    if len(body) > max_bytes:
+        raise EgressError(f"the page from {host} is larger than {max_bytes // 1000} KB")
+    ctype = headers.get("content-type", "").split(";")[0].strip().lower()
+    if not ctype.startswith(TEXT_TYPES):
+        raise EgressDenied(f"{host} sent {ctype or 'an unknown type'}, and only text pages are read")
+    return {"host": host, "status": status, "content_type": ctype, "body": body,
+            "charset": _charset(headers.get("content-type", ""))}
+
+
+def _charset(content_type: str) -> str:
+    for piece in content_type.split(";")[1:]:
+        key, _, value = piece.strip().partition("=")
+        if key.lower() == "charset" and value.strip().strip('"\'').isascii():
+            return value.strip().strip('"\'').lower()[:20]
+    return "utf-8"

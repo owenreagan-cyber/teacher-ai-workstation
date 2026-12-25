@@ -48,6 +48,7 @@ def _registry(config) -> tuple[Capability, ...]:
                    "macOS Calendar and Reminders (read-only)"),
         Capability(("reminders.due",), "read the reminders that are due"),
         Capability(("mac.status",), "check your Mac's battery, memory, disk, and loaded models"),
+        Capability(("storage.measure",), "check how full your disk is, with swap and memory, and warn when it gets low"),
         Capability(("time.now", "weather.today", "calendar.today", "reminders.due", "mac.status"),
                    "put together the daily brief (type \"brief\")"),
         Capability(("status.next_action",), "read the workstation's next-action report"),

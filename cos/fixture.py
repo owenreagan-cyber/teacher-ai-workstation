@@ -19,6 +19,7 @@ Fixture directory layout (all synthetic):
   clock.json       {"now": "2026-10-01T14:30:00-04:00"}  (timezone required)
   weather.json     an Open-Meteo forecast response
   mac.json         mac.status result fields (battery_pct, memory_free_pct, ...)
+  storage.json     storage.measure result fields (disk_free_pct, swap_used_gb, ...); level is derived
   calendar.json    EventKit helper output: {"status": "ok", "events": [...]}
   reminders.json   EventKit helper output: {"status": "ok", "reminders": [...]}
   status/<name>.txt  output of the wrapped status command for status.<name>
@@ -43,8 +44,8 @@ from pathlib import Path
 from cos import egress
 from cos.config import Config, ConfigError
 from cos.registry import Registry
-from cos.tools import (ToolContext, build_registry, calendar, reminders, status_scripts, weather, web_fetch,
-                       web_search)
+from cos.tools import (ToolContext, build_registry, calendar, reminders, status_scripts, storage, weather,
+                       web_fetch, web_search)
 from cos.tools.time_tool import fmt_time
 
 STATUS_FLAGS = {name: flag for name, flag, _desc, _kws in status_scripts.SCRIPTS}
@@ -108,6 +109,17 @@ def _weather(ctx, fixture_dir):
 
 def _mac(fixture_dir):
     return lambda args: _read_json(fixture_dir, "mac.json")
+
+
+def _storage(fixture_dir):
+    def func(args):
+        data = _read_json(fixture_dir, "storage.json")
+        if "error" in data:
+            return data
+        data.setdefault("level", storage.level_for(data.get("disk_free_pct")))
+        data.setdefault("swap_high", data.get("swap_used_gb", 0) >= storage.SWAP_AMBER_GB)
+        return data
+    return func
 
 
 def _helper(ctx, fixture_dir, name, result):
@@ -195,6 +207,8 @@ def _reader(tool, ctx, fixture_dir):
         return _commute(fixture_dir)
     if tool.name == "mac.status":
         return _mac(fixture_dir)
+    if tool.name == "storage.measure":
+        return _storage(fixture_dir)
     if tool.name == "calendar.today":
         return _helper(ctx, fixture_dir, "calendar.json", calendar.events_result)
     if tool.name == "reminders.due":

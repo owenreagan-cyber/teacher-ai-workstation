@@ -243,6 +243,13 @@ class LiveFactAuthorityTests(StateDirTest):
         self.assertIn("You never state the current time, date, weather, calendar, or reminders from memory",
                       prompt)
 
+    def test_identity_names_master_chief_and_admits_what_it_does_not_know_about_itself(self):
+        prompt = cli.make_agent(cli.build_runtime()).system_prompt
+        self.assertIn("**Name:** Master Chief", prompt)
+        self.assertIn("You do NOT know: your own file paths", prompt)
+        self.assertIn("Never make up a path", prompt)
+        self.assertIn("You cannot see or search Owen's files or repositories yet", prompt)
+
 
 if __name__ == "__main__":
     import unittest

@@ -81,7 +81,7 @@ class BriefFormatTests(StateDirTest):
         ks = KillSwitch(self.state)
         results = gather(reg, PolicyGate(reg, ks))
         self.assertEqual(results["time.now"]["weekday"], "Thursday")
-        self.assertIn("not built", results["calendar.today"]["error"])
+        self.assertIn("not set up", results["calendar.today"]["error"])
         ks.stop("test")
         run.calls.clear()
         blocked = gather(reg, PolicyGate(reg, ks))

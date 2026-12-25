@@ -211,6 +211,14 @@ class EventKitToolTests(StateDirTest):
         out = calendar.today(self.ctx({("events", "--days", "1"): fixture("eventkit-denied.json")}), {})
         self.assertIn("EventKit access denied", out["error"])
         self.assertIn("cos-m1-live-checks", out["error"])
+        self.assertIn("System Settings", out["error"])
+
+    def test_undetermined_access_is_not_told_to_open_settings(self):
+        data = json.dumps({"status": "not_determined", "message": "no answer yet"})
+        out = calendar.today(self.ctx({("events", "--days", "1"): data}), {})
+        self.assertIn("not_determined", out["error"])
+        self.assertNotIn("System Settings", out["error"])
+        self.assertIn("cos-m1-live-checks", out["error"])
 
     def test_wrong_launch_refusal_is_reported(self):
         data = json.dumps({"status": "wrong_launch", "message": "launched as a child of pid 686"})
@@ -226,7 +234,10 @@ class EventKitToolTests(StateDirTest):
 
     def test_helper_not_built(self):
         ctx = make_ctx(self.config(), eventkit_app=self.state / "missing.app")
-        self.assertIn("not built", calendar.today(ctx, {})["error"])
+        err = calendar.today(ctx, {})["error"]
+        self.assertIn("not set up", err)
+        self.assertIn("bash scripts/cos-build-eventkit-helper.sh", err)
+        self.assertIn("click Allow", err)
 
     def test_long_titles_capped(self):
         data = json.dumps({"status": "ok", "events": [{"title": "x" * 500, "all_day": True}]})

@@ -15,13 +15,13 @@ from support import (FIXED_NOW, FakeHttp, FakeOpenRunner, FakeRunner, StateDirTe
 
 from cos.config import ensure_state_dir
 from cos.tools import CmdResult, build_registry
-from cos.tools import calendar, mac_status, reminders, status_scripts, time_tool, weather
+from cos.tools import calendar, mac_status, reminders, status_scripts, storage, time_tool, weather
 
 
 class RegistryContentsTests(StateDirTest):
     def test_all_m1_tools_registered_read_only(self):
         reg = build_registry(make_ctx(self.config()))
-        expected = {"time.now": "P2", "weather.today": "P2", "commute.eta": "P2", "mac.status": "P1",
+        expected = {"time.now": "P2", "weather.today": "P2", "commute.eta": "P2", "mac.status": "P1", "storage.measure": "P1",
                     "calendar.today": "P1", "reminders.due": "P1", "status.daily": "P1",
                     "status.next_action": "P1", "status.local_llm": "P1", "web.search": "P2",
                     "web.fetch": "P2"}
@@ -156,6 +156,73 @@ class MacStatusTests(StateDirTest):
         self.assertEqual(mac_status.parse_battery("Now drawing from 'AC Power'\n"), {"battery": "unknown"})
 
 
+DF_DATA = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s5 {total} {used} {avail} 50% /System/Volumes/Data\n"
+GB = 1024 * 1024
+
+
+class StorageMeasureTests(StateDirTest):
+    def runner(self, free_gb: float, total_gb: int = 1000, swap="total = 2048.00M  used = 1024.50M  free = 1023.50M  (encrypted)\n", **extra):
+        avail = int(free_gb * GB)
+        table = {"/System/Volumes/Data": DF_DATA.format(total=total_gb * GB, used=total_gb * GB - avail, avail=avail),
+                 "vm.swapusage": swap, "/usr/bin/memory_pressure": fixture("memory-pressure.txt")}
+        table.update(extra)
+        return FakeRunner(table)
+
+    def measure(self, free_gb, **kw):
+        return storage.measure(make_ctx(self.config(), run=self.runner(free_gb, **kw)), {})
+
+    def test_levels_at_the_thresholds(self):
+        for free_gb, level in ((400, "ok"), (150, "ok"), (149, "amber"), (80, "amber"), (79, "red"),
+                               (20, "red"), (19, "critical"), (1, "critical")):
+            self.assertEqual(self.measure(free_gb)["level"], level, free_gb)
+
+    def test_reading_fields(self):
+        m = self.measure(100)
+        self.assertEqual((m["disk_total_gb"], m["disk_free_gb"], m["disk_free_pct"]), (1000, 100.0, 10.0))
+        self.assertEqual(m["swap_used_gb"], 1.0)
+        self.assertEqual(m["memory_free_pct"], 60)
+        self.assertFalse(m["swap_high"])
+        self.assertIn("level amber", storage.one_line(m))
+
+    def test_high_swap_is_flagged_in_gigabytes(self):
+        self.assertTrue(self.measure(400, swap="total = 20480.00M  used = 9216.00M  free = 11264.00M  (encrypted)\n")["swap_high"])
+        self.assertTrue(self.measure(400, swap="total = 20.00G  used = 12.00G  free = 8.00G  (encrypted)\n")["swap_high"])
+
+    def test_level_uses_the_unrounded_free_percentage(self):
+        # 1.96% free rounds to 2.0 for display but is still critical
+        self.assertEqual(self.measure(19.6)["level"], "critical")
+        self.assertEqual(self.measure(79.6)["level"], "red")
+        self.assertEqual(self.measure(149.6)["level"], "amber")
+
+    def test_garbage_readings_are_unknown_and_never_crash(self):
+        for bad in (float("nan"), None, "10", True):
+            self.assertEqual(storage.level_for(bad), "unknown", bad)
+        m = storage.normalize({"disk_free_pct": "10", "swap_used_gb": None})
+        self.assertEqual((m["level"], m["swap_high"]), ("unknown", False))
+        self.assertEqual(storage.normalize("not a dict")["level"], "unknown")
+        self.assertEqual(storage.one_line({"level": "amber"}), "storage unavailable")
+
+    def test_a_failed_disk_probe_is_unknown_never_ok(self):
+        run = self.runner(400, **{"/System/Volumes/Data": subprocess.TimeoutExpired("df", 5)})
+        m = storage.measure(make_ctx(self.config(), run=run), {})
+        self.assertEqual(m["level"], "unknown")
+        self.assertEqual(m["df_error"], "TimeoutExpired")
+        self.assertEqual(storage.one_line(m), "storage unavailable")
+
+    def test_reads_the_data_volume_with_fixed_commands_only(self):
+        run = self.runner(400)
+        storage.measure(make_ctx(self.config(), run=run), {})
+        argvs = [a for a, _, _ in run.calls]
+        self.assertIn(["/bin/df", "-k", "/System/Volumes/Data"], argvs)
+        for argv in argvs:
+            self.assertTrue(argv[0].startswith("/"))
+            self.assertNotIn(Path(argv[0]).name, ("du", "find", "ps", "rm", "mv"))
+
+    def test_registered_read_only(self):
+        tool = {t.name: t for t in storage.tools(make_ctx(self.config()))}["storage.measure"]
+        self.assertEqual(tool.side_effect, "none")
+
+
 class EventKitToolTests(StateDirTest):
     def setUp(self):
         super().setUp()
@@ -219,6 +286,13 @@ class EventKitToolTests(StateDirTest):
         self.assertIn("not_determined", out["error"])
         self.assertNotIn("System Settings", out["error"])
         self.assertIn("cos-m1-live-checks", out["error"])
+
+    def test_restricted_access_is_not_told_to_open_settings(self):
+        data = json.dumps({"status": "restricted", "message": "managed"})
+        out = calendar.today(self.ctx({("events", "--days", "1"): data}), {})
+        self.assertIn("restricted", out["error"])
+        self.assertIn("policy", out["error"])
+        self.assertNotIn("System Settings, Privacy", out["error"])
 
     def test_wrong_launch_refusal_is_reported(self):
         data = json.dumps({"status": "wrong_launch", "message": "launched as a child of pid 686"})

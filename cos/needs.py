@@ -9,6 +9,7 @@ An item is {"id", "kind", "title", "reason", "source", "created_at", "action"}:
            {"type": "command", "label", "command"}    a command Owen can copy; nothing runs it
 
 Providers, in order:
+  storage     the disk (red or critical: a decision; amber: a suggestion) and high swap; nothing when fine.
   config      Chief's own setup problems: no weather places, the home place unnamed, the web
               search key missing, auto web search off.
   owner_list  needs.json in the state folder, a file Owen (or a build report) writes:
@@ -40,7 +41,7 @@ from pathlib import Path
 
 from cos.blocks import https_url, link_id
 from cos.config import LEGACY_HOME_NAME, weather_places
-from cos.tools import web_search
+from cos.tools import storage, web_search
 
 KINDS = ("decision", "suggestion", "info")
 PAGES = ("today", "chat", "agents", "mac", "settings")
@@ -122,6 +123,44 @@ def config_provider(config, ctx, now: str) -> list[tuple[dict, list]]:
         out.append(item("config:auto-search-off", "info", "Auto web search is off",
                         "Master Chief searches only when you type \"search …\".", "config", now,
                         {"type": "page", "label": "Open Settings", "page": "settings"}))
+    return out
+
+
+def storage_provider(config, ctx, now: str) -> list[tuple[dict, list]]:
+    """A full disk is a decision (red, critical) or a suggestion (amber); high swap is a suggestion.
+    A disk that is fine is no item; a disk that cannot be read is an info item, so a broken
+    monitor is never mistaken for a healthy disk."""
+    if config.fixture_dir:
+        path = config.fixture_dir / "storage.json"
+        if not path.exists():
+            return []
+        try:
+            m = storage.normalize(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            m = {"level": "unknown", "swap_high": False}
+    else:
+        m = storage.measure(ctx, {})
+    out = []
+    level = m.get("level")
+    detail = storage.one_line(m)
+    page = {"type": "page", "label": "Open Mac", "page": "mac"}
+    if level == "critical":
+        out.append(item("storage:critical", "decision", "Your disk is almost full",
+                        f"{detail}. Free space now: nothing is deleted without your approval.", "storage", now, page))
+    elif level == "red":
+        out.append(item("storage:red", "decision", "Your disk is running low",
+                        f"{detail}. Time to free space or move large files off this Mac.", "storage", now, page))
+    elif level == "amber":
+        out.append(item("storage:amber", "suggestion", "Your disk is getting full",
+                        f"{detail}. Worth a cleanup soon.", "storage", now, page))
+    elif level == "unknown":
+        out.append(item("storage:unknown", "info", "Disk check unavailable",
+                        "Master Chief could not read how full your disk is, so it cannot warn you. "
+                        "Open Mac to see the other readings.", "storage", now, page))
+    if m.get("swap_high"):
+        out.append(item("storage:swap", "suggestion", "Your Mac is using a lot of swap",
+                        f"{m['swap_used_gb']} GB of swap is in use. Quit heavy apps or unload a model.",
+                        "storage", now, page))
     return out
 
 
@@ -270,6 +309,7 @@ def gather(config, ctx, now: datetime) -> dict:
             providers[name] = {"ok": False, "count": 0, "reason": f"{type(e).__name__}"}
 
     run("config", lambda: config_provider(config, ctx, stamp))
+    run("storage", lambda: storage_provider(config, ctx, stamp))
 
     def owner():
         got, done = owner_provider(Path(config.state_dir))

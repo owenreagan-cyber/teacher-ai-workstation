@@ -47,8 +47,44 @@ class NeedsTests(StateDirTest):
         cfg.setdefault("places", self.places)
         cfg.setdefault("repo_root", self.repo)
         config = self.config(**cfg)
-        ctx = ToolContext(config=config, clock=lambda: FIXED_NOW, run=runner or Runner())
+        ctx = ToolContext(config=config, clock=lambda: FIXED_NOW, run=runner or self.storage_runner(400))
         return needs.gather(config, ctx, FIXED_NOW)
+
+    def storage_runner(self, free_gb, swap_gb=1.0, total_gb=1000):
+        avail = int(free_gb * 1024 * 1024)
+        df = ("Filesystem 1024-blocks Used Available Capacity Mounted on\n"
+              f"/dev/disk3s5 {total_gb * 1024 * 1024} {total_gb * 1024 * 1024 - avail} {avail} 50% /System/Volumes/Data\n")
+        base = Runner()
+
+        def run(argv, timeout, cwd=None):
+            if argv == ["/bin/df", "-k", "/System/Volumes/Data"]:
+                return CmdResult(0, df)
+            if argv == ["/usr/sbin/sysctl", "-n", "vm.swapusage"]:
+                return CmdResult(0, f"total = 20480.00M  used = {swap_gb * 1024:.2f}M  free = 1.00M  (encrypted)\n")
+            if argv == ["/usr/bin/memory_pressure"]:
+                return CmdResult(0, "System-wide memory free percentage: 60%\n")
+            return base(argv, timeout, cwd)
+        return run
+
+    def test_storage_levels_become_needs(self):
+        for free_gb, expect in ((400, None), (100, ("storage:amber", "suggestion")),
+                                (50, ("storage:red", "decision")), (10, ("storage:critical", "decision"))):
+            items = [i for i in self.gather(self.storage_runner(free_gb))["items"] if i["id"].startswith("storage:")]
+            if expect is None:
+                self.assertEqual(items, [], free_gb)
+            else:
+                self.assertEqual([(i["id"], i["kind"]) for i in items], [expect], free_gb)
+                self.assertEqual(items[0]["action"], {"type": "page", "label": "Open Mac", "page": "mac"})
+
+    def test_high_swap_is_its_own_suggestion(self):
+        got = self.gather(self.storage_runner(400, swap_gb=12))
+        self.assertEqual([i["id"] for i in got["items"] if i["id"].startswith("storage:")], ["storage:swap"])
+
+    def test_unreadable_storage_is_visible_and_never_hides_the_others(self):
+        got = self.gather(Runner())  # this runner refuses df, sysctl and memory_pressure
+        self.assertEqual([(i["id"], i["kind"]) for i in got["items"] if i["id"].startswith("storage:")],
+                         [("storage:unknown", "info")])
+        self.assertTrue(got["providers"]["storage"]["ok"])
 
     def ids(self, got):
         return [i["id"] for i in got["items"]]
@@ -243,7 +279,7 @@ class NeedsCliTests(StateDirTest):
         self.assertEqual(code, 0)
         got = json.loads(out)
         self.assertEqual([i["id"] for i in got["items"]], ["canvas:not-connected"])
-        self.assertEqual(set(got["providers"]), {"config", "owner_list", "canvas", "harness"})
+        self.assertEqual(set(got["providers"]), {"config", "storage", "owner_list", "canvas", "harness"})
         code, out = self.run_cli("home", "--json")
         snap = json.loads(out)
         self.assertEqual(snap["needs"]["status"], "current")

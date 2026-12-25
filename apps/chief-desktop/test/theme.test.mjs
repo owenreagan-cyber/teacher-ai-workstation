@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 
 const require = createRequire(import.meta.url);
@@ -382,11 +383,16 @@ const blend = (front, back, a) => "#" + hexToRgb(front).map((v, i) => Math.round
 const mixHex = (a, b, t) => "#" + hexToRgb(a).map((v, i) => Math.round(v + (hexToRgb(b)[i] - v) * t).toString(16).padStart(2, "0")).join("").toUpperCase();
 
 test("the card opacity in the stylesheet is the one the theme checks use", () => {
-  const css = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "src", "renderer", "styles.css"), "utf-8");
+  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "renderer", "styles.css"), "utf-8");
   const m = /\.glass-card \{[^}]*color-mix\(in srgb, var\(--c-surface\) (\d+)%, transparent\)/.exec(css);
   assert.ok(m, "the glass card rule exists");
   assert.equal(Number(m[1]) / 100, T.GLASS_OPACITY);
   assert.ok(T.GLASS_OPACITY >= 0.84, "cards stay mostly opaque so text keeps its contrast");
+  // Tailwind utilities live in a cascade layer; an unlayered .glass-card border would silently beat
+  // border-l-4 / border-l-warn / border-bad. Keep it in the components layer, and keep saturate() out.
+  assert.match(css, /@layer components \{\s*\.glass-card \{/);
+  const rule = /\.glass-card \{[^}]*\}/.exec(css)[0];
+  assert.doesNotMatch(rule, /saturate/);
 });
 
 test("text reads on every card color a glow can produce, in every preset and after validation", () => {

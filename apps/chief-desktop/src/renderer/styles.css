@@ -94,13 +94,17 @@ body {
 }
 
 /* Glass: a frosted, slightly see-through panel. The surface stays at least 84% opaque so the text
-   contrast the theme checks promise still holds over any glow behind it. */
-.glass-card {
-  background: color-mix(in srgb, var(--c-surface) 86%, transparent);
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-card, 18px);
-  backdrop-filter: blur(20px) saturate(1.2);
-  box-shadow: 0 10px 30px -14px rgb(0 0 0 / 0.35);
+   contrast the theme checks promise still holds over any glow behind it.
+   It lives in the components layer so Tailwind utilities (border-l-4, border-l-warn, border-bad/40) still win
+   over its base border. No saturate(): the contrast checks model a plain blur over the glow. */
+@layer components {
+  .glass-card {
+    background: color-mix(in srgb, var(--c-surface) 86%, transparent);
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-card, 18px);
+    backdrop-filter: blur(20px);
+    box-shadow: 0 10px 30px -14px rgb(0 0 0 / 0.35);
+  }
 }
 
 .drag {

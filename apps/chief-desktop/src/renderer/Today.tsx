@@ -130,7 +130,7 @@ export function NeedsCards({ section, onAction }: { section: Section<{ items: Ne
             </button>
           )}
         </section>
-        <section aria-labelledby="needs-suggestion" className="rounded-xl border border-line border-l-4 border-l-accent bg-surface p-4">
+        <section aria-labelledby="needs-suggestion" className="glass-card border-l-4 border-l-accent p-4">
           <div className="mb-1 flex items-center gap-2">
             <h2 id="needs-suggestion" className="text-[13px] font-semibold text-accent">Suggested next steps</h2>
             <Count n={suggestions.length} tone="accent" />

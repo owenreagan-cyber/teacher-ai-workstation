@@ -123,7 +123,11 @@ test("the rail collapses to icons below the breakpoint and in Focus", () => {
 test("Today is a bento of frosted tiles, and the dock floats", () => {
   const html = today();
   assert.match(html, /data-bento="today"/);
-  assert.ok((html.match(/glass-card/g) ?? []).length >= 6, "cards are glass tiles");
+  const sections = html.match(/<section[^>]*>/g) ?? [];
+  assert.ok(sections.length >= 7, "every card is a section");
+  for (const s of sections) assert.match(s, /glass-card/, `a card is not glass: ${s.slice(0, 90)}`);
+  assert.ok(sections.some((s) => /glass-card[^"]*border-l-4 border-l-warn/.test(s)), "the decision card keeps its amber stripe");
+  assert.ok(sections.some((s) => /glass-card[^"]*border-l-4 border-l-accent/.test(s)), "the suggestion card keeps its blue stripe");
   assert.match(html, /@5xl:grid-cols-4/, "four columns when wide");
   assert.match(html, /@5xl:col-span-2/, "tiles span two of the four columns");
   const dock = renderToStaticMarkup(h(Rail, { collapsed: true, active: "today", dot: { color: "green", label: "Ready" }, stopped: false, onPage() {}, onKillSwitch() {} }));

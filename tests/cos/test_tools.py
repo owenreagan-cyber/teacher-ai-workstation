@@ -211,6 +211,7 @@ class EventKitToolTests(StateDirTest):
         out = calendar.today(self.ctx({("events", "--days", "1"): fixture("eventkit-denied.json")}), {})
         self.assertIn("EventKit access denied", out["error"])
         self.assertIn("cos-m1-live-checks", out["error"])
+        self.assertIn("System Settings", out["error"])
 
     def test_wrong_launch_refusal_is_reported(self):
         data = json.dumps({"status": "wrong_launch", "message": "launched as a child of pid 686"})

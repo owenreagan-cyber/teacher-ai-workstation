@@ -70,7 +70,7 @@ def call_helper(ctx, argv: list[str], timeout: float = 15) -> dict:
     app = helper_app(ctx)
     if not (app / "Contents" / "MacOS" / "eventkit-reader").exists():
         raise HelperError("Calendar and Reminders are not set up. In Terminal run: "
-                          "bash scripts/cos-build-eventkit-helper.sh, then click Allow when macOS asks")
+                          "bash scripts/cos-build-eventkit-helper.sh from the project folder, then click Allow when macOS asks")
     out_dir = ensure_private_subdir("eventkit", ctx.config.state_dir)
     tag = f"{os.getpid()}-{uuid.uuid4().hex}"
     out, err = out_dir / f"{tag}.out", out_dir / f"{tag}.err"
@@ -93,8 +93,8 @@ def call_helper(ctx, argv: list[str], timeout: float = 15) -> dict:
     if status == "wrong_launch":
         raise HelperError(f"EventKit helper refused: {data.get('message', 'wrong launch')}")
     if status != "ok":
-        raise HelperError(f"EventKit access {status or 'unknown'}: grant access on the first "
-                          "live run (docs/cos-m1-live-checks.md)")
+        raise HelperError(f"EventKit access {status or 'unknown'}: open System Settings, Privacy & Security, "
+                          "Calendars and Reminders, and allow the helper (docs/cos-m1-live-checks.md)")
     return data
 
 

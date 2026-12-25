@@ -295,7 +295,7 @@ check("collapsed rail buttons keep their names in aria-label", /aria-label=\{pro
 check("Today paints from the cache first, then refreshes", /loadHome\(true\)\.then\(\(\) => loadHome\(false\)\)/.test(read("src/renderer/App.tsx")));
 check("buildArgs has home (--cached only on request)", /case "home":[\s\S]*?params\.cached === true \? \["home", "--json", "--cached"\] : \["home", "--json"\]/.test(read("src/main/args.ts")));
 check("config set accepts only the settable keys", /return \["config", "set", "--json", "--", checkConfigKey\(params\.key\), configValue\(params\.value\)\];/.test(read("src/main/args.ts")) &&
-  /export const SETTABLE_KEYS = \["places", "auto_search", "model", "model_keep_alive"\] as const;/.test(read("src/shared/settings.ts")));
+  /export const SETTABLE_KEYS = \["places", "auto_search", "model", "model_keep_alive", "commute_provider"\] as const;/.test(read("src/shared/settings.ts")));
 check("preload configSet passes the key as a string", /configSet: \(key, value\) => electron\.ipcRenderer\.invoke\("chief:config-set", String\(key\), value\)/.test(preload));
 check("start at login is display-only in Settings (no bridge)", !/startAtLogin|setLoginItem/.test(preload) && !/setLoginItemSettings/.test(read("src/renderer/Settings.tsx")));
 check("a need's command action is only copied, never run", /else copyText\(action\.command\);/.test(read("src/renderer/App.tsx")));

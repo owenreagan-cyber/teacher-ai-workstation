@@ -221,6 +221,29 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
         </Row>
       </Section>
 
+      <Section id="settings-commute" title="Commute">
+        <Row
+          label="Drive time source"
+          note={v?.commute_provider === "google"
+            ? "Google Maps needs its key in the Keychain. In Terminal run: security add-generic-password -s chief-maps-google -a chief -w   (it prompts for the key). Google is billed, so lookups stop at a daily limit."
+            : v?.commute_provider === "apple"
+              ? "Apple Maps is free. Build its helper once: bash scripts/cos-build-maps-helper.sh from the project folder."
+              : "Off: no drive time on Today. Needs a home and a work place above."}
+        >
+          <select
+            className={INPUT}
+            aria-label="Drive time source"
+            value={v?.commute_provider ?? "off"}
+            disabled={!v || saving}
+            onChange={(e) => void save("commute_provider", e.target.value)}
+          >
+            <option value="off">Off</option>
+            <option value="apple">Apple Maps</option>
+            <option value="google">Google Maps</option>
+          </select>
+        </Row>
+      </Section>
+
       <WebsitesSection />
 
       <RuntimeOpsSection />

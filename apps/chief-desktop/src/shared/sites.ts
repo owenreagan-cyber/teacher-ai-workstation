@@ -43,9 +43,9 @@ export function toSitesReport(v: unknown): SitesReport | null {
 /** The words of the native confirmation (main process). Plain text: the host is already validated. */
 export function approvalPrompt(host: string): { message: string; detail: string } {
   return {
-    message: `Let Chief read pages on ${host}?`,
+    message: `Let Master Chief read pages on ${host}?`,
     detail:
-      `Chief will read only the pages you ask for by typing "read" and an address on ${host}. ` +
+      `Master Chief will read only the pages you ask for by typing "read" and an address on ${host}. ` +
       "It sends no login or cookies, follows no links, and reads text only. " +
       "You can remove the site any time in Settings.",
   };

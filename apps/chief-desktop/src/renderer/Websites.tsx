@@ -45,12 +45,12 @@ export function WebsitesSection() {
 
   return (
     <section aria-labelledby="settings-websites" className="rounded-xl border border-line bg-surface p-4">
-      <h2 id="settings-websites" className="mb-3 text-[13px] font-semibold">Websites Chief can read</h2>
+      <h2 id="settings-websites" className="mb-3 text-[13px] font-semibold">Websites Master Chief can read</h2>
       <div className="space-y-3 text-[13px]">
         {error && <div role="alert" className="text-bad">{error}</div>}
         {sites === null && !error && <div className="text-muted">Loading…</div>}
         {sites !== null && sites.length === 0 && (
-          <div className="text-muted">None yet. When you type “read” and a web address, Chief asks first.</div>
+          <div className="text-muted">None yet. When you type “read” and a web address, Master Chief asks first.</div>
         )}
         {sites?.map((s) => (
           <div key={s.host} className="flex items-center gap-3">
@@ -61,7 +61,7 @@ export function WebsitesSection() {
           </div>
         ))}
         <p className="text-[12px] text-muted">
-          Only the exact name you approved. Chief sends no login or cookies, follows no links, and reads text only.
+          Only the exact name you approved. Master Chief sends no login or cookies, follows no links, and reads text only.
         </p>
       </div>
     </section>

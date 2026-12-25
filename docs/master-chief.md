@@ -32,6 +32,8 @@ fine; before any public release (App Store, TestFlight to others) check the name
 
 ## Saved settings keep their old folder
 
+If "Start at login" was already on, the login item points at the old `Chief.app` path: turn it off and on once after installing `Master Chief.app`.
+
 The app's own small files (window position, theme, preferences, pill position) live in
 `~/Library/Application Support/Chief`. Electron would normally move them to a "Master Chief" folder after the rename and
 lose them, so the folder is pinned in `src/main/app-paths.ts`. The `cos` state folder stays `ChiefOfStaff`.

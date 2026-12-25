@@ -127,7 +127,7 @@ class CapabilityAnswerTests(StateDirTest):
         text = capabilities_answer(reg, cfg)
         for want in ("tell the time", "read today's calendar", "search the web", "Connected:", "qwen3.6:35b",
                      "Not built yet: searching files on your Mac, and mail.", "can't send",
-                     "has a Settings screen", "config.json in the Master Chief state folder"):
+                     "has a Settings screen", "config.json in the Chief of Staff state folder"):
             self.assertIn(want, text)
         self.assertNotRegex(text.lower(), r"settings (?:>|→)|preferences (?:>|→)|menu bar → settings|click settings")
 

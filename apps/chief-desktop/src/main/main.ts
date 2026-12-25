@@ -57,7 +57,7 @@ import { isCompanionState } from "../shared/companion.js";
 import { senderAllowed } from "../shared/ipc-trust.js";
 import { openLink, ResourceTable } from "./resources.js";
 import { APP_URL, devServerUrl, lockDownContents, lockDownSession, registerAppScheme, serveRenderer } from "./security.js";
-import { userDataDir } from "./app-paths.js";
+import { pinUserData } from "./app-paths.js";
 import { trayTemplateImage } from "./trayIcon.js";
 
 const TITLE = "Master Chief";
@@ -126,7 +126,7 @@ const devScan = createDevScanHandlers({
 const devUrl = devServerUrl();
 // Keep the saved-settings folder named "Chief" even though the product is now "Master Chief" (see app-paths.ts).
 // Must run before anything reads app.getPath("userData").
-app.setPath("userData", userDataDir(app.getPath("appData")));
+pinUserData(app);
 
 const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
 const prefsFile = () => path.join(app.getPath("userData"), "prefs.json");

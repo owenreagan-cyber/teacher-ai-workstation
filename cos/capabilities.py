@@ -77,6 +77,6 @@ def capabilities_answer(registry, config) -> str:
              "Connected: " + ", ".join(connected) + ".",
              NOT_YET,
              "Settings: the Master Chief window has a Settings screen (in the rail, bottom left) for weather "
-             "places, auto web search, and the local model. They're saved in config.json in the Master Chief "
+             "places, auto web search, and the local model. They're saved in config.json in the Chief of Staff "
              f"state folder ({home_relative(config.state_dir)})."]
     return "\n".join(lines)

@@ -241,5 +241,5 @@ def render(req: Request, r: dict, places: dict[str, Place]) -> tuple[str, dict]:
     if req.location_note:
         text += (f" I use your saved places, not your Mac's location: {_short_list(places)}. "
                  "Change them under Weather places in Settings; they're saved in config.json in the "
-                 "Master Chief state folder.")
+                 "Chief of Staff state folder.")
     return text, shown

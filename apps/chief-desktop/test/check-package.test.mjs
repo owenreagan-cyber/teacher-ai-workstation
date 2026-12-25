@@ -85,7 +85,7 @@ function writeAsar(file, tree) {
 
 test("--asar checks the startup files inside app.asar", () => {
   const root = layout("asar", { "out/main/main.js": 'require("./cos.js");', "out/main/cos.js": "" });
-  const asar = path.join(root, "release/mac-arm64/Chief.app/Contents/Resources/app.asar");
+  const asar = path.join(root, "release/mac-arm64/Master Chief.app/Contents/Resources/app.asar");
   assert.match(checkPackage(root, { asar: true }).problems.join("\n"), /no packaged app/);
   const f = { size: 0, offset: "0" };
   const tree = { files: {

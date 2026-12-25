@@ -68,7 +68,7 @@ test("missing cos and desktop.json errors are setup errors", async () => {
 test("unparseable output becomes an internal error", async () => {
   const garbage = fakeCos("garbage-cos", `console.log("Traceback (most recent call last): boom"); process.exit(1);`);
   const res = await new CosRunner(garbage).ask("hi", "default");
-  assert.deepEqual(res, { ok: false, error_kind: "internal", error: "Chief returned an unexpected response." });
+  assert.deepEqual(res, { ok: false, error_kind: "internal", error: "Master Chief returned an unexpected response." });
 });
 
 test("cos error kinds pass through", async () => {

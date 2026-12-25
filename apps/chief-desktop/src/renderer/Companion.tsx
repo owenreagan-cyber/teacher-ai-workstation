@@ -51,14 +51,14 @@ export async function quickAsk(
     const h = await bridge.history(QUICK_SESSION).catch(() => null);
     return { ok: true, turns: h && h.ok ? h.turns : null, turn: { ...res, question: q } };
   } catch {
-    return { ok: false, error: "Chief could not be reached. Your question is back in the box." };
+    return { ok: false, error: "Master Chief could not be reached. Your question is back in the box." };
   }
 }
 
 // What the pill says, in words (never color alone).
 export function pillLabel(status: StatusResult | null, needs: number | null): string {
   if (status === null) return "Checking…";
-  if (!status.ok) return "Chief offline";
+  if (!status.ok) return "Master Chief offline";
   if (status.kill_switch) return "Stopped";
   if (needs === null) return "Can't check";
   if (needs > 0) return needs === 1 ? "1 needs you" : `${needs} need you`;
@@ -110,7 +110,7 @@ export function PeekView({ label, dot, needs, onState, onOpenMain }: ViewProps) 
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
         {needs === null ? (
-          <p className="text-muted">Chief could not read your list just now. Open Chief to check.</p>
+          <p className="text-muted">Master Chief could not read your list just now. Open Master Chief to check.</p>
         ) : needs.length === 0 ? (
           <p className="text-muted">Nothing needs you right now.</p>
         ) : (
@@ -125,7 +125,7 @@ export function PeekView({ label, dot, needs, onState, onOpenMain }: ViewProps) 
         )}
       </div>
       <div className="flex gap-2 px-3 pb-3">
-        <button type="button" className={PRIMARY} onClick={onOpenMain}>Open Chief</button>
+        <button type="button" className={PRIMARY} onClick={onOpenMain}>Open Master Chief</button>
         <button type="button" className={BTN} onClick={() => onState("chat")}>Quick chat</button>
       </div>
     </div>
@@ -150,7 +150,7 @@ export function QuickChatView(p: ChatViewProps) {
     <div className="flex h-full flex-col">
       <div className="drag flex items-center gap-2 border-b border-line px-3 py-1">
         <span className="min-w-0 flex-1 truncate font-medium text-ink">Quick chat</span>
-        <button type="button" className={BTN} aria-label="Open the full Chief window" title="Open Chief" onClick={p.onOpenMain}>
+        <button type="button" className={BTN} aria-label="Open the full Master Chief window" title="Open Master Chief" onClick={p.onOpenMain}>
           <Icon d={ICON.open} />
         </button>
         <button type="button" className={BTN} aria-label="Collapse to the pill" onClick={() => p.onState("pill")}>
@@ -158,7 +158,7 @@ export function QuickChatView(p: ChatViewProps) {
         </button>
       </div>
       <div className="selectable min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3" aria-live="polite">
-        {p.turns.length === 0 && p.pending === null && <p className="text-muted">Ask Chief anything. Conversations stay on this Mac.</p>}
+        {p.turns.length === 0 && p.pending === null && <p className="text-muted">Ask Master Chief anything. Conversations stay on this Mac.</p>}
         {p.turns.slice(-8).map((t) => (
           <div key={t.ts} className="space-y-1">
             <div className="text-muted">You: {t.question}</div>
@@ -168,7 +168,7 @@ export function QuickChatView(p: ChatViewProps) {
         {p.pending !== null && (
           <div className="space-y-1">
             <div className="text-muted">You: {p.pending}</div>
-            <div role="status" className="text-muted">Chief is thinking…</div>
+            <div role="status" className="text-muted">Master Chief is thinking…</div>
           </div>
         )}
         {p.error && <p role="alert" className="text-bad">{p.error}</p>}
@@ -182,10 +182,10 @@ export function QuickChatView(p: ChatViewProps) {
       >
         <input
           ref={p.inputRef}
-          aria-label="Message Chief"
+          aria-label="Message Master Chief"
           maxLength={2000}
           className="no-drag min-h-[44px] min-w-0 flex-1 rounded-full border border-line bg-bg px-4 text-ink placeholder:text-muted"
-          placeholder="Ask Chief…"
+          placeholder="Ask Master Chief…"
           value={p.input}
           onChange={(e) => p.onInput(e.target.value)}
           disabled={p.asking}
@@ -217,7 +217,7 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
   const refresh = useCallback(async () => {
     const [st, home] = await Promise.allSettled([bridge.status(), bridge.home(true)]);
     // Set both together so the pill never shows a half-known state.
-    const unreachable: StatusResult = { ok: false, error: "Could not reach Chief.", error_kind: "internal" };
+    const unreachable: StatusResult = { ok: false, error: "Could not reach Master Chief.", error_kind: "internal" };
     setStatus(st.status === "fulfilled" ? st.value : unreachable);
     setNeeds(needsFromHome(home.status === "fulfilled" ? (home.value as Parameters<typeof needsFromHome>[0]) : null));
   }, [bridge]);

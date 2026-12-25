@@ -107,7 +107,7 @@ def config_provider(config, ctx, now: str) -> list[tuple[dict, list]]:
     places = weather_places(config)
     if not places:
         out.append(item("config:places-missing", "suggestion", "Add your weather places",
-                         "Chief has no places for the weather. Add home and work in Settings.",
+                         "Master Chief has no places for the weather. Add home and work in Settings.",
                          "config", now, {"type": "page", "label": "Open Settings", "page": "settings"}))
     elif "home" in places and places["home"].name == LEGACY_HOME_NAME:
         out.append(item("config:home-unnamed", "suggestion", "Name your home place",
@@ -120,7 +120,7 @@ def config_provider(config, ctx, now: str) -> list[tuple[dict, list]]:
                         {"type": "command", "label": "Copy command", "command": SEARCH_KEY_COMMAND}))
     if not config.auto_search:
         out.append(item("config:auto-search-off", "info", "Auto web search is off",
-                        "Chief searches only when you type \"search …\".", "config", now,
+                        "Master Chief searches only when you type \"search …\".", "config", now,
                         {"type": "page", "label": "Open Settings", "page": "settings"}))
     return out
 

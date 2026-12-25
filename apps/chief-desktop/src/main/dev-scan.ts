@@ -59,7 +59,7 @@ export function validateRootCandidate(candidate: unknown, opts: RootsOptions): R
   if (within(real, path.join(home, "Library")) || within(real, path.join(home, ".Trash"))) {
     return { ok: false, error: "Library and Trash folders cannot be approved" };
   }
-  if (within(real, state) || within(state, real)) return { ok: false, error: "Chief's own state folder cannot be approved" };
+  if (within(real, state) || within(state, real)) return { ok: false, error: "Master Chief's own state folder cannot be approved" };
   for (const part of real.split(path.sep).filter(Boolean)) {
     if (EXCLUDED_DIR_NAMES.has(part.toLowerCase())) return { ok: false, error: "that folder is private or holds credentials" };
   }

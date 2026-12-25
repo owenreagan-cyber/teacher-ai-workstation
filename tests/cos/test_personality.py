@@ -14,7 +14,7 @@ from cos.memory import PERSONALITY_BUDGET, PERSONALITY_PATH, load_identity, load
 class PersonalityFileTests(StateDirTest):
     def test_shipped_draft_is_the_owner_editable_spec(self):
         text = load_personality()
-        self.assertTrue(text.startswith("# Chief — personality (owner-editable)"))
+        self.assertTrue(text.startswith("# Master Chief — personality (owner-editable)"))
         for line in ("Voice: practical colleague.", "No filler, no \"Great question\".",
                      "Names: use \"Owen\" in greetings only", "Never offer to do something you can't do.",
                      "Never claim an action happened.", "Tone with bad news: direct and calm."):

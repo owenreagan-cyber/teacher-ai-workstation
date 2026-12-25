@@ -127,7 +127,7 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
       {error && <div role="alert" className="rounded-lg border border-bad/40 bg-surface px-3 py-2 text-[13px] text-bad">{error}</div>}
 
       <Section id="settings-general" title="General">
-        <Row label="Start at login" note="Change it from the Chief menu bar icon.">
+        <Row label="Start at login" note="Change it from the Master Chief menu bar icon.">
           <span className="text-[13px] text-muted">{windowState?.startAtLogin === null || windowState === null ? "Unknown" : windowState.startAtLogin ? "On" : "Off"}</span>
         </Row>
         <Row label="Screen protection" note="Hides this window from screenshots and screen sharing.">
@@ -185,7 +185,7 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
         ) : (
           <button type="button" className={BUTTON} onClick={() => setAdding(true)} disabled={places.length >= 10}>Add a place</button>
         ))}
-        <p className="text-[12px] text-muted">Type the coordinates yourself (for example from a map); Chief doesn't look places up.</p>
+        <p className="text-[12px] text-muted">Type the coordinates yourself (for example from a map); Master Chief doesn't look places up.</p>
       </Section>
 
       <Section id="settings-search" title="Search and local model">
@@ -226,7 +226,7 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
       <RuntimeOpsSection />
 
       <footer className="px-1 text-[12px] text-muted">
-        These settings are saved in config.json in Chief's data folder{report ? ` (${report.path})` : ""}.
+        These settings are saved in config.json in Master Chief's data folder{report ? ` (${report.path})` : ""}.
       </footer>
     </div>
   );

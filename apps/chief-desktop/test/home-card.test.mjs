@@ -95,7 +95,7 @@ test("errors from cos come back as data (never a stack trace)", async () => {
   const stopped = fakeCos("brief-stopped", `console.log(JSON.stringify({ ok: false, error: "stopped by kill switch", error_kind: "stopped" })); process.exit(3);`);
   assert.deepEqual(await new CosRunner(stopped).brief(), { ok: false, error: "stopped by kill switch", error_kind: "stopped" });
   const crash = fakeCos("brief-crash", `console.log("Traceback (most recent call last):"); process.exit(1);`);
-  assert.deepEqual(await new CosRunner(crash).brief(), { ok: false, error_kind: "internal", error: "Chief returned an unexpected response." });
+  assert.deepEqual(await new CosRunner(crash).brief(), { ok: false, error_kind: "internal", error: "Master Chief returned an unexpected response." });
 });
 
 test("the card goes stale when a new local day starts", () => {

@@ -58,9 +58,10 @@ import { isCompanionState } from "../shared/companion.js";
 import { senderAllowed } from "../shared/ipc-trust.js";
 import { openLink, ResourceTable } from "./resources.js";
 import { APP_URL, devServerUrl, lockDownContents, lockDownSession, registerAppScheme, serveRenderer } from "./security.js";
+import { pinUserData } from "./app-paths.js";
 import { trayTemplateImage } from "./trayIcon.js";
 
-const TITLE = "Chief";
+const TITLE = "Master Chief";
 const REWARM_AFTER_HIDDEN_MS = 90 * 60 * 1000; // re-warm the model when shown after this long hidden
 
 let win: BrowserWindow | null = null;
@@ -114,8 +115,8 @@ const devScan = createDevScanHandlers({
   runtime,
   pickFolder: async () => {
     const options = {
-      title: "Approve a development folder for Chief to scan",
-      message: "Chief will read folder names, sizes, and Git status here. It never opens file contents or changes anything.",
+      title: "Approve a development folder for Master Chief to scan",
+      message: "Master Chief will read folder names, sizes, and Git status here. It never opens file contents or changes anything.",
       buttonLabel: "Approve folder",
       properties: ["openDirectory" as const],
     };
@@ -124,6 +125,10 @@ const devScan = createDevScanHandlers({
   },
 });
 const devUrl = devServerUrl();
+// Keep the saved-settings folder named "Chief" even though the product is now "Master Chief" (see app-paths.ts).
+// Must run before anything reads app.getPath("userData").
+pinUserData(app);
+
 const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
 const prefsFile = () => path.join(app.getPath("userData"), "prefs.json");
 
@@ -347,7 +352,7 @@ function trayMenu(): Menu {
   const items: MenuItemConstructorOptions[] = [];
   if (hotkeyNotice) items.push({ label: hotkeyNotice, enabled: false }, { type: "separator" });
   items.push(
-    { label: win?.isVisible() ? "Hide Chief" : "Show Chief", click: () => toggleWindow() },
+    { label: win?.isVisible() ? "Hide Master Chief" : "Show Master Chief", click: () => toggleWindow() },
     { label: companionVisible() ? "Hide pill" : "Show pill", click: () => toggleCompanion() },
     {
       label: "Daily Brief",
@@ -358,8 +363,8 @@ function trayMenu(): Menu {
     },
     { type: "separator" },
     lastKillSwitch
-      ? { label: "Resume Chief", click: () => void control("resume") }
-      : { label: "Stop Chief", enabled: lastKillSwitch !== null, click: () => void control("stop") },
+      ? { label: "Resume Master Chief", click: () => void control("resume") }
+      : { label: "Stop Master Chief", enabled: lastKillSwitch !== null, click: () => void control("stop") },
     {
       label: "Auto web search",
       type: "checkbox",
@@ -381,7 +386,7 @@ function trayMenu(): Menu {
       click: () => setStartAtLogin(!startAtLoginChecked()),
     },
     { type: "separator" },
-    { label: "Quit Chief", click: () => app.quit() },
+    { label: "Quit Master Chief", click: () => app.quit() },
   );
   return Menu.buildFromTemplate(items);
 }

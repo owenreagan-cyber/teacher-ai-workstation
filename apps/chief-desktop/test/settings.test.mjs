@@ -106,7 +106,7 @@ test("the Settings page renders its sections and footer", () => {
   })).replace(/&#x27;/g, "'");
   for (const want of ["General", "Start at login", "Screen protection", "Control+Option+C", "Follows macOS", "Weather places",
     "Sims, NC", "Clayton, NC", "35.76, -78.06", "Add a place", "Search and local model", "Auto web search", "30 a day · 600 a month",
-    "qwen3.6:35b", "Fallback: gpt-oss:20b", "These settings are saved in config.json in Chief's data folder"]) {
+    "qwen3.6:35b", "Fallback: gpt-oss:20b", "These settings are saved in config.json in Master Chief's data folder"]) {
     assert.ok(html.includes(want), want);
   }
   assert.match(html, /aria-label="Edit Sims, NC"/);

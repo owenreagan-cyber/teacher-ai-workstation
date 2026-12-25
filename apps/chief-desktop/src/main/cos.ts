@@ -160,18 +160,18 @@ export class CosRunner {
     const args = this.preflight(action, params);
     if (!Array.isArray(args)) return args;
     const raw = await run(this.cosPath, args, TIMEOUT_MS[action]);
-    if (raw.timedOut) return fail("timeout", "Chief took too long to answer.");
+    if (raw.timedOut) return fail("timeout", "Master Chief took too long to answer.");
     try {
       return JSON.parse(raw.stdout.trim());
     } catch {
-      return fail("internal", "Chief returned an unexpected response.");
+      return fail("internal", "Master Chief returned an unexpected response.");
     }
   }
 
   // pick rebuilds the success value from known, correctly typed fields only (null = invalid).
   private static envelope<T>(value: unknown, pick: (v: Record<string, unknown>) => T | null): T | Failure {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      return fail("internal", "Chief returned an unexpected response.");
+      return fail("internal", "Master Chief returned an unexpected response.");
     }
     const v = value as Record<string, unknown>;
     if (v.ok === false) {
@@ -180,7 +180,7 @@ export class CosRunner {
       return fail(kind, typeof v.error === "string" ? v.error : "error");
     }
     const picked = v.ok === true ? pick(v) : null;
-    return picked ?? fail("internal", "Chief returned an unexpected response.");
+    return picked ?? fail("internal", "Master Chief returned an unexpected response.");
   }
 
   async ask(question: unknown, sessionId: unknown): Promise<AskResult> {
@@ -293,7 +293,7 @@ export class CosRunner {
     const args = this.preflight(action, {});
     if (!Array.isArray(args)) return args;
     const raw = await run(this.cosPath, args, TIMEOUT_MS[action]);
-    if (raw.timedOut) return fail("timeout", "Chief took too long to answer.");
+    if (raw.timedOut) return fail("timeout", "Master Chief took too long to answer.");
     return raw.code === 0 ? { ok: true } : fail("internal", `cos ${action} failed.`);
   }
 

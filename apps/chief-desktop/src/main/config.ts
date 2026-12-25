@@ -91,7 +91,7 @@ export function loadDesktopConfig(file = DESKTOP_CONFIG_PATH, resourcesPath = ru
     cosPath:
       bundled.path ?? (packagedBuild ? path.join(resourcesPath as string, "runtime", "cos") : expandHome(DEFAULT_COS_PATH)),
     hotkey: DEFAULT_HOTKEY,
-    error: bundled.error && packagedBuild ? `Chief cannot start: ${bundled.error}. Reinstall Chief.app.` : null,
+    error: bundled.error && packagedBuild ? `Master Chief cannot start: ${bundled.error}. Reinstall Master Chief.app.` : null,
     runtimeSource: packagedBuild ? "packaged" : "development",
     runtimeError: bundled.error,
   };

@@ -106,7 +106,7 @@ export function DevScanReportView(props: { report: DevScanReport }) {
         <>
           <Heading>Not inspected: needs your review</Heading>
           <p className="text-[12px] text-muted">
-            Chief did not read these repositories, so their status is unknown. Nothing was changed.
+            Master Chief did not read these repositories, so their status is unknown. Nothing was changed.
           </p>
           <ul className="space-y-1">
             {notInspected.slice(0, 15).map((repo) => (
@@ -170,7 +170,7 @@ export function DevScanReportView(props: { report: DevScanReport }) {
               <ul className="space-y-1">
                 {stale.map((p) => (
                   <li key={p.pid}>
-                    {p.name} <span className="text-muted">pid {p.pid} · {p.evidence.map((e) => e.replace(/_/g, " ")).join(", ")}. Check it yourself; Chief will not stop it.</span>
+                    {p.name} <span className="text-muted">pid {p.pid} · {p.evidence.map((e) => e.replace(/_/g, " ")).join(", ")}. Check it yourself; Master Chief will not stop it.</span>
                   </li>
                 ))}
               </ul>
@@ -195,7 +195,7 @@ export function DevScanReportView(props: { report: DevScanReport }) {
         </p>
       )}
       <p className="pt-2 text-[12px] text-muted">
-        Read-only: Chief did not change any project, process, or file. Checked {r.coverage.entries_visited} items; skipped{" "}
+        Read-only: Master Chief did not change any project, process, or file. Checked {r.coverage.entries_visited} items; skipped{" "}
         {r.coverage.excluded_directories_skipped} private folders and {r.coverage.symlinks_skipped} links.
       </p>
     </div>
@@ -261,7 +261,7 @@ export function DevScanPanel(props: {
     <section className="rounded-xl border border-line bg-surface p-4" aria-label="Development scan">
       <h2 className="text-[14px] font-semibold">Development scan</h2>
       <p className="mt-1 text-[12px] text-muted">
-        A read-only check of the development folders you approve. Chief reads folder names, sizes, and Git status. It never opens file
+        A read-only check of the development folders you approve. Master Chief reads folder names, sizes, and Git status. It never opens file
         contents, follows links out of a folder, or changes anything. It runs only when you press the button.
       </p>
 

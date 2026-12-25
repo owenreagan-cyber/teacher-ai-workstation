@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 
-CLEANUP_NOTE = "I left out steps that delete files or empty the Trash; Chief doesn't suggest deleting things as a fix."
+CLEANUP_NOTE = "I left out steps that delete files or empty the Trash; Master Chief doesn't suggest deleting things as a fix."
 CLEANUP_EMPTY = ("I don't suggest deleting files or emptying the Trash as a fix. Ask \"how's my Mac\" "
                  "for free disk space; macOS's own Storage settings show what is using it.")
 
@@ -226,10 +226,10 @@ def scrub_offers(answer: str) -> tuple[str, int]:
 
 # A model can't know the kill switch's state; code states it (agent.Agent.guard).
 # The model's own sentence ("The kill switch is disabled."), not a quoted title that mentions it.
-KILL_SWITCH_CLAIM = re.compile(r"^[\s*_>#-]*(?:(?:yes|no)[,.]?\s+)?(?:the\s+|your\s+|chief'?s\s+)?kill[ -]?switch\b"
+KILL_SWITCH_CLAIM = re.compile(r"^[\s*_>#-]*(?:(?:yes|no)[,.]?\s+)?(?:the\s+|your\s+|(?:master\s+)?chief'?s\s+)?kill[ -]?switch\b"
                                r"[^.\n\"“”]{0,40}?\b(?:is|was|has been|isn'?t|is not|remains)\b", re.IGNORECASE)
 KILL_SWITCH_QUESTION = re.compile(r"\bkill[ -]?switch\b", re.IGNORECASE)
-KILL_SWITCH_STATE = "Kill switch: not set (Chief is running; `cos stop` or the Stop button sets it)."
+KILL_SWITCH_STATE = "Kill switch: not set (Master Chief is running; `cos stop` or the Stop button sets it)."
 
 
 def scrub_kill_switch(answer: str, question: str) -> tuple[str, bool]:

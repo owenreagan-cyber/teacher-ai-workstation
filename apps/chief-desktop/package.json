@@ -1,6 +1,6 @@
 {
   "name": "chief-desktop",
-  "productName": "Chief",
+  "productName": "Master Chief",
   "version": "0.1.0",
   "private": true,
   "description": "Chief of Staff compact desktop shell (client of the local cos CLI)",

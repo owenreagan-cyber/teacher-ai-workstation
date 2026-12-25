@@ -154,7 +154,7 @@ export function ChatPanel(props: Props) {
           {feed.length === 0 && pending === null && (
             <div className="mt-8 space-y-3 text-center">
               <div className="text-[13px] text-muted">
-                Ask Chief anything. Questions that need the web are searched automatically. Conversations stay on this Mac.
+                Ask Master Chief anything. Questions that need the web are searched automatically. Conversations stay on this Mac.
               </div>
               <div className="flex flex-wrap justify-center gap-2">
                 {STARTERS.map((s) => (
@@ -196,8 +196,8 @@ export function ChatPanel(props: Props) {
             ref={inputRef}
             rows={1}
             value={asking ? "" : input}
-            aria-label="Message Chief"
-            placeholder={asking ? "Thinking…" : "Ask Chief…  (Enter to send, Shift-Enter for a new line, ⌘K to come back here)"}
+            aria-label="Message Master Chief"
+            placeholder={asking ? "Thinking…" : "Ask Master Chief…  (Enter to send, Shift-Enter for a new line, ⌘K to come back here)"}
             disabled={asking}
             onChange={(e) => props.onInput(e.target.value)}
             onKeyDown={props.onKeyDown}

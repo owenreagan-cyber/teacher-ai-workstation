@@ -97,7 +97,7 @@ def _tool(registry, gate, name: str, args: dict | None = None) -> dict:
     decision = gate.decide(name, args, subject="home")
     tool = registry.get(name)
     if not decision.allowed or tool is None:
-        raise SourceError("Chief is stopped" if decision.rule == "kill_switch" else f"not allowed ({decision.rule})")
+        raise SourceError("Master Chief is stopped" if decision.rule == "kill_switch" else f"not allowed ({decision.rule})")
     result = run_tool(tool, args, decision, audit=None)
     if "error" in result:
         raise SourceError(str(result["error"])[:200])
@@ -281,13 +281,13 @@ def section_view(name: str, entry: dict | None, now: datetime, *, stopped: bool,
     last = f"last checked {_clock(generated.astimezone(now.tzinfo))}" if generated else None
     if data is None:
         if stopped:
-            status, reason = "unavailable", "Chief is stopped"
+            status, reason = "unavailable", "Master Chief is stopped"
         elif error and not pending:
             status, reason = "unavailable", str(error)
         else:
             status, reason = "updating", "Checking for the first time"
     elif stopped and due:
-        status, reason = "stale", f"Chief is stopped · {last}"
+        status, reason = "stale", f"Master Chief is stopped · {last}"
     elif error and due:
         status, reason = "stale", f"Couldn't refresh: {error} · {last}"
     elif due and pending:

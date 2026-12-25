@@ -20,7 +20,7 @@ const MANIFEST = {
 
 function packagedResources({ manifest = MANIFEST } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "chief-pkg-"));
-  const resources = path.join(root, "Chief.app", "Contents", "Resources");
+  const resources = path.join(root, "Master Chief.app", "Contents", "Resources");
   const runtime = path.join(resources, "runtime");
   fs.mkdirSync(path.join(runtime, "py", "cos"), { recursive: true });
   fs.mkdirSync(path.join(runtime, "py", "cosd"), { recursive: true });
@@ -43,7 +43,7 @@ test("a complete bundled runtime resolves to the bundle", () => {
 
 test("missing runtime directory fails closed instead of using the checkout", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "chief-pkg-"));
-  const resources = path.join(root, "Chief.app", "Contents", "Resources");
+  const resources = path.join(root, "Master Chief.app", "Contents", "Resources");
   fs.mkdirSync(resources, { recursive: true });
   const config = loadDesktopConfig(path.join(resources, "desktop.json"), resources);
   assert.equal(config.runtimeSource, "packaged");

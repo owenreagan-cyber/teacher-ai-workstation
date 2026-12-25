@@ -111,9 +111,9 @@ test("the rail collapses to icons below the breakpoint and in Focus", () => {
   }));
   const wide = rail(false);
   const narrow = rail(true);
-  assert.ok(text(wide).includes("Agents & builds") && text(wide).includes("Ready") && text(wide).includes("Stop Chief"));
+  assert.ok(text(wide).includes("Agents & builds") && text(wide).includes("Ready") && text(wide).includes("Stop Master Chief"));
   assert.ok(!text(narrow).includes("Agents & builds"), "labels hidden when collapsed");
-  for (const name of ["Today", "Chat", "Agents &amp; builds", "Mac", "Files (later)", "Settings", "Stop Chief"]) {
+  for (const name of ["Today", "Chat", "Agents &amp; builds", "Mac", "Files (later)", "Settings", "Stop Master Chief"]) {
     assert.ok(narrow.includes(`aria-label="${name}"`), name);
   }
   assert.match(narrow, /data-collapsed="true"/);
@@ -128,7 +128,7 @@ test("an empty chat shows the starter buttons", () => {
   }));
   for (const s of ["Summarize today", "Diagnose my Mac", "What needs me?"]) assert.ok(text(html).includes(s), s);
   assert.match(html, /max-w-\[780px\]/);
-  assert.match(html, /aria-label="Message Chief"/);
+  assert.match(html, /aria-label="Message Master Chief"/);
 });
 
 test("keyboard: ⌘1–⌘5 pages, ⌘\\ Hide, ⌘K input, Esc hides the window", () => {

@@ -20,6 +20,7 @@ Fixture directory layout (all synthetic):
   weather.json     an Open-Meteo forecast response
   mac.json         mac.status result fields (battery_pct, memory_free_pct, ...)
   storage.json     storage.measure result fields (disk_free_pct, swap_used_gb, ...); level is derived
+  mail.json        mail.unread script output ({"status":"ok","items":[{sender,subject,received,flagged}]}); needs mail_enabled
   calendar.json    EventKit helper output: {"status": "ok", "events": [...]}
   reminders.json   EventKit helper output: {"status": "ok", "reminders": [...]}
   status/<name>.txt  output of the wrapped status command for status.<name>
@@ -44,7 +45,7 @@ from pathlib import Path
 from cos import egress
 from cos.config import Config, ConfigError
 from cos.registry import Registry
-from cos.tools import (ToolContext, build_registry, calendar, reminders, status_scripts, storage, weather,
+from cos.tools import (ToolContext, build_registry, calendar, mail, reminders, status_scripts, storage, weather,
                        web_fetch, web_search)
 from cos.tools.time_tool import fmt_time
 
@@ -192,6 +193,19 @@ def _commute(fixture_dir):
     return read
 
 
+def _mail(ctx, fixture_dir):
+    path = Path(fixture_dir) / "mail.json"
+
+    def read(args):
+        if not ctx.config.mail_enabled:
+            return {"error": mail.OFF_HINT}
+        try:
+            return mail.result_from(json.loads(path.read_text(encoding="utf-8")), ctx.clock())
+        except (OSError, ValueError):
+            return {"error": "fixture mail.json is missing or not readable"}
+    return read
+
+
 def _missing(tool_name):
     return lambda args: {"error": f"{tool_name} has no fixture reader (fixture mode)"}
 
@@ -207,6 +221,8 @@ def _reader(tool, ctx, fixture_dir):
         return _mac(fixture_dir)
     if tool.name == "storage.measure":
         return _storage(fixture_dir)
+    if tool.name == "mail.unread":
+        return _mail(ctx, fixture_dir)
     if tool.name == "calendar.today":
         return _helper(ctx, fixture_dir, "calendar.json", calendar.events_result)
     if tool.name == "reminders.due":

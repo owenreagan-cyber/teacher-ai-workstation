@@ -1,0 +1,5 @@
+{"status": "ok", "items": [
+ {"sender": "Pat Example <pat@example.test>", "subject": "Field trip forms due Friday", "received": "2026-10-01T17:55:00Z", "flagged": false},
+ {"sender": "Office Admin <office@example.test>", "subject": "Fire drill schedule", "received": "2026-10-01T12:10:00Z", "flagged": true},
+ {"sender": "ops@example.test", "subject": "Reminder", "received": "2026-09-30T20:00:00Z", "flagged": false}
+]}

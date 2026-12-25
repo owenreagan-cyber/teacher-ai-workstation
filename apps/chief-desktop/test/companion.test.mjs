@@ -239,7 +239,7 @@ test("tucking works on a second screen and never leaves the screen", () => {
   assert.ok(low.y + low.height <= screen.y + screen.height);
 });
 
-test("coming back from a tuck returns to exactly where the pill was", () => {
+test("coming back from a tuck returns to the remembered spot (kept on screen)", () => {
   const pill = { x: 900, y: 140, ...C.COMPANION_SIZES.pill };
   const tucked = C.transition(pill, "pill", "tab", null, [screen]);
   assert.equal(tucked.bounds.x + tucked.bounds.width, screen.x + screen.width);
@@ -275,5 +275,10 @@ test("the pill offers a tuck button and the tab says its state in words", () => 
 });
 
 test("the pill is wide enough for its status line and four 44 px buttons", () => {
-  assert.ok(C.COMPANION_SIZES.pill.width >= 24 + 12 + 8 * 4 + 44 * 4 + 56);
+  // 24 px dot area + 4 buttons of 44 + 4 gaps of 8 + padding 16 + at least ~100 px of status text.
+  // The old 316 px pill (three buttons) must fail this, so widening it cannot be quietly reverted.
+  const needed = 24 + 4 * 44 + 4 * 8 + 16 + 100;
+  assert.equal(needed, 348);
+  assert.ok(C.COMPANION_SIZES.pill.width >= needed);
+  assert.ok(316 < needed);
 });

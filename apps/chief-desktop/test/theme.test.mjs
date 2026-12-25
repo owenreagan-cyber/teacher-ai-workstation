@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 
 const require = createRequire(import.meta.url);
@@ -373,4 +374,37 @@ test("round 4 A-8: two different themes with the same name can both be kept; pre
   const cool2 = T.parseThemeIntent("cooler", T.PRESETS["warm-dusk"]).theme;
   assert.equal(cool1.name, cool2.name);
   assert.equal(T.sameTheme(cool1, cool2), false);
+});
+
+// ---- Glass cards are slightly see-through, so text is checked on the blended color ----
+
+const hexToRgb = (x) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
+const blend = (front, back, a) => "#" + hexToRgb(front).map((v, i) => Math.round(v * a + hexToRgb(back)[i] * (1 - a)).toString(16).padStart(2, "0")).join("").toUpperCase();
+const mixHex = (a, b, t) => "#" + hexToRgb(a).map((v, i) => Math.round(v + (hexToRgb(b)[i] - v) * t).toString(16).padStart(2, "0")).join("").toUpperCase();
+
+test("the card opacity in the stylesheet is the one the theme checks use", () => {
+  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "renderer", "styles.css"), "utf-8");
+  const m = /\.glass-card \{[^}]*color-mix\(in srgb, var\(--c-surface\) (\d+)%, transparent\)/.exec(css);
+  assert.ok(m, "the glass card rule exists");
+  assert.equal(Number(m[1]) / 100, T.GLASS_OPACITY);
+  assert.ok(T.GLASS_OPACITY >= 0.84, "cards stay mostly opaque so text keeps its contrast");
+  // Tailwind utilities live in a cascade layer; an unlayered .glass-card border would silently beat
+  // border-l-4 / border-l-warn / border-bad. Keep it in the components layer, and keep saturate() out.
+  assert.match(css, /@layer components \{\s*\.glass-card \{/);
+  const rule = /\.glass-card \{[^}]*\}/.exec(css)[0];
+  assert.doesNotMatch(rule, /saturate/);
+});
+
+test("text reads on every card color a glow can produce, in every preset and after validation", () => {
+  const themes = [...Object.values(T.PRESETS), T.validateTheme({ ...T.PRESETS.midnight, glow: "#FFFFFF", glowStrength: 1, accent: "#FFFFFF" }).theme];
+  for (const t of themes) {
+    for (let i = 0; i <= 10; i++) {
+      for (const behind of [mixHex(t.bg, t.glow, (t.glowStrength * i) / 10), mixHex(t.bg, t.accent, (t.glowStrength * 0.45 * i) / 10)]) {
+        const card = blend(t.surface, behind, T.GLASS_OPACITY);
+        assert.ok(T.contrast(t.ink, card) >= 4.5, `${t.name} ink on card at glow ${i}`);
+        assert.ok(T.contrast(t.muted, card) >= 4.5, `${t.name} muted on card at glow ${i}`);
+        for (const k of ["good", "bad", "warn"]) assert.ok(T.contrast(t[k], card) >= 4.5, `${t.name} ${k} on card at glow ${i}`);
+      }
+    }
+  }
 });

@@ -206,6 +206,18 @@ function glowSamples(t: Theme): string[] {
   return out;
 }
 
+// Glass cards are the surface at 86% over whatever is behind them (the two page glows, see
+// .glass-card in styles.css), so that blend, not the plain surface, is what card text sits on.
+export const GLASS_OPACITY = 0.86;
+function glassSamples(t: Theme): string[] {
+  const out: string[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const behind = [mix(t.bg, t.glow, (t.glowStrength * i) / 10), mix(t.bg, t.accent, (t.glowStrength * 0.45 * i) / 10)];
+    for (const b of behind) out.push(mix(b, t.surface, GLASS_OPACITY));
+  }
+  return out;
+}
+
 function cleanName(v: unknown, fallback: string): string {
   if (typeof v !== "string") return fallback;
   // Printable characters only: no control or bidi-override characters in a name shown in the UI.
@@ -251,7 +263,7 @@ export function validateTheme(input: Theme): ValidatedTheme {
     return { theme: { ...base, name: `${t.name.slice(0, 18)} (standard colors)`, radius: t.radius, textScale: t.textScale, density: t.density }, fixes: [...fixes, why] };
   };
 
-  const backdrops = [t.surface, ...glowSamples(t)];
+  const backdrops = [t.surface, ...glowSamples(t), ...glassSamples(t)];
   const ink = readableOn(t.ink, backdrops, t.mode, MIN_TEXT_CONTRAST);
   const muted = readableOn(t.muted, backdrops, t.mode, MIN_TEXT_CONTRAST);
   if (ink === null || muted === null) return fallback("Those colors cannot be made readable together, so the standard colors are used.");
@@ -294,7 +306,7 @@ export function validateTheme(input: Theme): ValidatedTheme {
 
 // The checks the Theme panel shows ("Checked before you saw it").
 export function checkTheme(t: Theme): { label: string; ok: boolean }[] {
-  const back = [t.surface, ...glowSamples(t)];
+  const back = [t.surface, ...glowSamples(t), ...glassSamples(t)];
   const textBack = [...back, t.accentSoft, t.warnSoft];
   const minInk = Math.min(...textBack.map((b) => contrast(t.ink, b)));
   const minMuted = Math.min(...textBack.map((b) => contrast(t.muted, b)));

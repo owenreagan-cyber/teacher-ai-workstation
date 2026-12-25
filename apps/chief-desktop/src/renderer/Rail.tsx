@@ -72,17 +72,22 @@ export function Rail({ collapsed, active, dot, stopped, onPage, onKillSwitch }: 
     <nav
       aria-label="Master Chief"
       data-collapsed={collapsed ? "true" : "false"}
-      className={`drag flex h-full shrink-0 flex-col border-r border-line bg-surface pb-3 pt-[44px] ${collapsed ? "w-[60px] px-2" : "w-[208px] px-3"}`}
+      className={`drag glass-card m-3 mr-0 flex h-[calc(100%-1.5rem)] shrink-0 flex-col pb-3 pt-[44px] ${collapsed ? "w-[60px] px-2" : "w-[208px] px-3"}`}
     >
-      <div className={`mb-4 flex items-center gap-2 ${collapsed ? "justify-center" : "px-1"}`}>
-        <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-ink text-bg">
-          <svg viewBox="0 0 18 18" width="16" height="16" fill="currentColor" fillRule="evenodd" focusable="false">
-            <path d={markPath()} />
-          </svg>
-        </span>
-        {!collapsed && <span className="text-[14px] font-semibold">Master Chief</span>}
-        <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[dot.color]}`} role="status" aria-label={dot.label} title={dot.label} />
-        {!collapsed && <span className="truncate text-[12px] text-muted">{dot.label}</span>}
+      <div className={`mb-4 flex ${collapsed ? "flex-col items-center gap-2" : "flex-col gap-1.5 px-1"}`}>
+        <div className="flex items-center gap-2">
+          <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-ink text-bg">
+            <svg viewBox="0 0 18 18" width="16" height="16" fill="currentColor" fillRule="evenodd" focusable="false">
+              <path d={markPath()} />
+            </svg>
+          </span>
+          {!collapsed && <span className="whitespace-nowrap text-[14px] font-semibold">Master Chief</span>}
+        </div>
+        {/* The status gets its own line so the name never wraps and the words never crop. */}
+        <div className={`flex items-center gap-2 ${collapsed ? "justify-center" : "pl-0.5"}`}>
+          <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[dot.color]}`} role="status" aria-label={dot.label} title={dot.label} />
+          {!collapsed && <span className="min-w-0 truncate text-[12px] text-muted">{dot.label}</span>}
+        </div>
       </div>
       <div className="space-y-0.5">
         {RAIL_PAGES.map((p, i) => (

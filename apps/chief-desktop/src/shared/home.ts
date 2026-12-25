@@ -37,7 +37,7 @@ export type WeatherData = {
   sunset: string | null;
   hourly: WeatherHour[];
 };
-export type WeatherHour = { time: string; temp_f: number | null; rain_chance_pct: number | null; conditions: string };
+export type WeatherHour = { time: string; temp_f: number | null; rain_chance_pct: number | null; conditions: string; is_day: boolean | null };
 export type CalendarEvent = {
   title: string;
   course: string | null;
@@ -166,8 +166,9 @@ function weatherDay(v: unknown): WeatherDay | null {
 function weatherHour(v: unknown): WeatherHour | null {
   if (!isObj(v)) return null;
   const time = str(v.time, 12), conditions = str(v.conditions, 60), t = temp(v.temp_f), rain = pct(v.rain_chance_pct);
-  if (time === null || conditions === null || t === undefined || rain === undefined) return null;
-  return { time, temp_f: t, rain_chance_pct: rain, conditions };
+  const isDay = v.is_day === undefined ? null : optBool(v.is_day);
+  if (time === null || conditions === null || t === undefined || rain === undefined || isDay === undefined) return null;
+  return { time, temp_f: t, rain_chance_pct: rain, conditions, is_day: isDay };
 }
 
 export function toWeather(v: unknown): WeatherData | null {

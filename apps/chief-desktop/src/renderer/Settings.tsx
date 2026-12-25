@@ -59,6 +59,7 @@ export function PlaceEditor(props: {
   const [error, setError] = useState<string | null>(null);
 
   const save = async () => {
+    if (looking) return; // one lookup at a time (Enter in the box, or a second click)
     setError(null);
     if (advanced) {
       const p = parsePlace(draft);
@@ -99,6 +100,7 @@ export function PlaceEditor(props: {
             maxLength={10}
             placeholder="27880"
             value={zip}
+            disabled={looking}
             onChange={(e) => setZip(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") void save(); }}
           />

@@ -271,7 +271,8 @@ export function DevScanPanel(props: {
     try {
       const started = await bridge.cosdStart();
       if (!started.ok) return setError(started.error ?? "The engine could not be started.");
-      await bridge.cosdReconnect?.();
+      const back = await bridge.cosdReconnect?.();
+      if (back && !back.ok) return setError("The engine started but Master Chief could not reach it yet. Wait a few seconds and press the button again.");
       setEngineOff(false);
     } catch {
       return setError("The engine could not be started.");

@@ -174,7 +174,8 @@ function shortDay(label: string): string {
 export function WeatherCard({ section, now, initialOpen = false }: { section: Section<WeatherData>; now: Date; initialOpen?: boolean }) {
   const w = section.data;
   const [open, setOpen] = useState(initialOpen);
-  const hasDetails = !!w && (w.hourly.length > 0 || w.sunrise !== null || w.sunset !== null);
+  const hourly = w?.hourly ?? [];
+  const hasDetails = !!w && (hourly.length > 0 || w.sunrise != null || w.sunset != null);
   return (
     <Card title={w?.place ? `Weather · ${w.place}` : "Weather"} extra={<FreshnessLabel section={section} now={now} />}>
       {!w ? (
@@ -186,7 +187,6 @@ export function WeatherCard({ section, now, initialOpen = false }: { section: Se
             className="flex w-full flex-wrap items-center gap-x-8 gap-y-3 rounded-lg text-left"
             aria-expanded={open}
             aria-controls="weather-details"
-            aria-label={`Weather details, ${open ? "shown" : "hidden"}`}
             onClick={() => setOpen(!open)}
           >
             <div className="flex items-center gap-3">
@@ -214,14 +214,14 @@ export function WeatherCard({ section, now, initialOpen = false }: { section: Se
                 <div><dt className="text-muted">Sunrise</dt><dd className="font-mono text-[15px]">{w.sunrise ?? "–"}</dd></div>
                 <div><dt className="text-muted">Sunset</dt><dd className="font-mono text-[15px]">{w.sunset ?? "–"}</dd></div>
               </dl>
-              {w.hourly.length > 0 ? (
+              {hourly.length > 0 ? (
                 <div>
-                  <h3 className="mb-1 text-[12px] font-semibold text-muted">Next {w.hourly.length} hours</h3>
+                  <h3 className="mb-1 text-[12px] font-semibold text-muted">Next {hourly.length} hours</h3>
                   <ol className="flex gap-3 overflow-x-auto pb-1" aria-label="Hourly forecast">
-                    {w.hourly.map((h, i) => (
+                    {hourly.map((h, i) => (
                       <li key={`${i}-${h.time}`} className="flex min-w-[52px] flex-col items-center gap-0.5 text-center">
                         <span className="text-[12px] text-muted">{i === 0 ? "Now" : h.time}</span>
-                        <WeatherIcon conditions={h.conditions} isDay={true} size={22} />
+                        <WeatherIcon conditions={h.conditions} isDay={h.is_day ?? true} size={22} />
                         <span className="font-mono text-[13px]">{deg(h.temp_f)}</span>
                         <span className="font-mono text-[12px] text-muted">{num(h.rain_chance_pct, "%")}</span>
                       </li>

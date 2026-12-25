@@ -26,6 +26,7 @@ test("the bundled table finds Owen's ZIPs, and ZIP+4 works", () => {
   assert.equal(clayton.zip, "27520");
   assert.ok(Math.abs(clayton.latitude - 35.61) < 0.05 && Math.abs(clayton.longitude + 78.48) < 0.05);
   assert.ok(US_ZIP_TABLE.length > 500_000, "the whole table is bundled");
+  assert.ok(zipMain.parseZipTable(US_ZIP_TABLE).size > 33_000, "and nearly every entry parses");
 });
 
 test("bad ZIPs get plain-words errors and nothing is guessed", () => {
@@ -55,6 +56,9 @@ test("placeFromZip builds a place, names it from the ZIP when no name is typed, 
   assert.match(await placeFromZip("Home", "27880", undefined), /not available/);
   assert.match(await placeFromZip("Home", "27880", async () => { throw new Error("boom"); }), /lookup failed/);
   assert.match(await placeFromZip("x".repeat(61), "27880", lookup), /at most 60/);
+  assert.match(await placeFromZip("Home", "27880", async () => undefined), /gave no answer/);
+  assert.equal(await placeFromZip("Home", "27880", async () => ({ ok: false })), "That ZIP could not be found.");
+  assert.equal(zipMain.zipLookupResult(US_ZIP_TABLE, "27880" + " ".repeat(100)).ok, false, "a long string is never a ZIP");
 });
 
 test("the add-a-place form asks for a ZIP first and keeps coordinates under Advanced", () => {
@@ -69,7 +73,7 @@ const weather = (extra = {}) => ({
   place: "Sims, NC", temp_f: 68, feels_like_f: 67, conditions: "partly cloudy", is_day: true, high_f: 74, low_f: 55,
   rain_chance_pct: 20, wind_mph: 7, days: [{ date: "2026-10-01", label: "today", high_f: 74, low_f: 55, rain_chance_pct: 20, conditions: "overcast" }],
   sunrise: "7:13 AM", sunset: "6:58 PM",
-  hourly: [{ time: "2 PM", temp_f: 68, rain_chance_pct: 5, conditions: "clear" }, { time: "3 PM", temp_f: 69, rain_chance_pct: 10, conditions: "clear" }],
+  hourly: [{ time: "2 PM", temp_f: 68, rain_chance_pct: 5, conditions: "clear", is_day: true }, { time: "3 PM", temp_f: 69, rain_chance_pct: 10, conditions: "clear", is_day: false }],
   ...extra,
 });
 
@@ -77,6 +81,9 @@ test("weather details are optional extras: present, absent or damaged never hide
   const ok = toWeather(weather());
   assert.equal(ok.hourly.length, 2);
   assert.equal(ok.sunrise, "7:13 AM");
+  assert.deepEqual(ok.hourly.map((x) => x.is_day), [true, false]);
+  assert.equal(toWeather(weather({ hourly: [{ time: "2 PM", temp_f: 68, rain_chance_pct: 5, conditions: "clear" }] })).hourly[0].is_day, null, "an older cos without is_day");
+  assert.deepEqual(toWeather(weather({ hourly: [{ time: "2 PM", temp_f: 68, rain_chance_pct: 5, conditions: "clear", is_day: "yes" }] })).hourly, [], "a damaged flag drops the extras only");
   const older = toWeather(weather({ hourly: undefined, sunrise: undefined, sunset: undefined }));
   assert.deepEqual([older.hourly, older.sunrise, older.sunset], [[], null, null]);
   const damaged = toWeather(weather({ hourly: [{ time: "2 PM", temp_f: "hot", conditions: "x" }] }));
@@ -99,6 +106,9 @@ test("clicking the weather card opens the hourly view, sun times, wind and daily
   }
   assert.match(open, /aria-expanded="true"/);
   assert.match(open, /aria-label="Hourly forecast"/);
+  assert.ok(!/aria-label="Weather details/.test(open), "the visible text names the button");
+  const noHourly = { ...toWeather(weather()), hourly: undefined, sunrise: undefined, sunset: undefined };
+  assert.doesNotThrow(() => renderToStaticMarkup(h(WeatherCard, { section: section(noHourly), now, initialOpen: true })), "data not made by toWeather still renders");
 });
 
 test("an older Master Chief with no details says so instead of showing an empty panel", () => {

@@ -522,6 +522,7 @@ function registerIpc(): void {
   handle("chief:task-history", (taskId) => runtime.taskHistory(validateTaskId(taskId)));
   handle("chief:queue", () => runtime.queueSnapshot());
   // Development scan (V0). Input is one boolean or a task id; the main process owns roots and kind.
+  // ZIP lookup: the argument is checked in zipLookupResult (a short string of five digits, or ZIP+4).
   handle("chief:zip-lookup", (zip) => zipLookupResult(US_ZIP_TABLE, zip));
   handle("chief:devscan-last", () => devScan.last());
   handle("chief:devscan-roots", () => devScan.roots());

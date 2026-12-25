@@ -113,8 +113,8 @@ def weather_data(result: dict) -> dict:
             "rain_chance_pct": result.get("rain_chance_pct"), "wind_mph": result.get("wind_mph"), "days": days,
             # Details shown when the card is opened: sunrise and sunset, and the next hours.
             "sunrise": result.get("sunrise"), "sunset": result.get("sunset"),
-            "hourly": [{k: h.get(k) for k in ("time", "temp_f", "rain_chance_pct", "conditions")}
-                       for h in result.get("hourly", []) if isinstance(h, dict)][:12]}
+            "hourly": [{k: h.get(k) for k in ("time", "temp_f", "rain_chance_pct", "conditions", "is_day")}
+                       for h in (result.get("hourly") or [])[:12] if isinstance(h, dict)]}
 
 
 def commute_data(result: dict) -> dict:

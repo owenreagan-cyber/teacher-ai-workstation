@@ -20,7 +20,7 @@ export function parseZipTable(table: string): Map<string, ZipPoint> {
 
 /** Five digits, or ZIP+4 (the extra four digits are ignored). Anything else is not a ZIP. */
 export function normalizeZip(input: unknown): string | null {
-  if (typeof input !== "string") return null;
+  if (typeof input !== "string" || input.length > 32) return null;
   const m = /^\s*(\d{5})(?:-\d{4})?\s*$/.exec(input);
   return m ? m[1] : null;
 }

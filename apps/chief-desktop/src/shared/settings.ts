@@ -87,7 +87,8 @@ export async function placeFromZip(
   } catch {
     return "The ZIP lookup failed. Try again, or use Advanced to type coordinates.";
   }
-  if (!found.ok) return found.error;
+  if (!found || typeof found !== "object") return "The ZIP lookup gave no answer. Try again, or use Advanced to type coordinates.";
+  if (!found.ok) return typeof found.error === "string" && found.error ? found.error : "That ZIP could not be found.";
   return parsePlace({ name: name.trim() || `ZIP ${found.zip}`, latitude: String(found.latitude), longitude: String(found.longitude) });
 }
 

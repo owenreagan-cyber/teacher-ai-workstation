@@ -213,6 +213,13 @@ class EventKitToolTests(StateDirTest):
         self.assertIn("cos-m1-live-checks", out["error"])
         self.assertIn("System Settings", out["error"])
 
+    def test_undetermined_access_is_not_told_to_open_settings(self):
+        data = json.dumps({"status": "not_determined", "message": "no answer yet"})
+        out = calendar.today(self.ctx({("events", "--days", "1"): data}), {})
+        self.assertIn("not_determined", out["error"])
+        self.assertNotIn("System Settings", out["error"])
+        self.assertIn("cos-m1-live-checks", out["error"])
+
     def test_wrong_launch_refusal_is_reported(self):
         data = json.dumps({"status": "wrong_launch", "message": "launched as a child of pid 686"})
         out = calendar.today(self.ctx({("events", "--days", "1"): data}), {})

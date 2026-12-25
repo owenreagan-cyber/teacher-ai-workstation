@@ -92,9 +92,12 @@ def call_helper(ctx, argv: list[str], timeout: float = 15) -> dict:
     status = data.get("status")
     if status == "wrong_launch":
         raise HelperError(f"EventKit helper refused: {data.get('message', 'wrong launch')}")
-    if status != "ok":
-        raise HelperError(f"EventKit access {status or 'unknown'}: open System Settings, Privacy & Security, "
+    if status in ("denied", "restricted"):
+        raise HelperError(f"EventKit access {status}: open System Settings, Privacy & Security, "
                           "Calendars and Reminders, and allow the helper (docs/cos-m1-live-checks.md)")
+    if status != "ok":
+        raise HelperError(f"EventKit access {status or 'unknown'}: grant access on the first "
+                          "live run (docs/cos-m1-live-checks.md)")
     return data
 
 

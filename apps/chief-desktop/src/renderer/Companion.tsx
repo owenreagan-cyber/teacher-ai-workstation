@@ -278,12 +278,15 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
   // A state change that failed must say so, not silently do nothing. The notice replaces the status words for a few seconds.
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
   const viewRef = useRef<CompanionState>("pill");
   const seq = useRef(0);
   const go = useCallback(
     (next: CompanionState) => {
       const before = viewRef.current;
       const mine = ++seq.current;
+      clearTimeout(noticeTimer.current); // a new attempt drops an old failure message
+      setNotice(null);
       viewRef.current = next;
       setView(next);
       bridge

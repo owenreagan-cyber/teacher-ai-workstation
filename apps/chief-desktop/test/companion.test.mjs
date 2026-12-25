@@ -23,7 +23,7 @@ const screen = { x: 0, y: 25, width: 1440, height: 875 };
 const second = { x: 1440, y: 0, width: 1920, height: 1080 };
 
 test("state names are checked", () => {
-  for (const s of ["pill", "peek", "chat"]) assert.equal(C.isCompanionState(s), true);
+  for (const s of ["pill", "peek", "chat", "tab"]) assert.equal(C.isCompanionState(s), true);
   for (const bad of ["", "PILL", "full", null, 5, undefined, {}]) assert.equal(C.isCompanionState(bad), false);
 });
 
@@ -35,7 +35,7 @@ test("first launch puts the pill at the top right, under the menu bar", () => {
 });
 
 test("growing keeps the top-right corner and stays on screen", () => {
-  const pill = { x: 1100, y: 40, ...C.COMPANION_SIZES.pill };
+  const pill = { x: 1000, y: 40, ...C.COMPANION_SIZES.pill };
   const chat = C.resizeAnchored(pill, "chat", [screen]);
   assert.equal(chat.x + chat.width, pill.x + pill.width, "right edge fixed");
   assert.equal(chat.y, pill.y);
@@ -107,19 +107,20 @@ const views = () => ({
   pill: renderToStaticMarkup(h(V.PillView, { label: "2 need you", dot: "bg-warn", onState: noop })),
   peek: renderToStaticMarkup(h(V.PeekView, { label: "2 need you", dot: "bg-warn", needs: [need(1), need(2), need(3), need(4)], onState: noop, onOpenMain: noop })),
   chat: renderToStaticMarkup(h(V.QuickChatView, chatProps)),
+  tab: renderToStaticMarkup(h(V.TabView, { label: "2 need you", dot: "bg-warn", count: 2, onState: noop })),
 });
 
-test("every button and field in all three views is at least 44 px", () => {
+test("every button and field in all four views is at least 44 px", () => {
   for (const [name, html] of Object.entries(views())) {
     const controls = html.match(/<(button|input)\b[^>]*>/g) ?? [];
-    assert.ok(controls.length >= 2, name);
+    assert.ok(controls.length >= (name === "tab" ? 1 : 2), name);
     for (const c of controls) assert.match(c, /min-h-\[44px\]/, `${name}: ${c}`);
   }
 });
 
 test("icon-only buttons have names, and the voice button says it is not ready", () => {
-  const { pill, peek, chat } = views();
-  for (const html of [pill, peek, chat]) {
+  const { pill, peek, chat, tab } = views();
+  for (const html of [pill, peek, chat, tab]) {
     for (const b of html.match(/<button\b[^>]*>(?:(?!<\/button>).)*<\/button>/g) ?? []) {
       const text = b.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, "").trim();
       assert.ok(text.length > 0 || /aria-label="[^"]+"/.test(b), `unnamed button: ${b.slice(0, 80)}`);
@@ -216,4 +217,63 @@ test("a quick-chat send never throws and never loses the question", async () => 
   const threw = await V.quickAsk({ ask: async () => { throw new Error("untrusted sender"); }, history: async () => ({ ok: true, turns: [] }) }, "x");
   assert.equal(threw.ok, false);
   assert.match(threw.error, /back in the box/);
+});
+
+// ---- Tucking to the screen edge ----
+const tabSize = C.COMPANION_SIZES.tab;
+
+test("tucking snaps to the nearer side of the screen it is on, at the same height", () => {
+  const right = C.tabBounds({ x: 1000, y: 120, ...C.COMPANION_SIZES.pill }, [screen]);
+  assert.equal(right.x + right.width, screen.x + screen.width, "flush right");
+  assert.equal(right.y, 120);
+  assert.deepEqual({ w: right.width, h: right.height }, { w: tabSize.width, h: tabSize.height });
+  const left = C.tabBounds({ x: 40, y: 300, ...C.COMPANION_SIZES.pill }, [screen]);
+  assert.equal(left.x, screen.x, "flush left");
+  assert.equal(left.y, 300);
+});
+
+test("tucking works on a second screen and never leaves the screen", () => {
+  const onSecond = C.tabBounds({ x: 3000, y: 50, ...C.COMPANION_SIZES.pill }, [screen, second]);
+  assert.equal(onSecond.x + onSecond.width, second.x + second.width);
+  const low = C.tabBounds({ x: 1000, y: 2000, ...C.COMPANION_SIZES.pill }, [screen]);
+  assert.ok(low.y + low.height <= screen.y + screen.height);
+});
+
+test("coming back from a tuck returns to exactly where the pill was", () => {
+  const pill = { x: 900, y: 140, ...C.COMPANION_SIZES.pill };
+  const tucked = C.transition(pill, "pill", "tab", null, [screen]);
+  assert.equal(tucked.bounds.x + tucked.bounds.width, screen.x + screen.width);
+  assert.deepEqual(tucked.remembered, pill);
+  const back = C.transition(tucked.bounds, "tab", "pill", tucked.remembered, [screen]);
+  assert.deepEqual(back.bounds, pill);
+  assert.equal(back.remembered, null);
+  // tucking again from the tab does not forget the first spot
+  assert.deepEqual(C.transition(tucked.bounds, "tab", "tab", tucked.remembered, [screen]).remembered, pill);
+});
+
+test("opening from a tab with nothing remembered still lands on screen, growing from the edge", () => {
+  const tab = { x: 0, y: 200, ...tabSize };
+  const pill = C.transition(tab, "tab", "pill", null, [screen]);
+  assert.ok(pill.bounds.x >= screen.x && pill.bounds.x + pill.bounds.width <= screen.x + screen.width);
+  assert.deepEqual({ w: pill.bounds.width, h: pill.bounds.height }, { w: C.COMPANION_SIZES.pill.width, h: C.COMPANION_SIZES.pill.height });
+});
+
+test("the other state changes behave as before (top-right corner stays put)", () => {
+  const pill = { x: 1000, y: 40, ...C.COMPANION_SIZES.pill };
+  const chat = C.transition(pill, "pill", "chat", null, [screen]);
+  assert.equal(chat.bounds.x + chat.bounds.width, pill.x + pill.width);
+  assert.equal(chat.remembered, null);
+});
+
+test("the pill offers a tuck button and the tab says its state in words", () => {
+  const { pill, tab } = views();
+  assert.match(pill, /aria-label="Tuck to the screen edge"/);
+  assert.match(tab, /Master Chief, 2 need you\. Open the pill/);
+  assert.match(tab, />2</, "the count is a number, not only a color");
+  assert.doesNotMatch(tab, /class="drag /, "the tab is a click target, not a drag handle");
+  assert.doesNotMatch(renderToStaticMarkup(h(V.TabView, { label: "All quiet", dot: "bg-good", count: 0, onState: noop })), />0</);
+});
+
+test("the pill is wide enough for its status line and four 44 px buttons", () => {
+  assert.ok(C.COMPANION_SIZES.pill.width >= 24 + 12 + 8 * 4 + 44 * 4 + 56);
 });

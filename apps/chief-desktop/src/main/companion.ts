@@ -2,12 +2,13 @@ import path from "node:path";
 
 import { app, BrowserWindow, screen, type WebContents } from "electron";
 
-import { type CompanionState, clampToAreas, COMPANION_SIZES, placePill, type Rect, resizeAnchored } from "../shared/companion.js";
+import { type CompanionState, clampToAreas, COMPANION_SIZES, placePill, type Rect, transition } from "../shared/companion.js";
 import { loadCompanion, saveCompanion } from "./companion-store.js";
 import { APP_URL } from "./security.js";
 
 let pill: BrowserWindow | null = null;
 let state: CompanionState = "pill";
+let remembered: Rect | null = null; // where the window was before it was tucked to an edge
 
 const areas = (): Rect[] => screen.getAllDisplays().map((d) => d.workArea);
 
@@ -53,7 +54,7 @@ export function createCompanion(devUrl: string | null): BrowserWindow {
   win.on("move", () => {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      if (win.isDestroyed()) return;
+      if (win.isDestroyed() || state === "tab") return; // a tucked tab is not a place to remember
       const b = win.getBounds();
       // The pill's top-right corner is the anchor, so remember where the pill itself would sit.
       const s = COMPANION_SIZES.pill;
@@ -73,8 +74,10 @@ export function createCompanion(devUrl: string | null): BrowserWindow {
 
 export function setCompanionState(next: CompanionState): CompanionState {
   if (!pill || pill.isDestroyed()) throw new Error("no companion window");
+  const t = transition(pill.getBounds(), state, next, remembered, areas());
   state = next;
-  pill.setBounds(resizeAnchored(pill.getBounds(), next, areas()), false);
+  remembered = t.remembered;
+  pill.setBounds(t.bounds, false);
   // A chat needs the keyboard; the pill and the peek never take focus.
   if (next === "chat") pill.focus();
   return state;

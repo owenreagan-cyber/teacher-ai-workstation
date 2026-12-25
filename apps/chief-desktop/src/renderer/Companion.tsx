@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { CompanionState } from "../shared/companion";
+import { SHIELD, STAR } from "../shared/trayShape";
 import type { NeedItem } from "../shared/home";
 import type { ChiefBridge, ErrorKind, StatusResult, Turn } from "../shared/types";
 import { errorMessage } from "./messages";
@@ -26,7 +27,12 @@ const ICON = {
   up: "M6 15l6-6 6 6",
   chat: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z",
   open: "M14 4h6v6M10 14L20 4M20 14v6H4V4h6",
+  tuck: "M10 6l6 6-6 6M20 5v14", // a chevron toward a bar: tuck to the screen edge
 };
+
+// The shield mark (same shape as the app and menu bar icon): outer shield, star cut out.
+const ring = (pts: readonly (readonly [number, number])[]) => `M${pts.map(([x, y]) => `${x} ${y}`).join("L")}Z`;
+const MARK = ring(SHIELD) + ring(STAR);
 
 // The pill's list of needs from a home reply. null means "could not read it", never "nothing":
 // only a current section may say the list is empty; a stale or unavailable one is "unknown"
@@ -88,13 +94,38 @@ export function PillView({ label, dot, onState }: Pick<ViewProps, "label" | "dot
       <button type="button" className={BTN} disabled aria-label="Voice, coming later" title="Voice comes later">
         <Icon d={ICON.mic} />
       </button>
-      <button type="button" className={BTN} aria-label="Peek: what needs you" aria-expanded="false" onClick={() => onState("peek")}>
+      <button type="button" className={BTN} aria-label="Peek: what needs you" title="Peek: what needs you" aria-expanded="false" onClick={() => onState("peek")}>
         <Icon d={ICON.down} />
       </button>
-      <button type="button" className={BTN} aria-label="Open quick chat" onClick={() => onState("chat")}>
+      <button type="button" className={BTN} aria-label="Open quick chat" title="Quick chat" onClick={() => onState("chat")}>
         <Icon d={ICON.chat} />
       </button>
+      <button type="button" className={BTN} aria-label="Tuck to the screen edge" title="Tuck to the screen edge" onClick={() => onState("tab")}>
+        <Icon d={ICON.tuck} />
+      </button>
     </div>
+  );
+}
+
+// The tucked state: a slim tab against the screen edge. One click brings the pill back where it was. It says
+// its state in words for screen readers and shows the count as a number, never by color alone.
+export function TabView({ label, dot, count, onState }: { label: string; dot: string; count: number | null; onState(next: CompanionState): void }) {
+  return (
+    <button
+      type="button"
+      className="no-drag flex h-full min-h-[44px] w-full min-w-[44px] flex-col items-center justify-center gap-1 text-ink hover:bg-accent-soft"
+      aria-label={`Master Chief, ${label}. Open the pill`}
+      title={`Master Chief: ${label}. Click to open.`}
+      onClick={() => onState("pill")}
+    >
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor" fillRule="evenodd">
+        <path d={MARK} />
+      </svg>
+      <span className="flex items-center gap-1">
+        <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${dot}`} />
+        {count !== null && count > 0 && <span className="text-[12px] font-semibold leading-none">{count}</span>}
+      </span>
+    </button>
   );
 }
 
@@ -104,7 +135,7 @@ export function PeekView({ label, dot, needs, onState, onOpenMain }: ViewProps) 
       <div className="drag flex items-center gap-2 px-3 pt-2">
         <span aria-hidden="true" className={`h-3 w-3 shrink-0 rounded-full ${dot}`} />
         <span role="status" className="min-w-0 flex-1 truncate font-medium text-ink">{label}</span>
-        <button type="button" className={BTN} aria-label="Collapse to the pill" aria-expanded="true" onClick={() => onState("pill")}>
+        <button type="button" className={BTN} aria-label="Collapse to the pill" title="Back to the pill" aria-expanded="true" onClick={() => onState("pill")}>
           <Icon d={ICON.up} />
         </button>
       </div>
@@ -153,7 +184,7 @@ export function QuickChatView(p: ChatViewProps) {
         <button type="button" className={BTN} aria-label="Open the full Master Chief window" title="Open Master Chief" onClick={p.onOpenMain}>
           <Icon d={ICON.open} />
         </button>
-        <button type="button" className={BTN} aria-label="Collapse to the pill" onClick={() => p.onState("pill")}>
+        <button type="button" className={BTN} aria-label="Collapse to the pill" title="Back to the pill" onClick={() => p.onState("pill")}>
           <Icon d={ICON.up} />
         </button>
       </div>
@@ -275,7 +306,7 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && view !== "pill") go("pill");
+      if (e.key === "Escape" && (view === "peek" || view === "chat")) go("pill");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -309,6 +340,7 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
   return (
     <div className={`companion-shell h-screen w-screen overflow-hidden ${theme.loaded ? "" : "invisible"}`}>
       {view === "pill" && <PillView label={label} dot={dot} onState={go} />}
+      {view === "tab" && <TabView label={label} dot={dot} count={count} onState={go} />}
       {view === "peek" && <PeekView {...common} />}
       {view === "chat" && (
         <QuickChatView turns={turns} pending={pending} error={error} input={input} asking={asking} inputRef={inputRef} onInput={setInput} onSend={() => void send()} onState={go} onOpenMain={common.onOpenMain} />

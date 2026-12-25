@@ -87,8 +87,20 @@ body {
 /* The Glass glow: painted on the app root (which has the opaque background), off until a theme sets
    --glow-strength so the default look is unchanged. */
 .chief-glow {
-  background-image: radial-gradient(900px 520px at 88% -8%, color-mix(in srgb, var(--c-glow, transparent) calc(var(--glow-strength, 0) * 100%), transparent), transparent);
+  background-image:
+    radial-gradient(900px 520px at 88% -8%, color-mix(in srgb, var(--c-glow, transparent) calc(var(--glow-strength, 0) * 100%), transparent), transparent),
+    radial-gradient(760px 520px at 4% 108%, color-mix(in srgb, var(--c-accent, transparent) calc(var(--glow-strength, 0) * 45%), transparent), transparent);
   background-repeat: no-repeat;
+}
+
+/* Glass: a frosted, slightly see-through panel. The surface stays at least 84% opaque so the text
+   contrast the theme checks promise still holds over any glow behind it. */
+.glass-card {
+  background: color-mix(in srgb, var(--c-surface) 86%, transparent);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-card, 18px);
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: 0 10px 30px -14px rgb(0 0 0 / 0.35);
 }
 
 .drag {

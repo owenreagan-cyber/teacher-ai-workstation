@@ -35,7 +35,7 @@ const num = (v: number | null, unit = "") => (v === null ? "–" : `${v}${unit}`
 export function Card(props: { title: string; extra?: React.ReactNode; children: React.ReactNode; className?: string; labelledBy?: string }) {
   const id = props.labelledBy ?? `card-${props.title.toLowerCase().replace(/\W+/g, "-")}`;
   return (
-    <section aria-labelledby={id} className={`rounded-xl border border-line bg-surface p-4 ${props.className ?? ""}`}>
+    <section aria-labelledby={id} className={`glass-card h-full p-4 ${props.className ?? ""}`}>
       <div className="mb-3 flex items-baseline gap-2">
         <h2 id={id} className="text-[13px] font-semibold">{props.title}</h2>
         <div className="flex-1" />
@@ -109,8 +109,8 @@ export function NeedsCards({ section, onAction }: { section: Section<{ items: Ne
   const unavailable = section.data === null;
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
-        <section aria-labelledby="needs-decision" className="rounded-xl border border-line border-l-4 border-l-warn bg-surface p-4">
+      <div className="grid grid-cols-1 items-start gap-4 @xl:grid-cols-2">
+        <section aria-labelledby="needs-decision" className="glass-card border-l-4 border-l-warn p-4">
           <div className="mb-1 flex items-center gap-2">
             <h2 id="needs-decision" className="text-[13px] font-semibold text-warn">Needs your decision</h2>
             <Count n={decisionCount} tone="warn" />
@@ -377,7 +377,7 @@ type TodayProps = {
 export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: TodayProps) {
   const snap = home.state === "ready" ? home.snap : null;
   return (
-    <div className="@container mx-auto max-w-[1100px] space-y-4 p-6">
+    <div className="@container mx-auto max-w-[1280px] space-y-4 p-6">
       <header className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-[22px] font-semibold">{greetingFor(now)}</h1>
@@ -407,26 +407,25 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
 
       {home.state === "loading" && <div className="text-[13px] text-muted">Loading today…</div>}
       {home.state === "error" && (
-        <div className="flex items-center gap-3 rounded-xl border border-line bg-surface p-4 text-[13px]">
+        <div className="flex items-center gap-3 glass-card p-4 text-[13px]">
           <span className="text-muted">{home.text}</span>
           <button type="button" onClick={onRetry} className="text-[13px] font-medium text-accent hover:underline">Retry</button>
         </div>
       )}
       {snap?.stopped && (
-        <div className="rounded-xl border border-bad/40 bg-surface p-3 text-[13px] text-bad">Master Chief is stopped. Nothing refreshes until you resume.</div>
+        <div className="glass-card border-bad/40 p-3 text-[13px] text-bad">Master Chief is stopped. Nothing refreshes until you resume.</div>
       )}
 
       {snap && (
         <>
           <NeedsCards section={snap.needs} onAction={onAction} />
-          <WeatherCard section={snap.weather} now={now} />
-          <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
-            <CalendarCard calendar={snap.calendar} reminders={snap.reminders} now={now} />
-            <MacCard section={snap.mac} history={snap.mac_history} now={now} />
-          </div>
-          <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
-            <AgentsCard />
-            <BuildsCard section={snap.builds} now={now} />
+          {/* The bento: tiles of different sizes. One column when narrow, four when the window is wide. */}
+          <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-4" data-bento="today">
+            <div className="@5xl:col-span-2"><CalendarCard calendar={snap.calendar} reminders={snap.reminders} now={now} /></div>
+            <div className="@5xl:col-span-2"><WeatherCard section={snap.weather} now={now} /></div>
+            <div className="@5xl:col-span-2"><BuildsCard section={snap.builds} now={now} /></div>
+            <div className="@5xl:col-span-2"><MacCard section={snap.mac} history={snap.mac_history} now={now} /></div>
+            <div className="@5xl:col-span-2"><AgentsCard /></div>
           </div>
         </>
       )}

@@ -309,7 +309,7 @@ export function App() {
     <div className={`chief-glow flex h-full bg-bg text-ink ${theme.loaded ? "" : "invisible"}`}>
       <Rail collapsed={collapsed} active={activePage} dot={dot} stopped={stopped} onPage={goTo} onKillSwitch={() => void toggleKillSwitch()} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="drag relative flex min-h-[56px] shrink-0 items-center justify-end gap-2 border-b border-line px-4">
+        <header className="drag relative flex min-h-[56px] shrink-0 items-center justify-end gap-2 px-4">
           <ModeSwitch mode={theme.preview?.theme.mode ?? theme.state.active?.mode ?? null} onMode={theme.setMode} />
           <button
             type="button"

@@ -52,11 +52,22 @@ test("commute reaches the card with its numbers; absent or damaged never breaks 
   assert.equal(snap.commute.status, "unavailable");
   assert.equal(snap.commute.data, null);
   assert.equal(snap.weather.status, "current");
+  const frac = structuredClone(SNAPSHOT);
+  frac.commute.data.delay_minutes = 3.5;
+  frac.commute.data.arrive_by = "7:30 AM EDT, give or take, because the road is long and winding";
+  const fc = toHomeSnapshot(frac).commute.data;
+  assert.deepEqual([fc.minutes, fc.delay_minutes, fc.arrive_by], [42, 4, null]);
+  const envelope = structuredClone(SNAPSHOT);
+  envelope.commute = "oops";
+  assert.equal(toHomeSnapshot(envelope).commute.status, "unavailable");
   const off = structuredClone(SNAPSHOT);
   off.commute.data = { ...off.commute.data, active: false, note: "Not a school commute time https://example.com", minutes: null };
   const quiet = toHomeSnapshot(off).commute.data;
   assert.equal(quiet.active, false);
   assert.equal(quiet.note.includes("https"), false);
+  const unknownWay = structuredClone(SNAPSHOT);
+  unknownWay.commute.data.outbound = null;
+  assert.equal(toHomeSnapshot(unknownWay).commute.data.outbound, null);
 });
 
 test("argv: --cached only for the first paint", () => {

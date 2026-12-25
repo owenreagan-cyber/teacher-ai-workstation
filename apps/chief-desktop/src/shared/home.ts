@@ -191,8 +191,10 @@ const optNum = (v: unknown, lo: number, hi: number): number | null | undefined =
 
 export function toCommute(v: unknown): CommuteData | null {
   if (!isObj(v)) return null;
-  const strs = { source: optStr(v.source, 30), note: optStr(v.note, 160), from: optStr(v.from, 60), to: optStr(v.to, 60), leave_by: optStr(v.leave_by, 20), arrive_by: optStr(v.arrive_by, 20) };
-  const mins = { minutes: optInt(v.minutes, 0, 1440), typical_minutes: optInt(v.typical_minutes, 0, 1440), delay_minutes: optInt(v.delay_minutes, -1440, 1440) };
+  // arrive_by is not shown, so a odd value there never blanks the card; minutes may arrive fractional.
+  const strs = { source: optStr(v.source, 30), note: optStr(v.note, 160), from: optStr(v.from, 60), to: optStr(v.to, 60), leave_by: optStr(v.leave_by, 20), arrive_by: optStr(v.arrive_by, 20) ?? null };
+  const whole = (x: unknown, lo: number, hi: number) => { const n = optNum(x, lo, hi); return n === null || n === undefined ? n : Math.round(n); };
+  const mins = { minutes: whole(v.minutes, 0, 1440), typical_minutes: whole(v.typical_minutes, 0, 1440), delay_minutes: whole(v.delay_minutes, -1440, 1440) };
   const miles = optNum(v.distance_miles, 0, 2000), outbound = optBool(v.outbound);
   if (Object.values(strs).some((x) => x === undefined) || Object.values(mins).some((x) => x === undefined)) return null;
   if (miles === undefined || outbound === undefined || typeof v.active !== "boolean") return null;
@@ -302,7 +304,8 @@ export function toHomeSnapshot(v: unknown): Omit<HomeSnapshot, "mac_history"> | 
   const reminders = section(v.reminders, toReminders), mac = section(v.mac, toMac), needs = section(v.needs, toNeeds);
   const builds = section(v.builds, toBuilds), agents = section(v.agents, toAgents);
   // Optional: an older Master Chief has no commute section; a malformed one is hidden, never fatal.
-  const commute = v.commute === undefined ? null : section(v.commute, toCommute);
+  // A present but malformed commute envelope shows an unavailable card rather than vanishing.
+  const commute = v.commute === undefined ? null : section(v.commute, toCommute) ?? { status: "unavailable" as const, generated_at: null, interval_s: 900, reason: "Master Chief returned data it couldn't show", data: null };
   if (!weather || !calendar || !reminders || !mac || !needs || !builds || !agents) return null;
   return { generated_at: generated, greeting, date, place, stopped: v.stopped, weather, commute, calendar, reminders, mac, needs, builds, agents };
 }

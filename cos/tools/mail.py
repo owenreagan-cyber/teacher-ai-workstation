@@ -28,7 +28,8 @@ SENDER_CAP = 60
 SCRIPT_CAP = 100  # the script stops collecting here, so a flooded inbox cannot overflow the output limit
 CLOCK_SKEW = timedelta(minutes=5)
 KEYWORDS = ("mail", "email", "emails", "inbox", "unread", "message from", "messages")
-OFF_HINT = "mail is off: turn on Mail in Settings (Master Chief reads headers only, on this Mac)"
+OFF_HINT = ("mail is off: turn it on by running  cos config set mail_enabled true  in Terminal "
+            "(Master Chief reads headers only, on this Mac)")
 PERMISSION_HINT = ("Master Chief is not allowed to read Mail: open System Settings, Privacy & Security, "
                    "Automation, and allow Master Chief to control Mail")
 
@@ -41,8 +42,9 @@ else {
   var senders = msgs.sender(), subjects = msgs.subject(), dates = msgs.dateReceived(), flags = msgs.flaggedStatus();
   var cutoff = new Date().getTime() - %d * 3600 * 1000, out = [];
   for (var i = 0; i < subjects.length && out.length < %d; i++) {
-    var t = dates[i].getTime();
-    if (t >= cutoff) out.push({sender: String(senders[i]), subject: String(subjects[i]), received: dates[i].toISOString(), flagged: !!flags[i]});
+    var d = dates[i];
+    var t = (d instanceof Date) ? d.getTime() : NaN;
+    if (t >= cutoff) out.push({sender: String(senders[i]), subject: String(subjects[i]), received: d.toISOString(), flagged: !!flags[i]});
   }
   JSON.stringify({status: "ok", items: out});
 }
@@ -67,7 +69,7 @@ def normalize(items: list, now: datetime) -> list[dict]:
         if not isinstance(raw, dict):
             continue
         try:
-            got = datetime.fromisoformat(str(raw.get("received")).replace("Z", "+00:00")).astimezone()
+            got = datetime.fromisoformat(str(raw.get("received")).replace("Z", "+00:00")).astimezone(now.tzinfo)
         except ValueError:
             continue
         if now - got > timedelta(hours=WINDOW_HOURS) + CLOCK_SKEW or got > now + CLOCK_SKEW:
@@ -122,7 +124,7 @@ def tools(ctx):
     return [Tool(
         name="mail.unread",
         description="Recent unread mail from the Mail app: sender names and subjects only, never the "
-                    "message text. Off until turned on in Settings. Read-only.",
+                    "message text. Off until turned on. Read-only.",
         parameters={"type": "object", "properties": {}, "additionalProperties": False},
         side_effect="none", data_class="P0", timeout_s=25,
         func=lambda args: unread(ctx, args), keywords=KEYWORDS,

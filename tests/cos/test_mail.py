@@ -123,6 +123,28 @@ class MailTests(StateDirTest):
         self.assertEqual(mail.one_line({"unread_count": 5, "flagged_count": 2}), "5 unread in the last 2 days, 2 flagged")
 
 
+class MailCannotReachTheWebTests(StateDirTest):
+    """Mail headers can name students and parents. The model sees them (locally) when it answers, but
+    every tool that can send text to the internet is closed to the model, so a header can never be
+    turned into a search query or a web address. This is the real guarantee behind "local only"."""
+
+    def test_egress_tools_are_never_offered_to_or_callable_by_the_model(self):
+        from cos import agent
+        from cos.policy import KillSwitch, PolicyGate
+        reg = build_registry(make_ctx(self.config(mail_enabled=True)))
+        egress_tools = [t for t in reg.all() if t.name.startswith("web.")]
+        self.assertEqual(sorted(t.name for t in egress_tools), ["web.fetch", "web.search"])
+        for t in egress_tools:
+            self.assertTrue(t.fast_path_only, t.name)
+        offered = {t.name for t in agent.select_tools("search the web for my unread email from the parent", reg)}
+        self.assertNotIn("web.search", offered)
+        self.assertNotIn("web.fetch", offered)
+        gate = PolicyGate(reg, KillSwitch(self.state))
+        for name, args in (("web.search", {"query": "Jane Parent", "query_source": "typed"}),
+                           ("web.fetch", {"url": "https://example.test/", "url_source": "typed"})):
+            self.assertFalse(gate.decide(name, args, subject="tool_call").allowed, name)
+
+
 class MailConfigTests(StateDirTest):
     def test_defaults_off_and_must_be_a_boolean(self):
         from cos.config import ConfigError, SETTABLE, config_from, config_values

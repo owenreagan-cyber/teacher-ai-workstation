@@ -202,7 +202,7 @@ def _mail(ctx, fixture_dir):
         try:
             return mail.result_from(json.loads(path.read_text(encoding="utf-8")), ctx.clock())
         except (OSError, ValueError):
-            return {"error": "mail is off (fixture mode has no mail.json)"}
+            return {"error": "fixture mail.json is missing or not readable"}
     return read
 
 

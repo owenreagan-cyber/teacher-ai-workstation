@@ -278,7 +278,14 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
   // A state change that failed must say so, not silently do nothing. The notice replaces the status words for a few seconds.
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      clearTimeout(noticeTimer.current);
+    };
+  }, []);
   const viewRef = useRef<CompanionState>("pill");
   const seq = useRef(0);
   const go = useCallback(
@@ -297,10 +304,10 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
         .catch(() => {
           // The window did not change size, so the page must not pretend it did. Only the newest
           // request may undo itself; an older failure must not override a later click.
-          if (mine !== seq.current) return;
+          if (mine !== seq.current || !alive.current) return;
           viewRef.current = before;
           setView(before);
-          setNotice("Couldn't open that. Try again.");
+          setNotice("That didn't work. Try again.");
           clearTimeout(noticeTimer.current);
           noticeTimer.current = setTimeout(() => setNotice(null), 5000);
         });

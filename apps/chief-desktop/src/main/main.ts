@@ -332,11 +332,11 @@ function createTray(): void {
   // refreshed in the background (with its own timeout) so the next click shows it fresh.
   const open = () => {
     tray?.popUpContextMenu(trayMenu());
-    void refreshKillSwitch().catch(() => unknownStatus());
+    void refreshKillSwitch();
   };
   tray.on("click", open);
   tray.on("right-click", open);
-  void refreshKillSwitch().catch(() => unknownStatus()); // so the first menu already knows
+  void refreshKillSwitch(); // so the first menu already knows
 }
 
 function unknownStatus(): void {
@@ -350,7 +350,13 @@ function unknownStatus(): void {
 let statusGen = 0;
 async function refreshKillSwitch(): Promise<void> {
   const gen = ++statusGen;
-  const status = await runtime.status();
+  let status: Awaited<ReturnType<typeof runtime.status>>;
+  try {
+    status = await runtime.status();
+  } catch {
+    if (gen === statusGen) unknownStatus(); // only the newest refresh may say "unknown"
+    return;
+  }
   if (gen !== statusGen) return;
   lastKillSwitch = status.ok ? status.kill_switch : null;
   lastAutoSearch = status.ok ? status.auto_search : null;

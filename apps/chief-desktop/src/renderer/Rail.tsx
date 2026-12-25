@@ -63,13 +63,13 @@ function RailButton(props: {
 export function Rail({ collapsed, active, dot, stopped, onPage, onKillSwitch }: Props) {
   return (
     <nav
-      aria-label="Chief"
+      aria-label="Master Chief"
       data-collapsed={collapsed ? "true" : "false"}
       className={`drag flex h-full shrink-0 flex-col border-r border-line bg-surface pb-3 pt-[44px] ${collapsed ? "w-[60px] px-2" : "w-[208px] px-3"}`}
     >
       <div className={`mb-4 flex items-center gap-2 ${collapsed ? "justify-center" : "px-1"}`}>
         <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-ink font-mono text-[13px] font-semibold text-bg">C</span>
-        {!collapsed && <span className="text-[14px] font-semibold">Chief</span>}
+        {!collapsed && <span className="text-[14px] font-semibold">Master Chief</span>}
         <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[dot.color]}`} role="status" aria-label={dot.label} title={dot.label} />
         {!collapsed && <span className="truncate text-[12px] text-muted">{dot.label}</span>}
       </div>
@@ -96,14 +96,14 @@ export function Rail({ collapsed, active, dot, stopped, onPage, onKillSwitch }: 
           type="button"
           disabled={stopped === null}
           onClick={onKillSwitch}
-          aria-label={stopped ? "Resume Chief" : "Stop Chief"}
-          title={stopped ? "Resume Chief" : "Stop Chief: denies every model and tool call until you resume"}
+          aria-label={stopped ? "Resume Master Chief" : "Stop Master Chief"}
+          title={stopped ? "Resume Master Chief" : "Stop Master Chief: denies every model and tool call until you resume"}
           className={`no-drag flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] disabled:opacity-50 ${collapsed ? "justify-center" : ""} ${
             stopped ? "font-medium text-good hover:bg-bg" : "text-muted hover:bg-bg hover:text-bad"
           }`}
         >
           {stopped ? <PlayIcon /> : <StopIcon />}
-          {!collapsed && <span>{stopped ? "Resume Chief" : "Stop Chief"}</span>}
+          {!collapsed && <span>{stopped ? "Resume Master Chief" : "Stop Master Chief"}</span>}
         </button>
       </div>
     </nav>

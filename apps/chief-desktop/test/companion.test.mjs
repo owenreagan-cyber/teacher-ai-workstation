@@ -85,7 +85,7 @@ const ok = { ok: true, kill_switch: false, kill_switch_reason: null, model: "m",
 
 test("the pill says its state in words, and the dot color follows it", () => {
   assert.equal(V.pillLabel(null, null), "Checking…");
-  assert.equal(V.pillLabel({ ok: false, error: "x", error_kind: "internal" }, null), "Chief offline");
+  assert.equal(V.pillLabel({ ok: false, error: "x", error_kind: "internal" }, null), "Master Chief offline");
   assert.equal(V.pillLabel({ ...ok, kill_switch: true }, 0), "Stopped");
   assert.equal(V.pillLabel(ok, 0), "All quiet");
   // The list could not be read: never report "all quiet", never a green dot.
@@ -139,7 +139,7 @@ test("the peek lists at most three needs and the chat shows the conversation", (
   assert.match(peek, /Decision 1/);
   assert.match(peek, /Decision 3/);
   assert.doesNotMatch(peek, /Decision 4/);
-  assert.match(peek, />Open Chief</);
+  assert.match(peek, />Open Master Chief</);
   assert.match(chat, /You: Hi\?/);
   assert.match(chat, /Hello\./);
   const empty = renderToStaticMarkup(h(V.PeekView, { label: "All quiet", dot: "bg-good", needs: [], onState: noop, onOpenMain: noop }));
@@ -152,7 +152,7 @@ test("the peek lists at most three needs and the chat shows the conversation", (
 
 test("the quick chat shows a thinking line and errors in words", () => {
   const busy = renderToStaticMarkup(h(V.QuickChatView, { ...chatProps, pending: "What now?", asking: true }));
-  assert.match(busy, /Chief is thinking/);
+  assert.match(busy, /Master Chief is thinking/);
   assert.match(busy, /disabled/);
   const err = renderToStaticMarkup(h(V.QuickChatView, { ...chatProps, error: "Something went wrong." }));
   assert.match(err, /role="alert"/);

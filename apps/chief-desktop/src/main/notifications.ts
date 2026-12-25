@@ -33,7 +33,7 @@ export function notifyTaskEvent(
   if (t.includes("daemon.") && !prefs.notifyDaemonConnection) return;
   if (!shouldNotify(eventType, taskId)) return;
   const body = title ? String(title).slice(0, 120) : "Chief of Staff";
-  const n = new Notification({ title: "Chief", body: `${eventType}: ${body}` });
+  const n = new Notification({ title: "Master Chief", body: `${eventType}: ${body}` });
   n.show();
 }
 
@@ -41,6 +41,6 @@ export function notifyDaemonConnection(prefs: OpsPrefs, message: string): void {
   if (!prefs.notifyDaemonConnection) return;
   if (!shouldNotify(`daemon:${message}`)) return;
   if (!Notification.isSupported()) return;
-  const n = new Notification({ title: "Chief runtime", body: message });
+  const n = new Notification({ title: "Master Chief runtime", body: message });
   n.show();
 }

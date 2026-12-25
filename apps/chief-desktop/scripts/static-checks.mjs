@@ -60,7 +60,7 @@ for (const flag of ["contextIsolation: true", "nodeIntegration: false", "sandbox
 }
 check("devTools only when unpackaged", mainTs.includes("devTools: !app.isPackaged"));
 check("content protection on at creation", mainTs.includes("win.setContentProtection(true)"));
-check("window title is Chief", mainTs.includes('const TITLE = "Chief"') && mainTs.includes("page-title-updated"));
+check("window title is Master Chief", mainTs.includes('const TITLE = "Master Chief"') && mainTs.includes("page-title-updated"));
 
 // 4. CSP: identical in index.html and the session header, with connect-src 'none'.
 const html = read("src/renderer/index.html");
@@ -198,7 +198,7 @@ for (const file of rendererFiles) {
   check("renderer never sets document.title", !/document\.title/.test(text), file);
   check("renderer shows no notifications", !/\bNotification\b/.test(text), file);
 }
-check("index.html title is the fixed name", /<title>Chief<\/title>/.test(html));
+check("index.html title is the fixed name", /<title>Master Chief<\/title>/.test(html));
 check("Today page renders only from App", rendererFiles.filter((f) => /<TodayPage\b/.test(read(f))).join() === path.join("src", "renderer", "App.tsx"));
 check("cos runner validates the card", /card: toHomeCard\(o\.card\)/.test(cosTs));
 
@@ -267,7 +267,7 @@ for (const file of walk("src/renderer", [".ts", ".tsx", ".html", ".css"])) {
 check("light and dark tokens follow macOS", /@media \(prefers-color-scheme: dark\)/.test(stylesCss) && /--c-accent: #2459c3/.test(stylesCss) && /--c-accent: #3a73e0/.test(stylesCss));
 check("keyboard focus is visible", /:focus-visible\s*\{\s*outline: 2px solid var\(--c-accent\)/.test(stylesCss));
 const railTsx = read("src/renderer/Rail.tsx");
-check("collapsed rail buttons keep their names in aria-label", /aria-label=\{props\.collapsed \? name : undefined\}/.test(railTsx) && /aria-label=\{stopped \? "Resume Chief" : "Stop Chief"\}/.test(railTsx));
+check("collapsed rail buttons keep their names in aria-label", /aria-label=\{props\.collapsed \? name : undefined\}/.test(railTsx) && /aria-label=\{stopped \? "Resume Master Chief" : "Stop Master Chief"\}/.test(railTsx));
 check("Today paints from the cache first, then refreshes", /loadHome\(true\)\.then\(\(\) => loadHome\(false\)\)/.test(read("src/renderer/App.tsx")));
 check("buildArgs has home (--cached only on request)", /case "home":[\s\S]*?params\.cached === true \? \["home", "--json", "--cached"\] : \["home", "--json"\]/.test(read("src/main/args.ts")));
 check("config set accepts only the settable keys", /return \["config", "set", "--json", "--", checkConfigKey\(params\.key\), configValue\(params\.value\)\];/.test(read("src/main/args.ts")) &&

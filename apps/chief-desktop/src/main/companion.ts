@@ -33,7 +33,7 @@ export function createCompanion(devUrl: string | null): BrowserWindow {
     skipTaskbar: true,
     type: "panel",
     alwaysOnTop: true,
-    title: "Chief",
+    title: "Master Chief",
     webPreferences: {
       preload: path.join(__dirname, "..", "preload", "preload.js"),
       contextIsolation: true,

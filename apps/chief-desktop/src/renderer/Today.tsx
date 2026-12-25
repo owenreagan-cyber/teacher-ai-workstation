@@ -254,7 +254,7 @@ export function CalendarCard(props: { calendar: Section<CalendarData>; reminders
 
 export function Sparkline({ values, label }: { values: (number | null)[]; label: string }) {
   const pts = values.map((v, i) => [i, v] as const).filter((p): p is readonly [number, number] => p[1] !== null);
-  if (pts.length < 2) return <div className="h-[28px] text-[12px] text-muted">Trend builds as Chief watches</div>;
+  if (pts.length < 2) return <div className="h-[28px] text-[12px] text-muted">Trend builds as Master Chief watches</div>;
   const n = values.length - 1;
   const path = pts.map(([i, v]) => `${((i / n) * 100).toFixed(1)},${(28 - (Math.min(100, Math.max(0, v)) / 100) * 26 - 1).toFixed(1)}`).join(" ");
   return (
@@ -331,7 +331,7 @@ export function AgentsCard() {
   return (
     <Card title="Agent activity">
       <p className="text-[13px] text-muted">
-        No agents running. When Chief delegates work, each agent shows here with Working, Waiting or Done, and a Stop button.
+        No agents running. When Master Chief delegates work, each agent shows here with Working, Waiting or Done, and a Stop button.
       </p>
     </Card>
   );
@@ -413,7 +413,7 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
         </div>
       )}
       {snap?.stopped && (
-        <div className="rounded-xl border border-bad/40 bg-surface p-3 text-[13px] text-bad">Chief is stopped. Nothing refreshes until you resume.</div>
+        <div className="rounded-xl border border-bad/40 bg-surface p-3 text-[13px] text-bad">Master Chief is stopped. Nothing refreshes until you resume.</div>
       )}
 
       {snap && (

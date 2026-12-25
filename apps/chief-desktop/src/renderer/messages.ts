@@ -4,17 +4,17 @@ import type { ErrorKind, StatusResult } from "../shared/types";
 export function errorMessage(kind: ErrorKind, detail: string): string {
   switch (kind) {
     case "model_unavailable":
-      return "Chief is running, but the local model isn't available. Open Ollama and try again.";
+      return "Master Chief is running, but the local model isn't available. Open Ollama and try again.";
     case "stopped":
-      return "Chief is stopped. Click Resume to continue.";
+      return "Master Chief is stopped. Click Resume to continue.";
     case "setup":
-      return `Chief isn't set up yet: ${detail}`; // a path or desktop.json problem, written by the shell
+      return `Master Chief isn't set up yet: ${detail}`; // a path or desktop.json problem, written by the shell
     case "timeout":
-      return "Chief took too long to answer. Try again.";
+      return "Master Chief took too long to answer. Try again.";
     case "usage":
       return "That request couldn't be sent. Check the question and try again.";
     default:
-      return "Something went wrong inside Chief. Try again.";
+      return "Something went wrong inside Master Chief. Try again.";
   }
 }
 
@@ -24,7 +24,7 @@ export type Dot = { color: "green" | "amber" | "red" | "gray"; label: string };
 export function statusDot(status: StatusResult | null, busy: boolean): Dot {
   if (busy) return { color: "amber", label: "Working" };
   if (status === null) return { color: "gray", label: "Checking" };
-  if (!status.ok) return { color: "gray", label: "Chief unavailable" };
+  if (!status.ok) return { color: "gray", label: "Master Chief unavailable" };
   if (status.cosd_connection === "AUTH_ERROR") return { color: "red", label: "cosd auth error" };
   if (status.cosd_connection === "DISCONNECTED" && status.execution_mode === "daemon") {
     return { color: "gray", label: "cosd disconnected" };

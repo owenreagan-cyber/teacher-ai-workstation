@@ -124,7 +124,7 @@ export class ChiefRuntime {
       try {
         const body = await this.cosd.status(ep);
         const base = toStatus(body);
-        if (!base) return fail("internal", "Chief returned an unexpected response.");
+        if (!base) return fail("internal", "Master Chief returned an unexpected response.");
         return {
           ...base,
           via_daemon: true,

@@ -127,9 +127,9 @@ class HomeSnapshotTests(StateDirTest):
         self.assertEqual(sum(f.calls for f in fns.values()), len(home.SECTIONS))
         self.assertTrue(snap["stopped"])
         self.assertEqual(snap["weather"]["status"], "stale")
-        self.assertTrue(snap["weather"]["reason"].startswith("Chief is stopped"))
+        self.assertTrue(snap["weather"]["reason"].startswith("Master Chief is stopped"))
         empty = home.snapshot(self.state / "other", sources, T0, place=None, stopped=True)
-        self.assertEqual((empty["mac"]["status"], empty["mac"]["reason"]), ("unavailable", "Chief is stopped"))
+        self.assertEqual((empty["mac"]["status"], empty["mac"]["reason"]), ("unavailable", "Master Chief is stopped"))
 
     def test_a_refresh_already_running_returns_the_cache(self):
         fns, sources = fakes()

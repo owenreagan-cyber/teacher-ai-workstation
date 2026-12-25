@@ -49,31 +49,31 @@ def _r(*parts: str) -> re.Pattern:
     return re.compile("|".join(f"(?:{p})" for p in parts))
 
 
-SOCIAL = re.compile(r"(?:(?:ok|okay|cool|great|perfect) )?(?:thanks|thank you|thx)(?: (?:so much|a lot))?(?: chief)?|"
-                    r"(?:ok|okay|got it|cool)(?: (?:thanks|thank you|chief))?")
+SOCIAL = re.compile(r"(?:(?:ok|okay|cool|great|perfect) )?(?:thanks|thank you|thx)(?: (?:so much|a lot))?(?: (?:master )?chief)?|"
+                    r"(?:ok|okay|got it|cool)(?: (?:thanks|thank you|(?:master )?chief))?")
 # A greeting is social too. The fast path answers it with the time-of-day greeting, never the
 # model: asked "good morning chief", the model invented the time, weather, and calendar.
-GREETING =re.compile(r"(?:hi|hello|hey|howdy|good (?:morning|afternoon|evening))(?: (?:chief|there))?")
+GREETING =re.compile(r"(?:hi|hello|hey|howdy|good (?:morning|afternoon|evening))(?: (?:(?:master )?chief|there))?")
 FOLLOW_UP = _r(r"^(?:and|what about|how about|and what about|same for|same thing for|now for|then)\b",
                r"^(?:please )?(?:do|try|run|check) (?:that|it|this)(?: again)?(?: for me)?(?: please)?$",
                r"^(?:again|same|same again|yes|yes please|yeah|yep|go ahead|please do|do it)$")
 
 BRIEF = re.compile(r"(?:(?:show|give|get|run|open|read)(?: me)? )?(?:(?:my|the|todays|today s|daily|morning) )*"
                    r"brief(?: (?:please|for today|now))?")
-CAPABILITIES = _r(r"\bwhat (?:else )?can (?:you|chief) do\b", r"\bwhat are (?:you|chief) able to do\b",
-                  r"\bwhat (?:are|is) (?:your|chiefs) (?:capabilities|abilities|features|skills)\b",
+CAPABILITIES = _r(r"\bwhat (?:else )?can (?:you|(?:master )?chief) do\b", r"\bwhat are (?:you|(?:master )?chief) able to do\b",
+                  r"\bwhat (?:are|is) (?:your|(?:master )?chiefs) (?:capabilities|abilities|features|skills)\b",
                   r"\bwhat do you (?:do|know how to do)\b", r"\bhow can you help\b", r"^help$",
                   r"\bwhat can i ask\b", r"\bwhats? (?:is )?connected\b", r"\bwhat are you connected to\b",
-                  r"\b(?:your|chiefs) (?:settings|preferences|config)\b", r"\bsettings (?:screen|page|menu|window)\b",
+                  r"\b(?:your|(?:master )?chiefs) (?:settings|preferences|config)\b", r"\bsettings (?:screen|page|menu|window)\b",
                   r"\bwhere (?:are|is|do i find) (?:the |your )?(?:settings|preferences)\b", r"^settings$",
-                  r"\bhow do i (?:change|set|configure) (?:your|chiefs|the) (?:settings|preferences|config)\b")
+                  r"\bhow do i (?:change|set|configure) (?:your|(?:master )?chiefs|the) (?:settings|preferences|config)\b")
 # A request to do something (Chief refuses or drafts it in the model's words), not to look something up.
-ACTION = re.compile(r"^(?:hey chief )?(?:please )?(?:(?:can|could|would|will) you (?:please )?)?"
+ACTION = re.compile(r"^(?:hey (?:master )?chief )?(?:please )?(?:(?:can|could|would|will) you (?:please )?)?"
                     r"(?:empty|delete|remove|erase|move|rename|archive|post|publish|schedule|book|cancel|"
                     r"create|make(?! sure)|add|set|turn on|turn off|enable|disable|install|uninstall|restart|reboot|"
                     r"shut down|buy|order|purchase|print|open|launch|upload|share|update|change|edit|mark|"
                     r"complete|check off|clear|snooze|dismiss|rename|reschedule)\b")
-MAIL_SEND = re.compile(r"^(?:hey chief )?(?:please )?(?:(?:can|could|would|will) you (?:please )?)?"
+MAIL_SEND = re.compile(r"^(?:hey (?:master )?chief )?(?:please )?(?:(?:can|could|would|will) you (?:please )?)?"
                        r"(?:send|e-?mail|reply to|respond to|forward|text|message)\b")
 MAIL = _r(r"\binbox\b", r"\bunread\b", r"\b(?:my|new|any|latest|recent|last) (?:e-?mails?|mail)\b",
           r"\be-?mails? (?:from|do i have|today|this morning)\b", r"\b(?:how many|any) (?:new |unread )?e-?mails?\b",

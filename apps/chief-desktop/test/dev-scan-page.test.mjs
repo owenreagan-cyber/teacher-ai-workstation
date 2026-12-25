@@ -93,9 +93,9 @@ test("the report shows status, counts, next steps, dirty repos, big folders, dup
     "Repositories with uncommitted changes", "alpha", "main", "3 modified", "1 untracked", "no upstream", "detached HEAD", "beta",
     "Largest build and dependency folders", "500 MB", "at least (partial)", "node modules", "/p/alpha/node_modules",
     "Possible duplicate project groups: needs your review", "grade-book copy", "shared root commit",
-    "Memory use by development tools", "ollama", "6.8 GB", "Possible stale processes (not confirmed)", "Chief will not stop it",
+    "Memory use by development tools", "ollama", "6.8 GB", "Possible stale processes (not confirmed)", "Master Chief will not stop it",
     "2 repositories had incomplete Git metadata",
-    "Chief did not change any project, process, or file", "Checked 321 items", "skipped 3 private folders and 4 links",
+    "Master Chief did not change any project, process, or file", "Checked 321 items", "skipped 3 private folders and 4 links",
   ]) {
     assert.ok(t.includes(want), want);
   }
@@ -103,7 +103,7 @@ test("the report shows status, counts, next steps, dirty repos, big folders, dup
   assert.ok(!/orphan/i.test(t), "never claims a confirmed orphan");
 });
 
-test("repositories Chief refused to inspect are listed by name with the reason", () => {
+test("repositories Master Chief refused to inspect are listed by name with the reason", () => {
   const t = text(
     renderToStaticMarkup(
       h(DevScanReportView, {

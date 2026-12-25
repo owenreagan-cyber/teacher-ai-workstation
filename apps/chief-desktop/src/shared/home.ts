@@ -255,7 +255,7 @@ function section<T>(v: unknown, data: (x: unknown) => T | null): Section<T> | nu
   const d = v.data === null || v.data === undefined ? null : data(v.data);
   // Data that fails validation is not shown: the card says it is unavailable instead.
   if (d === null && v.data !== null && v.data !== undefined) {
-    return { status: "unavailable", generated_at: generated, interval_s: interval, reason: "Chief returned data it couldn't show", data: null };
+    return { status: "unavailable", generated_at: generated, interval_s: interval, reason: "Master Chief returned data it couldn't show", data: null };
   }
   return { status, generated_at: generated, interval_s: interval, reason, data: d };
 }

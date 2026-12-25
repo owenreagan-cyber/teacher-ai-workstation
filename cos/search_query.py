@@ -23,7 +23,7 @@ from typing import Callable
 from cos.intent import is_follow_up
 
 MAX_QUERY_CHARS = 200
-_LEAD = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+chief[,:]?\s+|chief[,:]?\s+)?(?:please\s+)?"
+_LEAD = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+(?:master\s+)?chief[,:]?\s+|(?:master\s+)?chief[,:]?\s+)?(?:please\s+)?"
                    r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
                    r"(?:(?:tell|show|let)\s+me\s+|do\s+you\s+know\s+|i\s+(?:want|wanna|would\s+like|'d\s+like)\s+to\s+know\s+|"
                    r"find\s+out\s+)?", re.IGNORECASE)

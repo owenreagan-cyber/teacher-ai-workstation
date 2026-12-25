@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Master Chief icon: an original frosted-glass shield with a four-point star, on a deep purple-teal tile. -->
+  <defs>
+    <linearGradient id="bg" x1="130" y1="100" x2="900" y2="940" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3B1A78"/>
+      <stop offset="0.55" stop-color="#26308F"/>
+      <stop offset="1" stop-color="#0E8C8F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="330" cy="260" r="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#B9A5FF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#B9A5FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#9FF3EC" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C9FBF6"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="184"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <circle cx="790" cy="860" r="260" fill="#19E3D2" opacity="0.22" filter="url(#soft)"/>
+  </g>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="182.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="3"/>
+  <!-- shield -->
+  <path id="shield" d="M512 214 C582 252 660 270 740 274 C748 400 726 520 668 614 C622 688 566 738 512 770 C458 738 402 688 356 614 C298 520 276 400 284 274 C364 270 442 252 512 214 Z"
+        fill="url(#glass)" stroke="url(#rim)" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M512 214 C582 252 660 270 740 274 C742 304 742 332 740 360 C660 352 582 330 512 292 C442 330 364 352 284 360 C282 332 282 304 284 274 C364 270 442 252 512 214 Z"
+        fill="#FFFFFF" fill-opacity="0.16"/>
+  <!-- four-point star -->
+  <path d="M512 330 C526 424 556 470 650 486 C556 502 526 548 512 642 C498 548 468 502 374 486 C468 470 498 424 512 330 Z" fill="url(#star)"/>
+  <circle cx="512" cy="486" r="14" fill="#26308F" fill-opacity="0.35"/>
+</svg>

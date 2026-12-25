@@ -383,7 +383,7 @@ def cmd_sites(cfg: Config, args) -> int:
                 for r in rows:
                     print(f"{r['host']}  (approved {r['approved_at'][:10]})" + (f"  {r['note']}" if r["note"] else ""))
             else:
-                print("No sites approved yet. Chief reads web pages only on sites you approve: "
+                print("No sites approved yet. Master Chief reads web pages only on sites you approve: "
                       "cos sites approve <site>")
             return EXIT_OK
         if not args.site:
@@ -401,7 +401,7 @@ def cmd_sites(cfg: Config, args) -> int:
     if args.json:
         print(json.dumps({"ok": True, "action": args.action, "host": host, "changed": changed}))
     elif args.action == "approve":
-        print(f"{host} is approved: Chief can read pages on {host} (and only that exact name)."
+        print(f"{host} is approved: Master Chief can read pages on {host} (and only that exact name)."
               if changed else f"{host} was already approved.")
     else:
         print(f"{host} is no longer approved." if changed else f"{host} was not on the list.")
@@ -505,7 +505,7 @@ def parser() -> argparse.ArgumentParser:
     auto.add_argument("action", choices=["on", "off", "status"])
     auto.add_argument("--json", action="store_true")
     auto.set_defaults(func=cmd_auto_search, config_only=True)
-    sites_p = sub.add_parser("sites", help="websites Chief may read: list, approve, revoke")
+    sites_p = sub.add_parser("sites", help="websites Master Chief may read: list, approve, revoke")
     sites_p.add_argument("action", choices=["list", "approve", "revoke"])
     sites_p.add_argument("site", nargs="?", help="a website name such as espn.com")
     sites_p.add_argument("--note", help="why (shown in the list)")

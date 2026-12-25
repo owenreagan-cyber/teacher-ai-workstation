@@ -4,7 +4,7 @@
 //                                           require graph and the renderer's assets exist and
 //                                           match electron-builder.yml's `files:` globs
 //   node scripts/check-package.mjs --asar   after `npm run package`: the same files are inside
-//                                           release/mac-arm64/Chief.app/.../app.asar
+//                                           release/mac-arm64/Master Chief.app/.../app.asar
 //
 // Startup entry points: package.json "main" (the main process), the preload script the main
 // process loads, and the renderer's index.html. Relative require() calls are followed; a bare
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const PRELOAD = "out/preload/preload.js";
 const RENDERER_INDEX = "dist/renderer/index.html";
-const ASAR = "release/mac-arm64/Chief.app/Contents/Resources/app.asar";
+const ASAR = "release/mac-arm64/Master Chief.app/Contents/Resources/app.asar";
 const RUNTIME_MODULES = new Set(["electron"]);
 
 /** The `files:` globs from electron-builder.yml (a plain list under a top-level key). */

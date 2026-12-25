@@ -495,6 +495,15 @@ export class ChiefRuntime {
   configSet(key: unknown, value: unknown) {
     return this.cos.configSet(key, value);
   }
+  sitesList() {
+    return this.cos.sitesList();
+  }
+  sitesApprove(host: unknown) {
+    return this.cos.sitesApprove(host);
+  }
+  sitesRevoke(host: unknown) {
+    return this.cos.sitesRevoke(host);
+  }
   warm() {
     return this.cos.warm();
   }

@@ -12,6 +12,7 @@ import type {
   ControlResult,
   ErrorKind,
   Failure,
+  SitesResult,
   HistoryResult,
   HomeResult,
   StatusResult,
@@ -21,6 +22,7 @@ import type {
 import { type Resource, stripUrls, toBlocks, toResources } from "../shared/blocks.js";
 import { toHomeSnapshot } from "../shared/home.js";
 import { toConfigReport } from "../shared/settings.js";
+import { toSitesReport } from "../shared/sites.js";
 import { toHomeCard } from "../shared/homeCard.js";
 import { type Action, ArgsError, buildArgs, type Params } from "./args.js";
 
@@ -36,6 +38,9 @@ const TIMEOUT_MS: Record<Action, number> = {
   home: 40_000, // due sources refresh in parallel inside cos, each with its own timeout
   "config-get": 10_000,
   "config-set": 10_000,
+  "sites-list": 10_000,
+  "sites-approve": 10_000,
+  "sites-revoke": 10_000,
 };
 const MAX_BUFFER = 2_000_000;
 
@@ -232,6 +237,35 @@ export class CosRunner {
       const report = toConfigReport(o);
       return report ? { ok: true, ...report } : null;
     });
+  }
+
+  /** `cos sites list --json`: the websites Owen approved. */
+  async sitesList(): Promise<SitesResult> {
+    const v = await this.json("sites-list");
+    return CosRunner.envelope<SitesResult>(v, (o) => {
+      const report = toSitesReport(o);
+      return report ? { ok: true, ...report, declined: false } : null;
+    });
+  }
+
+  /** `cos sites approve|revoke`: only a validated site name is ever passed (checkSiteHost); the
+   *  result is the new list. The owner's native confirmation happens in main.ts before approve. */
+  private async changeSite(action: "sites-approve" | "sites-revoke", host: unknown): Promise<SitesResult> {
+    const v = await this.json(action, { host });
+    const done = CosRunner.envelope<{ ok: true }>(v, (o) => (typeof o.changed === "boolean" ? { ok: true } : null));
+    if (!done.ok) return done;
+    const list = await this.sitesList();
+    // The change itself succeeded; if only the follow-up list failed, say so truthfully as an empty
+    // list and let the window re-read it (Settings does), instead of showing a failure for a done change.
+    return list.ok ? list : { ok: true, declined: false, sites: [] };
+  }
+
+  sitesApprove(host: unknown): Promise<SitesResult> {
+    return this.changeSite("sites-approve", host);
+  }
+
+  sitesRevoke(host: unknown): Promise<SitesResult> {
+    return this.changeSite("sites-revoke", host);
   }
 
   async status(): Promise<StatusResult> {

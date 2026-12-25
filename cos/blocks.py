@@ -13,6 +13,8 @@ format. Block types:
   searched         {"query"}                                  the exact query sent
   suggestions      {"items": [{"label", "message"}]}          2-4 follow-ups; a button sends "message"
   notice           {"level": "info"|"warning", "text"}
+  site_approval    {"host"}                                   Chief wants to read a page on a site Owen has
+                                                              not approved; the app shows an Approve card
 
 No block string may contain a URL: links travel only as link ids, and a resource ({"id", "url"},
 https only) is kept by the desktop main process, never the window. validate_blocks() rejects an
@@ -25,7 +27,7 @@ import re
 import urllib.parse
 
 BLOCK_TYPES = ("text", "weather_now", "forecast_hourly", "forecast_daily", "sources", "searched",
-               "suggestions", "notice")
+               "suggestions", "notice", "site_approval")
 MAX_BLOCKS = 12
 MAX_RESOURCES = 20
 MAX_TEXT = 4000
@@ -50,6 +52,18 @@ def _str(v, where: str, cap: int = 200, empty: bool = False) -> str:
 
 def _opt_str(v, where: str, cap: int = 200):
     return None if v is None else _str(v, where, cap)
+
+
+def _site_host(v, where: str) -> str:
+    """A plain website name that is already in the form the approved-sites list stores. It is a name,
+    not a URL: no scheme, path, port or login, and never an address of numbers."""
+    from cos.approved_sites import SitesError, normalize_host
+    try:
+        if not isinstance(v, str) or normalize_host(v) != v:
+            raise SitesError("not normalized")
+    except (SitesError, ValueError, UnicodeError):
+        raise BlockError(f"{where}: a plain website name such as espn.com")
+    return v
 
 
 def _int(v, where: str, lo: int, hi: int):
@@ -152,6 +166,9 @@ def validate_block(b) -> dict:
             _exact(it, ("label", "message"), w)
             _str(it["label"], f"{w}.label", 60)
             _str(it["message"], f"{w}.message", 300)
+    elif t == "site_approval":
+        _exact(b, ("type", "host"), t)
+        _site_host(b["host"], "site_approval.host")
     else:  # notice
         _exact(b, ("type", "level", "text"), t)
         if b["level"] not in ("info", "warning"):
@@ -223,6 +240,16 @@ def suggestions_block(pairs) -> dict | None:
     items = [{"label": _no_urls(label, 60), "message": _no_urls(msg, 300)} for label, msg in pairs][:4]
     items = [it for it in items if it["label"] and it["message"]]
     return {"type": "suggestions", "items": items} if len(items) >= 2 else None
+
+
+def site_approval_block(host: str) -> dict | None:
+    from cos.approved_sites import SitesError, normalize_host
+    if not isinstance(host, str):
+        return None
+    try:
+        return {"type": "site_approval", "host": normalize_host(host)}
+    except (SitesError, ValueError, UnicodeError):
+        return None
 
 
 def searched_block(query: str) -> dict | None:

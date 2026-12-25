@@ -12,12 +12,16 @@ export function WebsitesSection() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const r = await window.chief.sitesList();
-    if (r.ok) {
-      setSites(r.sites);
-      setError(null);
-    } else {
-      setError(r.error);
+    try {
+      const r = await window.chief.sitesList();
+      if (r.ok) {
+        setSites(r.sites);
+        setError(null);
+      } else {
+        setError(r.error);
+      }
+    } catch {
+      setError("Couldn't read the website list. Try again.");
     }
   }, []);
   useEffect(() => {
@@ -26,12 +30,15 @@ export function WebsitesSection() {
 
   async function remove(host: string) {
     setBusy(host);
-    const r = await window.chief.sitesRevoke(host);
-    if (r.ok) {
-      setSites(r.sites);
-      setError(null);
-    } else {
-      setError(r.error);
+    try {
+      const r = await window.chief.sitesRevoke(host);
+      if (r.ok) {
+        await load(); // the list inside a result can be empty when only its re-read failed
+      } else {
+        setError(r.error);
+      }
+    } catch {
+      setError("That didn't work. Try again.");
     }
     setBusy(null);
   }

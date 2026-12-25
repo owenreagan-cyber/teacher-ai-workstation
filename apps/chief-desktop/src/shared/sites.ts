@@ -15,7 +15,7 @@ export function isSiteHost(v: unknown): v is string {
   if (typeof v !== "string" || v.length < 3 || v.length > 253) return false;
   const labels = v.split(".");
   if (labels.length < 2 || !labels.every((l) => LABEL_RE.test(l))) return false;
-  if (v === "localhost" || PRIVATE_ENDINGS.some((e) => v.endsWith(e))) return false;
+  if (PRIVATE_ENDINGS.some((e) => v.endsWith(e))) return false;
   if (labels.every((l) => /^\d+$/.test(l) || /^0x[0-9a-f]+$/.test(l))) return false; // an address of numbers
   if (/^\d+$/.test(labels[labels.length - 1])) return false;
   return true;
@@ -28,14 +28,14 @@ function row(v: unknown): SiteRow | null {
   return { host: v.host, approved_at: v.approved_at, note: v.note };
 }
 
-/** The list from `cos sites list --json`, rebuilt field by field, or null if any row is bad. */
+/** The list from `cos sites list --json`, rebuilt field by field. A row that is not in the form cos stores
+ *  is left out (never shown, never used); the list itself must still be a list. */
 export function toSitesReport(v: unknown): SitesReport | null {
   if (!isObj(v) || !Array.isArray(v.sites) || v.sites.length > 60) return null;
   const sites: SiteRow[] = [];
   for (const r of v.sites) {
     const one = row(r);
-    if (one === null) return null;
-    sites.push(one);
+    if (one !== null) sites.push(one);
   }
   return { sites };
 }

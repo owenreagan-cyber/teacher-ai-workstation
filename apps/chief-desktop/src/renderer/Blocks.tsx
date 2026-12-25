@@ -190,8 +190,12 @@ function SiteApproval({ host }: { host: string }) {
   const [state, setState] = useState<"ask" | "working" | "done" | "declined" | "error">("ask");
   async function approve() {
     setState("working");
-    const r = await window.chief.sitesApprove(host);
-    setState(!r.ok ? "error" : r.declined ? "declined" : "done");
+    try {
+      const r = await window.chief.sitesApprove(host);
+      setState(!r.ok ? "error" : r.declined ? "declined" : "done");
+    } catch {
+      setState("error");
+    }
   }
   return (
     <div className="rounded-xl border border-accent/40 bg-accent-soft p-3 text-[13px]">
@@ -251,7 +255,7 @@ export function BlockList({ blocks, busy, onSend }: Props) {
               </div>
             );
           case "site_approval":
-            return <SiteApproval key={i} host={b.host} />;
+            return <SiteApproval key={`${i}:${b.host}`} host={b.host} />;
           default:
             return null;
         }

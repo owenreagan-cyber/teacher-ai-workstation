@@ -254,7 +254,10 @@ export class CosRunner {
     const v = await this.json(action, { host });
     const done = CosRunner.envelope<{ ok: true }>(v, (o) => (typeof o.changed === "boolean" ? { ok: true } : null));
     if (!done.ok) return done;
-    return this.sitesList();
+    const list = await this.sitesList();
+    // The change itself succeeded; if only the follow-up list failed, say so truthfully as an empty
+    // list and let the window re-read it (Settings does), instead of showing a failure for a done change.
+    return list.ok ? list : { ok: true, declined: false, sites: [] };
   }
 
   sitesApprove(host: unknown): Promise<SitesResult> {

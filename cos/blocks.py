@@ -61,7 +61,7 @@ def _site_host(v, where: str) -> str:
     try:
         if not isinstance(v, str) or normalize_host(v) != v:
             raise SitesError("not normalized")
-    except SitesError:
+    except (SitesError, ValueError, UnicodeError):
         raise BlockError(f"{where}: a plain website name such as espn.com")
     return v
 
@@ -244,9 +244,11 @@ def suggestions_block(pairs) -> dict | None:
 
 def site_approval_block(host: str) -> dict | None:
     from cos.approved_sites import SitesError, normalize_host
+    if not isinstance(host, str):
+        return None
     try:
         return {"type": "site_approval", "host": normalize_host(host)}
-    except SitesError:
+    except (SitesError, ValueError, UnicodeError):
         return None
 
 

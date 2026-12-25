@@ -41,11 +41,14 @@ test("the sites list is rebuilt field by field; one bad row rejects it", () => {
   const ok = { ok: true, sites: [{ host: "espn.com", approved_at: "2026-12-24T17:00:00-05:00", note: "sports", extra: "x" }] };
   assert.deepEqual(toSitesReport(ok), { sites: [{ host: "espn.com", approved_at: "2026-12-24T17:00:00-05:00", note: "sports" }] });
   assert.deepEqual(toSitesReport({ sites: [] }), { sites: [] });
-  for (const bad of [null, [], { sites: "x" }, { sites: [{ host: "127.0.0.1", approved_at: "", note: "" }] },
-    { sites: [{ host: "espn.com", approved_at: 5, note: "" }] }, { sites: [{ host: "espn.com", approved_at: "", note: "x".repeat(81) }] },
+  for (const bad of [null, [], { sites: "x" },
     { sites: Array.from({ length: 61 }, () => ({ host: "espn.com", approved_at: "", note: "" })) }]) {
     assert.equal(toSitesReport(bad), null);
   }
+  // One odd row is left out; it never hides the rest and never reaches the screen or an argv.
+  const mixed = toSitesReport({ sites: [{ host: "127.0.0.1", approved_at: "", note: "" }, { host: "espn.com", approved_at: "2026-12-24", note: "" },
+    { host: "nba.com", approved_at: 5, note: "" }, { host: "cnn.com", approved_at: "", note: "x".repeat(81) }] });
+  assert.deepEqual(mixed, { sites: [{ host: "espn.com", approved_at: "2026-12-24", note: "" }] });
 });
 
 test("argv for the three site actions, and only a validated name ever reaches it", () => {
@@ -139,7 +142,22 @@ test("cos refusing a change comes back as a failure, and an odd list is not trus
   const r = await new CosRunner(refuses).sitesApprove("espn.com");
   assert.deepEqual(r, { ok: false, error: "60 sites are already approved", error_kind: "usage" });
   const odd = fakeCos("odd-cos", `console.log(JSON.stringify({ ok: true, sites: [{ host: "127.0.0.1", approved_at: "", note: "" }] }));`);
-  assert.equal((await new CosRunner(odd).sitesList()).ok, false);
+  // The odd row is left out, never shown or used; the list itself is still returned.
+  assert.deepEqual(await new CosRunner(odd).sitesList(), { ok: true, declined: false, sites: [] });
+  const notAList = fakeCos("notlist-cos", `console.log(JSON.stringify({ ok: true, sites: "x" }));`);
+  assert.equal((await new CosRunner(notAList).sitesList()).ok, false);
+});
+
+test("a change that worked is reported as done even when only the follow-up list fails", async () => {
+  const cos = fakeCos("listfail-cos", `const a = process.argv.slice(2);
+    if (a[1] === "list") { console.log(JSON.stringify({ ok: false, error: "boom", error_kind: "internal" })); process.exit(1); }
+    console.log(JSON.stringify({ ok: true, action: a[1], host: a[4], changed: true }));`);
+  const runner = new CosRunner(cos);
+  assert.deepEqual(await runner.sitesApprove("espn.com"), { ok: true, declined: false, sites: [] });
+  assert.deepEqual(await runner.sitesRevoke("espn.com"), { ok: true, declined: false, sites: [] });
+  // but when the change itself fails, that is still a failure
+  const failsFirst = fakeCos("changefail-cos", `console.log(JSON.stringify({ ok: false, error: "no", error_kind: "usage" })); process.exit(2);`);
+  assert.equal((await new CosRunner(failsFirst).sitesApprove("espn.com")).ok, false);
 });
 
 function realCos(state) {

@@ -647,6 +647,10 @@ class TypedReadCommandTests(StateDirTest):
 
 
 class SiteApprovalBlockTests(StateDirTest):
+    def test_builder_refuses_non_text_and_weird_input_without_raising(self):
+        for bad in (None, 5, b"espn.com", ["espn.com"], "", "   ", "http://x", "a" * 400 + ".com"):
+            self.assertIsNone(__import__("cos.blocks", fromlist=["x"]).site_approval_block(bad))
+
     def test_builder_and_validation(self):
         from cos import blocks
         self.assertEqual(blocks.site_approval_block("ESPN.com"), {"type": "site_approval", "host": "espn.com"})

@@ -69,8 +69,8 @@ def _read_complete(out: Path, deadline: float) -> str:
 def call_helper(ctx, argv: list[str], timeout: float = 15) -> dict:
     app = helper_app(ctx)
     if not (app / "Contents" / "MacOS" / "eventkit-reader").exists():
-        raise HelperError("EventKit helper app not built; run scripts/cos-build-eventkit-helper.sh "
-                          "(see docs/cos-m1-live-checks.md)")
+        raise HelperError("Calendar and Reminders are not set up. In Terminal run: "
+                          "bash scripts/cos-build-eventkit-helper.sh, then click Allow when macOS asks")
     out_dir = ensure_private_subdir("eventkit", ctx.config.state_dir)
     tag = f"{os.getpid()}-{uuid.uuid4().hex}"
     out, err = out_dir / f"{tag}.out", out_dir / f"{tag}.err"

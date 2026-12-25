@@ -226,7 +226,10 @@ class EventKitToolTests(StateDirTest):
 
     def test_helper_not_built(self):
         ctx = make_ctx(self.config(), eventkit_app=self.state / "missing.app")
-        self.assertIn("not built", calendar.today(ctx, {})["error"])
+        err = calendar.today(ctx, {})["error"]
+        self.assertIn("not set up", err)
+        self.assertIn("bash scripts/cos-build-eventkit-helper.sh", err)
+        self.assertIn("click Allow", err)
 
     def test_long_titles_capped(self):
         data = json.dumps({"status": "ok", "events": [{"title": "x" * 500, "all_day": True}]})

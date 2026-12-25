@@ -1,11 +1,13 @@
 // The floating companion: pill, peek and quick chat. Pure rules (sizes, where the window may sit,
 // how it grows) so tests run them without Electron.
 
-export type CompanionState = "pill" | "peek" | "chat";
-export const COMPANION_STATES: CompanionState[] = ["pill", "peek", "chat"];
+// "tab" is the tucked state: a slim tab flush against the left or right screen edge.
+export type CompanionState = "pill" | "peek" | "chat" | "tab";
+export const COMPANION_STATES: CompanionState[] = ["pill", "peek", "chat", "tab"];
 
 export const COMPANION_SIZES: Record<CompanionState, { width: number; height: number }> = {
-  pill: { width: 316, height: 64 },
+  pill: { width: 352, height: 64 }, // wide enough for the status line and four 44 px buttons
+  tab: { width: 48, height: 64 },
   peek: { width: 360, height: 252 },
   chat: { width: 380, height: 540 },
 };
@@ -54,6 +56,27 @@ export function placePill(saved: CompanionSaved | null, areas: Rect[], main: Rec
 export function resizeAnchored(cur: Rect, state: CompanionState, areas: Rect[]): Rect {
   const s = COMPANION_SIZES[state];
   return clampToAreas({ x: cur.x + cur.width - s.width, y: cur.y, ...s }, areas);
+}
+
+const mostOverlapped = (r: Rect, areas: Rect[]): Rect => areas.reduce((best, a) => (overlap(r, a) > overlap(r, best) ? a : best), areas[0]!);
+
+// The tucked tab: flush against the left or right edge of the screen the window is mostly on, whichever
+// side its center is nearer, at the same height. Kept on screen.
+export function tabBounds(cur: Rect, areas: Rect[]): Rect {
+  const s = COMPANION_SIZES.tab;
+  if (areas.length === 0) return { x: cur.x + cur.width - s.width, y: cur.y, ...s };
+  const area = mostOverlapped(cur, areas);
+  const left = cur.x + cur.width / 2 < area.x + area.width / 2;
+  return clampToAreas({ x: left ? area.x : area.x + area.width - s.width, y: cur.y, ...s }, areas);
+}
+
+// One change of state: where the window goes and what to remember. Tucking remembers where the window was,
+// so coming back puts it exactly there (not stuck at the edge). Anything else grows or shrinks anchored at
+// the top-right corner, as before.
+export function transition(cur: Rect, from: CompanionState, to: CompanionState, remembered: Rect | null, areas: Rect[]): { bounds: Rect; remembered: Rect | null } {
+  if (to === "tab") return { bounds: tabBounds(cur, areas), remembered: from === "tab" ? remembered : cur };
+  if (from === "tab" && remembered) return { bounds: resizeAnchored(remembered, to, areas), remembered: null };
+  return { bounds: resizeAnchored(cur, to, areas), remembered: null };
 }
 
 export function sanitizeSaved(raw: unknown): CompanionSaved | null {

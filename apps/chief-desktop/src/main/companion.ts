@@ -2,12 +2,23 @@ import path from "node:path";
 
 import { app, BrowserWindow, screen, type WebContents } from "electron";
 
-import { type CompanionState, clampToAreas, COMPANION_SIZES, placePill, type Rect, resizeAnchored } from "../shared/companion.js";
+import { type CompanionState, clampToAreas, COMPANION_SIZES, placePill, type Rect, transition } from "../shared/companion.js";
 import { loadCompanion, saveCompanion } from "./companion-store.js";
 import { APP_URL } from "./security.js";
 
 let pill: BrowserWindow | null = null;
 let state: CompanionState = "pill";
+let remembered: Rect | null = null; // where the window was before it was tucked to an edge
+let saveTimer: NodeJS.Timeout | undefined;
+
+// Remember where the pill sits (its top-right corner is the anchor). A position is a nicety; never fail on it.
+function savePillSpot(r: Rect): void {
+  try {
+    saveCompanion(app.getPath.bind(app), { x: r.x + r.width - COMPANION_SIZES.pill.width, y: r.y });
+  } catch {
+    /* ignore */
+  }
+}
 
 const areas = (): Rect[] => screen.getAllDisplays().map((d) => d.workArea);
 
@@ -16,6 +27,9 @@ const areas = (): Rect[] => screen.getAllDisplays().map((d) => d.workArea);
 // across Spaces, not in Cmd-Tab): panel type, "status" level, visible on full screen, and the
 // app itself is menu-bar only (the dock is hidden in main.ts).
 export function createCompanion(devUrl: string | null): BrowserWindow {
+  state = "pill"; // a new window always starts as the pill, with nothing remembered from an old one
+  remembered = null;
+  clearTimeout(saveTimer);
   const bounds = placePill(loadCompanion(app.getPath.bind(app)), areas(), screen.getPrimaryDisplay().workArea);
   const win = new BrowserWindow({
     ...bounds,
@@ -49,19 +63,11 @@ export function createCompanion(devUrl: string | null): BrowserWindow {
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   win.setContentProtection(true);
 
-  let saveTimer: NodeJS.Timeout | undefined;
   win.on("move", () => {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      if (win.isDestroyed()) return;
-      const b = win.getBounds();
-      // The pill's top-right corner is the anchor, so remember where the pill itself would sit.
-      const s = COMPANION_SIZES.pill;
-      try {
-        saveCompanion(app.getPath.bind(app), { x: b.x + b.width - s.width, y: b.y });
-      } catch {
-        /* a position is a nicety; never fail on it */
-      }
+      if (win.isDestroyed() || state === "tab") return; // a tucked tab is not a place to remember
+      savePillSpot(win.getBounds());
     }, 400);
   });
   win.webContents.on("page-title-updated", (event) => event.preventDefault());
@@ -73,8 +79,15 @@ export function createCompanion(devUrl: string | null): BrowserWindow {
 
 export function setCompanionState(next: CompanionState): CompanionState {
   if (!pill || pill.isDestroyed()) throw new Error("no companion window");
+  const t = transition(pill.getBounds(), state, next, remembered, areas());
+  if (next === "tab" && state !== "tab") {
+    // A drag that ended just before the tuck must not be lost: save the spot being remembered, now.
+    clearTimeout(saveTimer);
+    if (t.remembered) savePillSpot(t.remembered);
+  }
   state = next;
-  pill.setBounds(resizeAnchored(pill.getBounds(), next, areas()), false);
+  remembered = t.remembered;
+  pill.setBounds(t.bounds, false);
   // A chat needs the keyboard; the pill and the peek never take focus.
   if (next === "chat") pill.focus();
   return state;

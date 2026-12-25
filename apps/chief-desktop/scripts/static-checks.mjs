@@ -136,6 +136,10 @@ for (const [what, re] of [
   ["no webview tag", /webviewTag:\s*false/],
 ]) check(`companion window has ${what}`, re.test(companionTs));
 check("main hides the dock (menu-bar-only app)", /process\.platform === "darwin"\)\s*app\.dock\?\.hide\(\)/.test(mainTs));
+check("companion state changes go through the tested transition rules", /transition\(pill\.getBounds\(\), state, next, remembered/.test(companionTs));
+check("a new companion window starts as the pill with nothing remembered", /state = "pill";[^\n]*\n\s*remembered = null;/.test(companionTs));
+check("tucking saves the pill spot it remembers, then stops the pending save", /clearTimeout\(saveTimer\);\s*\n\s*if \(t\.remembered\) savePillSpot/.test(companionTs));
+check("a tucked tab never overwrites the remembered pill position", /state === "tab"\) return/.test(companionTs));
 check("companion state is validated before use", /isCompanionState\(next\)/.test(mainTs) && /invalid companion state/.test(mainTs));
 check("companion bridge passes a string state only", /companionSet: \(state\) => electron\.ipcRenderer\.invoke\("chief:companion-set", String\(state\)\)/.test(preload));
 check("companion page is chosen by the URL hash only", /window\.location\.hash === "#companion"/.test(read("src/renderer/main.tsx")));

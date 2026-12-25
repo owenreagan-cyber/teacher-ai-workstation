@@ -327,12 +327,16 @@ function sendEvent(event: ShellEvent): void {
 
 function createTray(): void {
   tray = new Tray(trayTemplateImage()); // no title, no tooltip: nothing from conversations
-  const open = async () => {
-    await refreshKillSwitch();
+  // The menu opens at once from what is already known. It never waits on the engine: with the engine
+  // offline or slow, waiting here meant a click on the shield did nothing at all. The status is
+  // refreshed in the background (with its own timeout) so the next click shows it fresh.
+  const open = () => {
     tray?.popUpContextMenu(trayMenu());
+    void refreshKillSwitch().catch(() => undefined);
   };
-  tray.on("click", () => void open());
-  tray.on("right-click", () => void open());
+  tray.on("click", open);
+  tray.on("right-click", open);
+  void refreshKillSwitch().catch(() => undefined); // so the first menu already knows
 }
 
 async function refreshKillSwitch(): Promise<void> {

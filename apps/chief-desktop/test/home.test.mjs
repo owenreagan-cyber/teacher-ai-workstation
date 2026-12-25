@@ -99,6 +99,12 @@ test("mail reaches the card; off hides it; damaged data never breaks Today", () 
   const l = toHomeSnapshot(link).mail.data.items[0];
   assert.equal(l.subject.includes("https"), false);
   assert.ok(l.subject.length <= 100);
+  const sneaky = structuredClone(SNAPSHOT);
+  sneaky.mail.data.items[0].subject = "hi\u061c\u2060\u{e0041}\u202e there\x1b[2J";
+  assert.equal(toHomeSnapshot(sneaky).mail.data.items[0].subject, "hi there [2J");
+  const noCount = structuredClone(SNAPSHOT);
+  noCount.mail.data.unread_count = null;
+  assert.equal(toHomeSnapshot(noCount).mail.status, "unavailable");
   const nullMail = structuredClone(SNAPSHOT);
   nullMail.mail = null;
   assert.equal(toHomeSnapshot(nullMail).mail, null);

@@ -97,6 +97,8 @@ class MailTests(StateDirTest):
         for field in (out["items"][0]["sender"], out["items"][0]["subject"]):
             self.assertEqual([c for c in field if ord(c) < 32 or 0x7f <= ord(c) <= 0x9f or c in "\u202e\u200b"], [])
         self.assertEqual(out["items"][0]["subject"], "Re: [2J evil text")
+        sneaky = self.read(Runner(payload(item("A <a@x.test>", "hi\u061c\u2060\U000e0041\ufe0f there", 1))))
+        self.assertEqual(sneaky["items"][0]["subject"], "hi there")
 
     def test_one_line_says_100_plus_when_capped(self):
         self.assertEqual(mail.one_line({"unread_count": 100, "flagged_count": 0, "capped": True}), "100+ unread in the last 2 days")

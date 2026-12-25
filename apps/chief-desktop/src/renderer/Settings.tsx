@@ -222,7 +222,7 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
       </Section>
 
       <Section id="settings-mail" title="Mail">
-        <Row label="Show unread mail on Today" note="Reads sender names and subjects (never the message text) from the Mail app, on this Mac only. macOS asks once to let Master Chief control Mail. Turning it off also forgets what was read.">
+        <Row label="Show unread mail on Today" note="Reads sender names and subjects (never the message text) from the Mail app, on this Mac only. macOS asks once to let Master Chief control Mail. Turning it off clears the mail list from Today.">
           <input
             type="checkbox"
             aria-label="Show unread mail on Today"

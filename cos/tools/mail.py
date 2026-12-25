@@ -51,7 +51,7 @@ else {
 """ % (WINDOW_HOURS, SCRIPT_CAP)
 
 # Control characters, escape sequences and bidi overrides that a sender could hide in text.
-UNSAFE_RE = re.compile("[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+UNSAFE_RE = re.compile("[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufe00-\ufe0f\U000e0000-\U000e007f]")
 
 
 def clean(text) -> str:

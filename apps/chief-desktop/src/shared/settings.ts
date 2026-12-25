@@ -51,7 +51,7 @@ export function toConfigReport(v: unknown): ConfigReport | null {
   if (!isCount(o.search_daily_limit) || !isCount(o.search_monthly_limit)) return null;
   // An older Master Chief does not report it (missing or null): that means off. A value we don't know is refused.
   // An older Master Chief does not report it: that means off.
-  if (o.mail_enabled !== undefined && typeof o.mail_enabled !== "boolean") return null;
+  if (o.mail_enabled !== undefined && o.mail_enabled !== null && typeof o.mail_enabled !== "boolean") return null;
   const commute = o.commute_provider === undefined || o.commute_provider === null ? "off" : COMMUTE_CHOICES.find((c) => c === o.commute_provider);
   if (commute === undefined) return null;
   return {

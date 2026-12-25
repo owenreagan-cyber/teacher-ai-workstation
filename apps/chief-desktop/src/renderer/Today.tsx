@@ -260,7 +260,7 @@ export function MailCard({ section, now }: { section: Section<MailData>; now: Da
       ) : (
         <Fresh section={section} now={now}>
           {m.items.length === 0 ? (
-            <p className="text-[13px] text-muted">No unread mail in the last 2 days.</p>
+            <p className="text-[13px] text-muted">{m.unread_count ? `${count} unread in the last 2 days.` : "No unread mail in the last 2 days."}</p>
           ) : (
             <>
               <p className="mb-2 text-[12px] text-muted">

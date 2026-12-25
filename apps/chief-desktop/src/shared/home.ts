@@ -220,7 +220,10 @@ export function toCommute(v: unknown): CommuteData | null {
 
 function mailItem(v: unknown): MailItem | null {
   if (!isObj(v) || typeof v.flagged !== "boolean") return null;
-  const clip = (x: unknown, max: number): string | null => (typeof x === "string" ? stripUrls(x).trim().slice(0, max) : null);
+  // Same scrub as cos: control characters, escape codes and text-direction tricks become spaces.
+  const unsafe = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufe00-\ufe0f\u{e0000}-\u{e007f}]/gu;
+  const clip = (x: unknown, max: number): string | null =>
+    typeof x === "string" ? stripUrls(x).replace(unsafe, " ").replace(/\s+/g, " ").trim().slice(0, max) : null;
   const sender = clip(v.sender, 60), subject = clip(v.subject, 100), received = clip(v.received, 30);
   return sender === null || subject === null || received === null ? null : { sender, subject, received, flagged: v.flagged };
 }
@@ -230,7 +233,9 @@ export function toMail(v: unknown): MailData | null {
   if (!v.enabled) return { enabled: false, unread_count: null, flagged_count: null, items: [], as_of: null, capped: false };
   const unread = optInt(v.unread_count, 0, 100_000), flagged = optInt(v.flagged_count, 0, 100_000);
   const asOf = optStr(v.as_of, 20), items = Array.isArray(v.items) ? v.items.slice(0, 8).map(mailItem) : null;
-  if (unread === undefined || flagged === undefined || asOf === undefined || items === null || items.includes(null)) return null;
+  // An enabled card always carries its counts, so the summary line and the list cannot disagree.
+  if (unread === undefined || unread === null || flagged === undefined || flagged === null || asOf === undefined) return null;
+  if (items === null || items.includes(null)) return null;
   return { enabled: true, unread_count: unread, flagged_count: flagged, items: items as MailItem[], as_of: asOf, capped: v.capped === true };
 }
 

@@ -101,6 +101,9 @@ test("commute_provider: missing or null means off, an unknown value is refused",
   assert.equal(toConfigReport({ ...base, values: { ...base.values, commute_provider: null } }).values.commute_provider, "off");
   assert.equal(toConfigReport({ ...base, values: { ...base.values, commute_provider: "apple" } }).values.commute_provider, "apple");
   assert.equal(toConfigReport({ ...base, values: { ...base.values, commute_provider: "waze" } }), null);
+  assert.equal(toConfigReport({ ...base, values: { ...base.values, mail_enabled: null } }).values.mail_enabled, false);
+  assert.equal(toConfigReport({ ...base, values: { ...base.values, mail_enabled: true } }).values.mail_enabled, true);
+  assert.equal(toConfigReport({ ...base, values: { ...base.values, mail_enabled: "yes" } }), null);
 });
 
 test("place helpers", () => {

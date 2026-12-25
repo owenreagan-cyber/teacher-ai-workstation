@@ -1,7 +1,7 @@
 // The Today page and the cards it shares with the Mac and Agents pages. Display only: every value
 // comes from `cos home --json` (validated in src/shared/home.ts); the greeting and date come from the
 // current time. A card past its interval says "Stale · last checked …" and fades its numbers.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   type BuildsData,
@@ -21,6 +21,7 @@ import {
   type CommuteData,
   type MailData,
 } from "../shared/home";
+import { toDevWork, type DevWork, type DevWorkRepo } from "../shared/devwork";
 import { WeatherIcon } from "./Blocks";
 import { TaskCenter } from "./Tasks";
 
@@ -406,6 +407,79 @@ export function AgentsCard() {
   );
 }
 
+/** How long ago a scan finished, in plain words. */
+export function scanAge(iso: string, now: Date): string {
+  const mins = Math.max(0, Math.round((now.getTime() - Date.parse(iso)) / 60_000));
+  if (mins < 2) return "just now";
+  if (mins < 60) return `${mins} minutes ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 36) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} days ago`;
+}
+
+function repoWork(r: DevWorkRepo): string {
+  const parts: string[] = [];
+  if (r.modified > 0) parts.push(`${r.modified} changed`);
+  if (r.untracked > 0) parts.push(`${r.untracked} new`);
+  if (r.ahead > 0) parts.push(`${r.ahead} not pushed`);
+  return parts.join(", ");
+}
+
+/** Dev work from the last Development scan the owner ran. It never starts a scan or reads a repo. */
+export function DevWorkCard({ work, failed, now, onAction }: { work: DevWork | null; failed?: boolean; now: Date; onAction: OnAction }) {
+  const scanAgain = (
+    <button
+      type="button"
+      className="rounded-md border border-line px-2 py-1 text-[12px] hover:bg-surface"
+      onClick={() => onAction({ type: "page", label: "Scan again", page: "agents" })}
+    >
+      {work ? "Scan again" : "Open scan"}
+    </button>
+  );
+  return (
+    <Card title="Dev work" extra={work ? <span className="text-[12px] text-muted">checked {scanAge(work.finished_at, now)}</span> : null}>
+      {!work ? (
+        <div className="space-y-2">
+          <p className="text-[13px] text-muted">
+            {failed
+              ? "Could not read the last scan summary. You can run a new scan."
+              : "No development scan yet. Run one and this card shows which projects have unsaved or unpushed work."}
+          </p>
+          {scanAgain}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-[13px]">
+            {work.needs_attention > 0
+              ? `${work.needs_attention} of ${work.repositories} projects have unsaved or unpushed work.`
+              : work.unchecked === 0
+                ? `All ${work.repositories} projects are clean and pushed.`
+                : `No unsaved or unpushed work found in the ${work.repositories - work.unchecked} projects that could be read.`}
+            {work.unchecked > 0 ? ` ${work.unchecked} could not be checked.` : ""}
+            {work.partial ? " This scan was incomplete." : ""}
+          </p>
+          {work.repos.length > 0 && (
+            <ul className="space-y-1">
+              {work.repos.map((r, i) => (
+                <li key={`${i}-${r.name}`} className="text-[13px]">
+                  <span className="font-medium">{r.name}</span>
+                  {r.branch ? <span className="text-muted"> on {r.branch}</span> : null}
+                  <span className="text-muted"> · {repoWork(r)}</span>
+                </li>
+              ))}
+              {work.needs_attention > work.repos.length && (
+                <li className="text-[12px] text-muted">and {work.needs_attention - work.repos.length} more</li>
+              )}
+            </ul>
+          )}
+          {scanAgain}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function BuildsCard({ section, now }: { section: Section<BuildsData>; now: Date }) {
   const items = section.data?.items ?? [];
   return (
@@ -445,6 +519,20 @@ type TodayProps = {
 
 export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: TodayProps) {
   const snap = home.state === "ready" ? home.snap : null;
+  const [devWork, setDevWork] = useState<DevWork | null>(null);
+  const [devWorkFailed, setDevWorkFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const load = () => {
+      void window.chief.devScanLast().then(
+        (w) => { if (live) { setDevWork(toDevWork(w)); setDevWorkFailed(false); } },
+        () => { if (live) setDevWorkFailed(true); },
+      );
+    };
+    load();
+    window.addEventListener("focus", load); // coming back from a scan or another app refreshes it
+    return () => { live = false; window.removeEventListener("focus", load); };
+  }, []);
   return (
     <div className="@container mx-auto max-w-[1280px] space-y-4 p-6">
       <header className="flex flex-wrap items-end gap-3">
@@ -496,6 +584,7 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
             {snap.mail && snap.mail.data?.enabled !== false && <div className="@5xl:col-span-2"><MailCard section={snap.mail} now={now} /></div>}
             <div className="@5xl:col-span-2"><BuildsCard section={snap.builds} now={now} /></div>
             <div className="@5xl:col-span-2"><MacCard section={snap.mac} history={snap.mac_history} now={now} /></div>
+            <div className="@5xl:col-span-2"><DevWorkCard work={devWork} failed={devWorkFailed} now={now} onAction={onAction} /></div>
             <div className="@5xl:col-span-2"><AgentsCard /></div>
           </div>
         </>

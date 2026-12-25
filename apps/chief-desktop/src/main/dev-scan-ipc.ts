@@ -6,6 +6,7 @@
 //  - roots come only from the approved-roots file, which changes only via the native folder picker;
 //  - the task kind and title are constants.
 import type { DevScanRootsResult, DevScanRunResult } from "../shared/devscan.js";
+import { saveDevWork, readDevWork } from "./dev-work.js";
 import { addApprovedRoot, readApprovedRoots, removeApprovedRoot } from "./dev-scan.js";
 import { validateDevScanRootPath, validateDevScanRun, validateTaskId } from "./ipc-cosd.js";
 
@@ -38,13 +39,29 @@ export function createDevScanHandlers(deps: DevScanHandlerDeps) {
     if (running) return BUSY;
     running = true;
     try {
-      return await work();
+      return remember(await work());
     } finally {
       running = false;
     }
   };
 
+  // Every scan report that reaches the owner also leaves a small digest for the Today card.
+  const remember = (res: DevScanRunResult): DevScanRunResult => {
+    if (res.ok && res.report) {
+      try {
+        saveDevWork(deps.stateDir, res.report);
+      } catch {
+        // the digest is a convenience; the scan result is returned untouched
+      }
+    }
+    return res;
+  };
+
   return {
+    last() {
+      return readDevWork(deps.stateDir);
+    },
+
     roots(): DevScanRootsResult {
       return { ok: true, roots: readApprovedRoots(deps.stateDir, home) };
     },
@@ -76,7 +93,7 @@ export function createDevScanHandlers(deps: DevScanHandlerDeps) {
     },
 
     report(taskId: unknown): Promise<DevScanRunResult> {
-      return deps.runtime.devScanReport(validateTaskId(taskId));
+      return deps.runtime.devScanReport(validateTaskId(taskId)).then(remember);
     },
   };
 }

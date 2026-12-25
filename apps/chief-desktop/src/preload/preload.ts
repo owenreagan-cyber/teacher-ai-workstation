@@ -39,6 +39,7 @@ const bridge: PreloadBridge = {
   retryTask: (taskId) => electron.ipcRenderer.invoke("chief:task-retry", String(taskId)),
   taskHistory: (taskId) => electron.ipcRenderer.invoke("chief:task-history", String(taskId)),
   queueSnapshot: () => electron.ipcRenderer.invoke("chief:queue"),
+  devScanLast: () => electron.ipcRenderer.invoke("chief:devscan-last"),
   devScanRoots: () => electron.ipcRenderer.invoke("chief:devscan-roots"),
   devScanAddRoot: () => electron.ipcRenderer.invoke("chief:devscan-add-root"),
   devScanRemoveRoot: (rootPath) => electron.ipcRenderer.invoke("chief:devscan-remove-root", String(rootPath)),

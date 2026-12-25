@@ -85,7 +85,7 @@ test("the native confirmation: Allow is never the default, and anything but Allo
   assert.equal(await confirmSite("espn.com", async () => { throw new Error("closed"); }), false);
   const never = async () => { throw new Error("must not open a dialog for a bad name"); };
   for (const host of BAD) assert.equal(await confirmSite(host, never), false, String(host));
-  assert.match(approvalPrompt("espn.com").message, /^Let Chief read pages on espn\.com\?$/);
+  assert.match(approvalPrompt("espn.com").message, /^Let Master Chief read pages on espn\.com\?$/);
 });
 
 test("the approve flow asks cos only after Allow; declining or a bad name never reaches cos", async () => {
@@ -215,6 +215,6 @@ test("the approval card shows the site, a 44 px Approve button, and what it cove
 
 test("Settings has a Websites section with the exact-name note", () => {
   const html = renderToStaticMarkup(React.createElement(WebsitesSection));
-  assert.ok(html.includes("Websites Chief can read"));
+  assert.ok(html.includes("Websites Master Chief can read"));
   assert.ok(html.includes("Only the exact name you approved"));
 });

@@ -16,7 +16,9 @@ test("the saved-settings folder keeps the old name so nothing is lost by the ren
 });
 
 test("main sets that folder before the app is ready, and the product name really is Master Chief", () => {
-  const main = fs.readFileSync(path.join(ROOT, "src", "main", "main.ts"), "utf8");
+  // Look only at real code: a comment that merely mentions the call must not satisfy this.
+  const main = fs.readFileSync(path.join(ROOT, "src", "main", "main.ts"), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  assert.match(main, /^app\.setPath\("userData", userDataDir\(app\.getPath\("appData"\)\)\);$/m);
   const set = main.indexOf('app.setPath("userData", userDataDir(app.getPath("appData")))');
   assert.ok(set > 0, "userData is pinned");
   assert.ok(set < main.indexOf("app.whenReady"), "pinned before ready");

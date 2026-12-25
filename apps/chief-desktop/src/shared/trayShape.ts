@@ -21,7 +21,8 @@ export function inside(poly: readonly Pt[], x: number, y: number): boolean {
   return hit;
 }
 
-/** Alpha (0..1) of the menu bar mark at a point: inside the shield and outside the star. */
+/** 1 where the mark is solid (inside the shield, outside the star), else 0. The menu bar image samples this 4x4 per
+ *  pixel, which is what gives its edges their smooth alpha. */
 export function coverage(x: number, y: number): number {
   return inside(SHIELD, x, y) && !inside(STAR, x, y) ? 1 : 0;
 }

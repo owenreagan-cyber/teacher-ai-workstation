@@ -370,7 +370,7 @@ def cmd_auto_search(cfg: Config, args) -> int:
 
 
 def cmd_sites(cfg: Config, args) -> int:
-    """List, approve or revoke the websites Chief may read (web.fetch). Audited."""
+    """List, approve or revoke the websites Master Chief may read (web.fetch). Audited."""
     from cos.approved_sites import ApprovedSites, SitesError
     sites = ApprovedSites(cfg.state_dir)
     audit = AuditLog(cfg.audit_path, extra={"fixture": True} if cfg.fixture_dir else None)

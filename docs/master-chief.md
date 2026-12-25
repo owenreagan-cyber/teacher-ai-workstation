@@ -22,10 +22,16 @@ It copies no game, brand or character artwork.
 
 Rebuild after editing the SVG: `python3 scripts/make-icons.py` (needs `rsvg-convert` and Pillow).
 The menu bar icon is the same shield drawn in code (`src/shared/trayShape.ts`), as a template image so macOS tints it.
-Chief stays a menu-bar-only app (no Dock icon), so the icon shows in the menu bar, Finder, Applications, Launchpad
-and notifications.
+Master Chief stays a menu-bar-only app (no Dock icon). The icon is meant to show in the menu bar, Finder, Applications,
+Launchpad and notifications; that has not been checked on a real Mac yet.
 
 ## Before this goes to the App Store
 
 "Master Chief" is also the name of a well-known game character. Using it for a private app on Owen's own Mac is
 fine; before any public release (App Store, TestFlight to others) check the name and consider a distinct one.
+
+## Saved settings keep their old folder
+
+The app's own small files (window position, theme, preferences, pill position) live in
+`~/Library/Application Support/Chief`. Electron would normally move them to a "Master Chief" folder after the rename and
+lose them, so the folder is pinned in `src/main/app-paths.ts`. The `cos` state folder stays `ChiefOfStaff`.

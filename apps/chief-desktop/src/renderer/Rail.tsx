@@ -1,6 +1,7 @@
 // The left rail: Chief mark and status, the pages (⌘1–⌘5), Settings, and a quiet Stop Chief.
 // Collapsed (icons only) below RAIL_BREAKPOINT_PX and in Focus; every icon-only button keeps its
 // name in aria-label.
+import { SHIELD, STAR } from "../shared/trayShape";
 import { type Page, RAIL_PAGES } from "../shared/layout";
 import { AgentsIcon, ChatIcon, DevicesIcon, FilesIcon, MacIcon, PlayIcon, SettingsIcon, StopIcon, TodayIcon } from "./icons";
 import type { Dot } from "./messages";
@@ -60,6 +61,12 @@ function RailButton(props: {
   );
 }
 
+/** The shield with a star cut out (same shape as the menu bar icon), as an SVG path. */
+function markPath(): string {
+  const ring = (pts: readonly (readonly [number, number])[]) => `M${pts.map(([x, y]) => `${x} ${y}`).join("L")}Z`;
+  return ring(SHIELD) + ring(STAR);
+}
+
 export function Rail({ collapsed, active, dot, stopped, onPage, onKillSwitch }: Props) {
   return (
     <nav
@@ -68,7 +75,11 @@ export function Rail({ collapsed, active, dot, stopped, onPage, onKillSwitch }: 
       className={`drag flex h-full shrink-0 flex-col border-r border-line bg-surface pb-3 pt-[44px] ${collapsed ? "w-[60px] px-2" : "w-[208px] px-3"}`}
     >
       <div className={`mb-4 flex items-center gap-2 ${collapsed ? "justify-center" : "px-1"}`}>
-        <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-ink font-mono text-[13px] font-semibold text-bg">C</span>
+        <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-lg bg-ink text-bg">
+          <svg viewBox="0 0 18 18" width="16" height="16" fill="currentColor" fillRule="evenodd" focusable="false">
+            <path d={markPath()} />
+          </svg>
+        </span>
         {!collapsed && <span className="text-[14px] font-semibold">Master Chief</span>}
         <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[dot.color]}`} role="status" aria-label={dot.label} title={dot.label} />
         {!collapsed && <span className="truncate text-[12px] text-muted">{dot.label}</span>}

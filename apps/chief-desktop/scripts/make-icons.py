@@ -16,7 +16,7 @@ SVG = ROOT / "icon.svg"
 
 def render(svg_text: str, px: int) -> Image.Image:
     out = subprocess.run(["rsvg-convert", "-w", str(px), "-h", str(px), "-f", "png"],
-                         input=svg_text.encode(), capture_output=True, check=True).stdout
+                         input=svg_text.encode(), capture_output=True, check=True, timeout=60).stdout
     return Image.open(io.BytesIO(out)).convert("RGBA")
 
 def main() -> int:
@@ -25,13 +25,20 @@ def main() -> int:
     master.save(ROOT / "icon-1024.png")
 
     # iOS: same artwork, tile stretched to the full canvas and flattened (no alpha).
-    ios = (mac.replace('<rect x="100" y="100" width="824" height="824" rx="184"/>', '<rect x="0" y="0" width="1024" height="1024"/>')
-              .replace('<rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>', '<rect width="1024" height="1024" fill="url(#bg)"/>')
-              .replace('<rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>', '<rect width="1024" height="1024" fill="url(#glow)"/>')
-              .replace('<rect x="101.5" y="101.5" width="821" height="821" rx="182.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="3"/>', ""))
+    def swap(text: str, old: str, new: str) -> str:
+        if old not in text:
+            raise SystemExit(f"icon.svg changed: expected this to still be in it, so the iOS master would be wrong: {old[:60]}")
+        return text.replace(old, new)
+
+    ios = mac
+    ios = swap(ios, '<rect x="100" y="100" width="824" height="824" rx="184"/>', '<rect x="0" y="0" width="1024" height="1024"/>')
+    ios = swap(ios, '<rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>', '<rect width="1024" height="1024" fill="url(#bg)"/>')
+    ios = swap(ios, '<rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>', '<rect width="1024" height="1024" fill="url(#glow)"/>')
+    ios = swap(ios, '<rect x="101.5" y="101.5" width="821" height="821" rx="182.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="3"/>', "")
     (ROOT / "ios").mkdir(exist_ok=True)
     flat = Image.new("RGB", (1024, 1024), (38, 48, 143))
-    flat.paste(render(ios, 1024), (0, 0), render(ios, 1024))
+    art = render(ios, 1024)
+    flat.paste(art, (0, 0), art)
     flat.save(ROOT / "ios" / "AppIcon-1024.png")
 
     # .icns with PNG payloads: (type, pixel size)

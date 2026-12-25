@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { app, BrowserWindow, screen, type WebContents } from "electron";
 
-import { type CompanionState, clampToAreas, COMPANION_SIZES, placePill, type Rect, transition } from "../shared/companion.js";
+import { type CompanionState, clampToAreas, COMPANION_SIZES, placePill, type Rect, tabBounds, transition } from "../shared/companion.js";
 import { loadCompanion, saveCompanion } from "./companion-store.js";
 import { APP_URL } from "./security.js";
 
@@ -27,10 +27,13 @@ const areas = (): Rect[] => screen.getAllDisplays().map((d) => d.workArea);
 // across Spaces, not in Cmd-Tab): panel type, "status" level, visible on full screen, and the
 // app itself is menu-bar only (the dock is hidden in main.ts).
 export function createCompanion(devUrl: string | null): BrowserWindow {
-  state = "pill"; // a new window always starts as the pill, with nothing remembered from an old one
-  remembered = null;
   clearTimeout(saveTimer);
-  const bounds = placePill(loadCompanion(app.getPath.bind(app)), areas(), screen.getPrimaryDisplay().workArea);
+  const pillBounds = placePill(loadCompanion(app.getPath.bind(app)), areas(), screen.getPrimaryDisplay().workArea);
+  // A new window starts tucked: the slim tab at the screen edge, so it is never in the way. The pill's own
+  // spot is remembered, so opening the tab puts the pill back exactly there.
+  state = "tab";
+  remembered = pillBounds;
+  const bounds = tabBounds(pillBounds, areas());
   const win = new BrowserWindow({
     ...bounds,
     show: false,

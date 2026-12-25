@@ -228,7 +228,7 @@ export function QuickChatView(p: ChatViewProps) {
 }
 
 export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }) {
-  const [view, setView] = useState<CompanionState>("pill");
+  const [view, setView] = useState<CompanionState>("tab");
   const [status, setStatus] = useState<StatusResult | null>(null);
   const [needs, setNeeds] = useState<NeedItem[] | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -253,9 +253,9 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
     setNeeds(needsFromHome(home.status === "fulfilled" ? (home.value as Parameters<typeof needsFromHome>[0]) : null));
   }, [bridge]);
 
-  // The window may be larger than the pill if this page was reloaded; start from the pill.
+  // A new window starts tucked to the screen edge; make sure the window and the page agree (also after a reload).
   useEffect(() => {
-    bridge.companionSet("pill").catch(() => undefined);
+    bridge.companionSet("tab").catch(() => undefined);
   }, [bridge]);
 
   useEffect(() => {
@@ -286,7 +286,7 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
       clearTimeout(noticeTimer.current);
     };
   }, []);
-  const viewRef = useRef<CompanionState>("pill");
+  const viewRef = useRef<CompanionState>("tab");
   const seq = useRef(0);
   const go = useCallback(
     (next: CompanionState) => {

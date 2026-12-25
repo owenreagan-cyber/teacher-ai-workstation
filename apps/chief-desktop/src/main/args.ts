@@ -6,12 +6,15 @@ export const MAX_QUESTION_CHARS = 4000;
 export const STOP_REASON = "chief-desktop";
 
 import { SETTABLE_KEYS } from "../shared/settings.js";
+import { isSiteHost } from "../shared/sites.js";
 
 export type Action =
   | "ask" | "history" | "brief" | "status" | "stop" | "resume" | "warm" | "auto-search" | "home"
-  | "config-get" | "config-set";
+  | "config-get" | "config-set" | "sites-list" | "sites-approve" | "sites-revoke";
 
-export type Params = { question?: unknown; sessionId?: unknown; enabled?: unknown; cached?: unknown; key?: unknown; value?: unknown };
+export type Params = {
+  question?: unknown; sessionId?: unknown; enabled?: unknown; cached?: unknown; key?: unknown; value?: unknown; host?: unknown;
+};
 export const MAX_CONFIG_VALUE_CHARS = 4000;
 
 export class ArgsError extends Error {}
@@ -39,6 +42,11 @@ export function checkConfigKey(key: unknown): string {
     throw new ArgsError(`setting ${String(key)} can't be changed from the window`);
   }
   return key;
+}
+
+export function checkSiteHost(host: unknown): string {
+  if (!isSiteHost(host)) throw new ArgsError("that is not a plain website name such as espn.com");
+  return host;
 }
 
 function configValue(value: unknown): string {
@@ -81,6 +89,12 @@ export function buildArgs(action: Action, params: Params = {}): string[] {
     case "config-set":
       // Only the keys the Settings screen may change; the value travels as one JSON argv element.
       return ["config", "set", "--json", "--", checkConfigKey(params.key), configValue(params.value)];
+    case "sites-list":
+      return ["sites", "list", "--json"];
+    case "sites-approve":
+      return ["sites", "approve", "--json", "--", checkSiteHost(params.host)];
+    case "sites-revoke":
+      return ["sites", "revoke", "--json", "--", checkSiteHost(params.host)];
     default:
       throw new ArgsError(`unknown action: ${String(action)}`);
   }

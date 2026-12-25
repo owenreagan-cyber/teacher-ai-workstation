@@ -40,7 +40,7 @@ test("valid blocks pass with exactly their fields", () => {
   assert.deepEqual(toBlocks(BLOCKS), BLOCKS);
   const extra = toBlock({ type: "text", text: "x", html: "<b>x</b>" });
   assert.deepEqual(extra, { type: "text", text: "x" });
-  assert.deepEqual([...BLOCK_TYPES].sort(), ["forecast_daily", "forecast_hourly", "notice", "searched", "sources", "suggestions", "text", "weather_now"]);
+  assert.deepEqual([...BLOCK_TYPES].sort(), ["forecast_daily", "forecast_hourly", "notice", "searched", "site_approval", "sources", "suggestions", "text", "weather_now"]);
 });
 
 test("unknown types and bad fields are rejected; one bad block never blanks the rest", () => {

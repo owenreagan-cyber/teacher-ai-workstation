@@ -1,0 +1,139 @@
+"""mail.unread: off by default, fixed read-only script, headers only, names without addresses."""
+from __future__ import annotations
+
+import json
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from support import FIXED_NOW, StateDirTest, make_ctx
+
+from cos.tools import CmdResult, build_registry, mail
+
+NOW = FIXED_NOW
+
+
+def iso(delta_hours: float) -> str:
+    return (NOW - timedelta(hours=delta_hours)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def item(sender, subject, hours_ago, flagged=False):
+    return {"sender": sender, "subject": subject, "received": iso(hours_ago), "flagged": flagged}
+
+
+class Runner:
+    def __init__(self, stdout="", returncode=0, stderr="", raises=None):
+        self.stdout, self.returncode, self.stderr, self.raises, self.calls = stdout, returncode, stderr, raises, []
+
+    def __call__(self, argv, timeout, cwd=None):
+        self.calls.append(list(argv))
+        if self.raises:
+            raise self.raises
+        return CmdResult(self.returncode, self.stdout, self.stderr)
+
+
+def payload(*items, status="ok"):
+    return json.dumps({"status": status, "items": list(items)})
+
+
+class MailTests(StateDirTest):
+    def read(self, runner, enabled=True):
+        return mail.unread(make_ctx(self.config(mail_enabled=enabled), run=runner), {})
+
+    def test_off_by_default_and_never_runs_anything(self):
+        runner = Runner(payload())
+        out = self.read(runner, enabled=False)
+        self.assertIn("mail is off", out["error"])
+        self.assertEqual(runner.calls, [])
+
+    def test_reads_with_one_fixed_osascript_call(self):
+        runner = Runner(payload(item("A <a@x.test>", "Hi", 1)))
+        self.read(runner)
+        self.assertEqual(len(runner.calls), 1)
+        argv = runner.calls[0]
+        self.assertEqual(argv[:3], ["/usr/bin/osascript", "-l", "JavaScript"])
+        self.assertEqual(argv[3], "-e")
+        self.assertEqual(argv[4], mail.SCRIPT)
+
+    def test_script_reads_headers_only_and_never_launches_mail(self):
+        s = mail.SCRIPT
+        for field in (".sender()", ".subject()", ".dateReceived()", ".flaggedStatus()"):
+            self.assertIn(field, s)
+        for forbidden in ("content()", ".source()", "attachments", "emailAddress", "send(", "delete", "move(", "readStatus = ", "make("):
+            self.assertNotIn(forbidden, s)
+        self.assertIn("mail.running()", s)
+
+    def test_senders_lose_their_address_and_subjects_are_clipped(self):
+        out = self.read(Runner(payload(
+            item('"Jane Parent" <jane@example.test>', "x" * 300, 2),
+            item("bare@example.test", "  spaced   out  ", 3),
+            item("Plain Name", "", 4))))
+        names = [m["sender"] for m in out["items"]]
+        self.assertEqual(names, ["Jane Parent", "(sender)", "Plain Name"])
+        self.assertEqual(len(out["items"][0]["subject"]), mail.SUBJECT_CAP)
+        self.assertEqual(out["items"][1]["subject"], "spaced out")
+        self.assertEqual(out["items"][2]["subject"], "(no subject)")
+        self.assertNotIn("@", json.dumps(out))
+
+    def test_flagged_first_then_newest_capped_and_counted(self):
+        items = [item(f"S{i} <s{i}@x.test>", f"m{i}", i + 1) for i in range(12)]
+        items.append(item("Flag <f@x.test>", "flagged one", 40, flagged=True))
+        out = self.read(Runner(payload(*items)))
+        self.assertEqual(out["unread_count"], 13)
+        self.assertEqual(out["flagged_count"], 1)
+        self.assertEqual(len(out["items"]), mail.MAX_ITEMS)
+        self.assertEqual(out["items"][0]["subject"], "flagged one")
+        self.assertEqual(out["items"][1]["subject"], "m0")
+
+    def test_old_and_future_messages_are_left_out(self):
+        out = self.read(Runner(payload(item("Old <o@x.test>", "old", 80), item("Soon <s@x.test>", "future", -30), item("Ok <k@x.test>", "ok", 5))))
+        self.assertEqual([m["subject"] for m in out["items"]], ["ok"])
+
+    def test_not_running_denied_and_garbage_are_clear_errors(self):
+        self.assertIn("not open", self.read(Runner(payload(status="not_running")))["error"])
+        denied = self.read(Runner("", 1, "execution error: Not authorized to send Apple events to Mail. (-1743) SECRET TEXT"))
+        self.assertIn("Automation", denied["error"])
+        self.assertNotIn("SECRET", denied["error"])
+        self.assertEqual(self.read(Runner("", 1, "boom"))["error"], "Mail could not be read")
+        self.assertIn("unexpected", self.read(Runner("not json"))["error"])
+        self.assertIn("unexpected", self.read(Runner('{"status": "ok"}'))["error"])
+        self.assertIn("OSError", self.read(Runner(raises=OSError("x")))["error"])
+
+    def test_registered_read_only_and_local_only(self):
+        tool = {t.name: t for t in mail.tools(make_ctx(self.config()))}["mail.unread"]
+        self.assertEqual((tool.side_effect, tool.data_class), ("none", "P0"))
+
+    def test_one_line(self):
+        self.assertEqual(mail.one_line({"unread_count": 0}), "No unread mail in the last 2 days")
+        self.assertEqual(mail.one_line({"unread_count": 5, "flagged_count": 2}), "5 unread in the last 2 days, 2 flagged")
+
+
+class MailConfigTests(StateDirTest):
+    def test_defaults_off_and_must_be_a_boolean(self):
+        from cos.config import ConfigError, SETTABLE, config_values
+        self.assertFalse(self.config().mail_enabled)
+        self.assertIn("mail_enabled", SETTABLE)
+        self.assertIs(config_values(self.config(mail_enabled=True))["mail_enabled"], True)
+
+
+class MailFixtureAndHomeTests(StateDirTest):
+    def test_fixture_mail_reads_through_the_same_normalizer_when_enabled(self):
+        from pathlib import Path
+        from cos import fixture
+        from cos.registry import Tool
+        fixtures = Path(__file__).resolve().parents[2] / "evals" / "fixtures" / "default"
+        data = json.loads((fixtures / "mail.json").read_text())
+        out = mail.result_from(data, datetime.fromisoformat("2026-10-01T14:30:00-04:00"))
+        self.assertEqual((out["unread_count"], out["flagged_count"]), (3, 1))
+        self.assertEqual(out["items"][0]["subject"], "Fire drill schedule")  # flagged first
+        self.assertNotIn("@", json.dumps(out) .replace("(sender)", ""))
+
+    def test_home_mail_section_carries_only_the_known_fields(self):
+        from cos import home
+        got = home.mail_data({"unread_count": 2, "items": [], "secret": "x", "flagged_count": 0,
+                              "window_hours": 48, "as_of": "9:00 AM"})
+        self.assertEqual(sorted(got), ["as_of", "flagged_count", "items", "unread_count", "window_hours"])
+        self.assertIn("mail", home.SECTIONS)
+
+
+if __name__ == "__main__":
+    unittest.main()

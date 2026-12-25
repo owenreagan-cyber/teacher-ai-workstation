@@ -185,8 +185,11 @@ class FixtureModeTests(EnvMixin, StateDirTest):
                          ["Test Result B", "Test Result C", "Test Result D", "Test Result E"])
         self.assertEqual((results["web.fetch"]["title"], results["web.fetch"]["text"]),
                          ("Test Page", "Test Headline\nTest paragraph one."))
+        # Mail is off until Owen turns it on, even with a fixture; every other tool reads cleanly.
+        self.assertIn("mail is off", results["mail.unread"]["error"])
         for name, result in results.items():
-            self.assertNotIn("error", result, name)
+            if name != "mail.unread":
+                self.assertNotIn("error", result, name)
         self.assertEqual(self.recorder.calls, [])
 
     def test_tool_context_refuses_commands_and_requests(self):

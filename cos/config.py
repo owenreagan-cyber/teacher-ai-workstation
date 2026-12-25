@@ -51,6 +51,7 @@ DEFAULTS = {
     "search_daily_limit": 30,
     "search_monthly_limit": 600,
     "auto_search": True,
+    "mail_enabled": False,
     "commute_provider": "off",
     "commute_from": "home",
     "commute_to": "work",
@@ -175,6 +176,7 @@ class Config:
     search_monthly_limit: int = 600
     places: dict[str, Place] = field(default_factory=dict)
     auto_search: bool = True
+    mail_enabled: bool = False  # reads Mail headers on this Mac; off until Owen turns it on
     commute_provider: str = "off"  # "off", "apple" (Apple Maps) or "google" (Google Maps)
     commute_from: str = "home"  # keys of "places"; the clock flips the direction after noon
     commute_to: str = "work"
@@ -327,6 +329,8 @@ def config_from(user: dict, root: Path, fixtures: Path | None = None) -> Config:
         raise ConfigError('model_keep_alive must be an Ollama duration such as "30m", "2h", or "0"')
     if not isinstance(data["auto_search"], bool):
         raise ConfigError("auto_search must be true or false")
+    if not isinstance(data["mail_enabled"], bool):
+        raise ConfigError("mail_enabled must be true or false")
     for name in ("search_daily_limit", "search_monthly_limit"):
         v = data[name]
         if not isinstance(v, int) or isinstance(v, bool) or v < 0:
@@ -366,6 +370,7 @@ def config_from(user: dict, root: Path, fixtures: Path | None = None) -> Config:
         search_monthly_limit=data["search_monthly_limit"],
         places=places,
         auto_search=data["auto_search"],
+        mail_enabled=data["mail_enabled"],
         commute_provider=data["commute_provider"],
         commute_from=data["commute_from"],
         commute_to=data["commute_to"],
@@ -398,7 +403,7 @@ def write_config_value(key: str, value, root: Path | None = None) -> Path:
 
 
 # What `cos config set` (and so the Settings screen) may change. Everything else stays a hand edit.
-SETTABLE = ("places", "auto_search", "model", "model_keep_alive", "commute_provider", "commute_from",
+SETTABLE = ("places", "auto_search", "mail_enabled", "model", "model_keep_alive", "commute_provider", "commute_from",
             "commute_to", "commute_arrive_by", "commute_daily_limit")
 
 
@@ -408,6 +413,7 @@ def config_values(cfg: Config) -> dict:
         "places": {k: {"name": p.name, "latitude": p.latitude, "longitude": p.longitude}
                    for k, p in weather_places(cfg).items()},
         "auto_search": cfg.auto_search,
+        "mail_enabled": cfg.mail_enabled,
         "model": cfg.model,
         "fallback_model": cfg.fallback_model,
         "model_keep_alive": cfg.model_keep_alive,

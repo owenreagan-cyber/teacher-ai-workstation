@@ -41,6 +41,18 @@ test("paths never reach the digest, and names are scrubbed", () => {
   assert.equal(d.repos[0].branch, "x y");
 });
 
+test("odd counts in a report cannot reach the card, and an inconsistent digest is rejected", () => {
+  const d = summarizeScan(report([repo("x", { modified_count: -3, untracked_count: 2.5, ahead: "9" }), repo("y", { modified_count: 1 })]));
+  assert.equal(d.needs_attention, 1);
+  assert.equal(d.repos[0].name, "y");
+  const good = summarizeScan(report([repo("a", { modified_count: 2 })]));
+  assert.equal(toDevWork({ ...good, needs_attention: 99 }), null, "more attention than repos");
+  assert.equal(toDevWork({ ...good, needs_attention: 0 }), null, "lists a repo it does not count");
+  const noBranch = structuredClone(good); delete noBranch.repos[0].branch;
+  assert.equal(toDevWork(noBranch), null, "a missing branch key is damage");
+  assert.equal(toDevWork({ ...good, repos: [{ ...good.repos[0], branch: 7 }] }), null);
+});
+
 test("a partial scan is flagged, and a report without a finish time gives no digest", () => {
   assert.equal(summarizeScan(report([], { status: "partial" })).partial, true);
   assert.equal(summarizeScan(report([], { finished_at: "yesterday" })), null);
@@ -53,7 +65,6 @@ test("damaged stored digests are rejected whole", () => {
     { ...good, repos: [{ ...good.repos[0], modified: "2" }] }, { ...good, repos: Array(6).fill(good.repos[0]) }, { ...good, repos: [null] }]) {
     assert.equal(toDevWork(bad), null, JSON.stringify(bad)?.slice(0, 60));
   }
-  assert.equal(toDevWork({ ...good, needs_attention: 99 }).needs_attention, good.repositories, "count cannot exceed repos");
 });
 
 test("save then read round-trips, in a private file, and a bad file reads as nothing", () => {
@@ -69,6 +80,18 @@ test("save then read round-trips, in a private file, and a bad file reads as not
   fs.rmSync(path.join(d, DEV_WORK_FILENAME));
   fs.symlinkSync(path.join(tmp, "elsewhere"), path.join(d, DEV_WORK_FILENAME));
   assert.equal(readDevWork(d), null, "a link is never followed");
+});
+
+test("an older report fetched later never replaces a newer digest, and odd reports never throw", () => {
+  const d = dir();
+  saveDevWork(d, report([repo("new", { ahead: 1 })], { finished_at: "2026-12-25T11:00:00Z" }));
+  saveDevWork(d, report([repo("old", { ahead: 1 })], { finished_at: "2026-12-25T09:00:00Z" }));
+  assert.equal(readDevWork(d).repos[0].name, "new");
+  saveDevWork(d, report([repo("later", { ahead: 1 })], { finished_at: "2026-12-25T12:00:00Z" }));
+  assert.equal(readDevWork(d).repos[0].name, "later");
+  assert.doesNotThrow(() => saveDevWork(d, { status: "complete", finished_at: "2026-12-25T13:00:00Z", repositories: null }));
+  assert.doesNotThrow(() => saveDevWork(path.join(tmp, "no", "such", "\u0000"), report([])));
+  assert.equal(readDevWork(d).repos[0].name, "later");
 });
 
 test("a report the owner sees is remembered; a failure or a report not ready yet is not", async () => {

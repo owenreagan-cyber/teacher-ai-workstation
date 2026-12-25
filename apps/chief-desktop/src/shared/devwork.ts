@@ -43,9 +43,9 @@ export function summarizeScan(report: DevScanReport): DevWork | null {
     .map((r) => ({
       name: text(r.name, 60) ?? "",
       branch: r.branch === null ? null : text(r.branch, 60),
-      modified: r.modified_count ?? 0,
-      untracked: r.untracked_count ?? 0,
-      ahead: r.ahead ?? 0,
+      modified: count(r.modified_count) ?? 0,
+      untracked: count(r.untracked_count) ?? 0,
+      ahead: count(r.ahead) ?? 0,
     }))
     .filter((r) => r.name !== "" && (r.modified > 0 || r.untracked > 0 || r.ahead > 0))
     .sort((a, b) => b.modified + b.untracked + b.ahead - (a.modified + a.untracked + a.ahead) || a.name.localeCompare(b.name));
@@ -72,8 +72,10 @@ export function toDevWork(v: unknown): DevWork | null {
     const x = r as Record<string, unknown>;
     const name = text(x.name, 60), modified = count(x.modified), untracked = count(x.untracked), ahead = count(x.ahead);
     const branch = x.branch === null ? null : text(x.branch, 60);
-    if (!name || modified === null || untracked === null || ahead === null || branch === undefined) return null;
+    if (!("branch" in x) || !name || modified === null || untracked === null || ahead === null || (x.branch !== null && branch === null)) return null;
     repos.push({ name, branch, modified, untracked, ahead });
   }
-  return { finished_at: finished, partial: o.partial, repositories, needs_attention: Math.min(needs, repositories), repos };
+  // The counts must agree with each other: the card never says "2 of 1" or lists more repos than it counts.
+  if (needs > repositories || repos.length > needs) return null;
+  return { finished_at: finished, partial: o.partial, repositories, needs_attention: needs, repos };
 }

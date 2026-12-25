@@ -427,7 +427,7 @@ function repoWork(r: DevWorkRepo): string {
 }
 
 /** Dev work from the last Development scan the owner ran. It never starts a scan or reads a repo. */
-export function DevWorkCard({ work, now, onAction }: { work: DevWork | null; now: Date; onAction: OnAction }) {
+export function DevWorkCard({ work, failed, now, onAction }: { work: DevWork | null; failed?: boolean; now: Date; onAction: OnAction }) {
   const scanAgain = (
     <button
       type="button"
@@ -441,7 +441,11 @@ export function DevWorkCard({ work, now, onAction }: { work: DevWork | null; now
     <Card title="Dev work" extra={work ? <span className="text-[12px] text-muted">checked {scanAge(work.finished_at, now)}</span> : null}>
       {!work ? (
         <div className="space-y-2">
-          <p className="text-[13px] text-muted">No development scan yet. Run one and this card shows which projects have unsaved or unpushed work.</p>
+          <p className="text-[13px] text-muted">
+            {failed
+              ? "Could not read the last scan summary. You can run a new scan."
+              : "No development scan yet. Run one and this card shows which projects have unsaved or unpushed work."}
+          </p>
           {scanAgain}
         </div>
       ) : (
@@ -454,8 +458,8 @@ export function DevWorkCard({ work, now, onAction }: { work: DevWork | null; now
           </p>
           {work.repos.length > 0 && (
             <ul className="space-y-1">
-              {work.repos.map((r) => (
-                <li key={r.name} className="text-[13px]">
+              {work.repos.map((r, i) => (
+                <li key={`${i}-${r.name}`} className="text-[13px]">
                   <span className="font-medium">{r.name}</span>
                   {r.branch ? <span className="text-muted"> on {r.branch}</span> : null}
                   <span className="text-muted"> · {repoWork(r)}</span>
@@ -513,10 +517,18 @@ type TodayProps = {
 export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: TodayProps) {
   const snap = home.state === "ready" ? home.snap : null;
   const [devWork, setDevWork] = useState<DevWork | null>(null);
+  const [devWorkFailed, setDevWorkFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    void window.chief.devScanLast().then((w) => { if (live) setDevWork(toDevWork(w)); }, () => undefined);
-    return () => { live = false; };
+    const load = () => {
+      void window.chief.devScanLast().then(
+        (w) => { if (live) { setDevWork(toDevWork(w)); setDevWorkFailed(false); } },
+        () => { if (live) setDevWorkFailed(true); },
+      );
+    };
+    load();
+    window.addEventListener("focus", load); // coming back from a scan or another app refreshes it
+    return () => { live = false; window.removeEventListener("focus", load); };
   }, []);
   return (
     <div className="@container mx-auto max-w-[1280px] space-y-4 p-6">
@@ -569,7 +581,7 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
             {snap.mail && snap.mail.data?.enabled !== false && <div className="@5xl:col-span-2"><MailCard section={snap.mail} now={now} /></div>}
             <div className="@5xl:col-span-2"><BuildsCard section={snap.builds} now={now} /></div>
             <div className="@5xl:col-span-2"><MacCard section={snap.mac} history={snap.mac_history} now={now} /></div>
-            <div className="@5xl:col-span-2"><DevWorkCard work={devWork} now={now} onAction={onAction} /></div>
+            <div className="@5xl:col-span-2"><DevWorkCard work={devWork} failed={devWorkFailed} now={now} onAction={onAction} /></div>
             <div className="@5xl:col-span-2"><AgentsCard /></div>
           </div>
         </>

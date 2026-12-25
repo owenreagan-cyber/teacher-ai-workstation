@@ -47,7 +47,13 @@ export function createDevScanHandlers(deps: DevScanHandlerDeps) {
 
   // Every scan report that reaches the owner also leaves a small digest for the Today card.
   const remember = (res: DevScanRunResult): DevScanRunResult => {
-    if (res.ok && res.report) saveDevWork(deps.stateDir, res.report);
+    if (res.ok && res.report) {
+      try {
+        saveDevWork(deps.stateDir, res.report);
+      } catch {
+        // the digest is a convenience; the scan result is returned untouched
+      }
+    }
     return res;
   };
 

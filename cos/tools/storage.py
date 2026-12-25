@@ -23,8 +23,9 @@ AMBER_PCT, RED_PCT, CRITICAL_PCT = 15.0, 8.0, 2.0
 SWAP_AMBER_GB = 8.0
 
 
-def level_for(free_pct: float | None) -> str:
-    if free_pct is None:
+def level_for(free_pct) -> str:
+    """ok/amber/red/critical, or unknown for anything that is not a real number."""
+    if isinstance(free_pct, bool) or not isinstance(free_pct, (int, float)) or free_pct != free_pct:
         return "unknown"
     if free_pct < CRITICAL_PCT:
         return "critical"
@@ -48,8 +49,10 @@ def parse_data_volume(text: str) -> dict:
     if total_kb <= 0:
         return {}
     gb = 1024 * 1024
-    free_pct = round(avail_kb / total_kb * 100, 1)
-    return {"disk_total_gb": round(total_kb / gb), "disk_free_gb": round(avail_kb / gb, 1),
+    exact = avail_kb / total_kb * 100
+    free_pct = round(exact, 1)
+    # The level comes from the unrounded figure, so 1.96% free is critical, not red.
+    return {"level": level_for(exact), "disk_total_gb": round(total_kb / gb), "disk_free_gb": round(avail_kb / gb, 1),
             "disk_used_gb": round((total_kb - avail_kb) / gb, 1), "disk_free_pct": free_pct}
 
 
@@ -76,13 +79,22 @@ def measure(ctx, args: dict) -> dict:
             out.update(parser(res.stdout))
         except Exception as e:  # noqa: BLE001 - one failed probe must not hide the rest
             out[f"{argv[0].rsplit('/', 1)[-1]}_error"] = type(e).__name__
-    out["level"] = level_for(out.get("disk_free_pct"))
-    out["swap_high"] = out.get("swap_used_gb", 0) >= SWAP_AMBER_GB
-    return out
+    return normalize(out)
+
+
+def normalize(m) -> dict:
+    """One place that derives level and swap_high, for the live tool and fixtures alike.
+    A reading that is not usable gives level unknown, never a crash and never ok."""
+    m = dict(m) if isinstance(m, dict) else {}
+    if m.get("level") not in ("ok", "amber", "red", "critical"):
+        m["level"] = level_for(m.get("disk_free_pct"))
+    swap = m.get("swap_used_gb")
+    m["swap_high"] = bool(isinstance(swap, (int, float)) and not isinstance(swap, bool) and swap >= SWAP_AMBER_GB)
+    return m
 
 
 def one_line(m: dict) -> str:
-    if m.get("level") in (None, "unknown"):
+    if m.get("level") in (None, "unknown") or any(m.get(k) is None for k in ("disk_free_gb", "disk_total_gb", "disk_free_pct")):
         return "storage unavailable"
     text = f"{m['disk_free_gb']} GB free of {m['disk_total_gb']} GB ({m['disk_free_pct']}%), level {m['level']}"
     if m.get("swap_used_gb") is not None:

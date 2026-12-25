@@ -116,9 +116,7 @@ def _storage(fixture_dir):
         data = _read_json(fixture_dir, "storage.json")
         if "error" in data:
             return data
-        data.setdefault("level", storage.level_for(data.get("disk_free_pct")))
-        data.setdefault("swap_high", data.get("swap_used_gb", 0) >= storage.SWAP_AMBER_GB)
-        return data
+        return storage.normalize(data)
     return func
 
 

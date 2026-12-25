@@ -47,7 +47,7 @@ class NeedsTests(StateDirTest):
         cfg.setdefault("places", self.places)
         cfg.setdefault("repo_root", self.repo)
         config = self.config(**cfg)
-        ctx = ToolContext(config=config, clock=lambda: FIXED_NOW, run=runner or Runner())
+        ctx = ToolContext(config=config, clock=lambda: FIXED_NOW, run=runner or self.storage_runner(400))
         return needs.gather(config, ctx, FIXED_NOW)
 
     def storage_runner(self, free_gb, swap_gb=1.0, total_gb=1000):
@@ -80,9 +80,10 @@ class NeedsTests(StateDirTest):
         got = self.gather(self.storage_runner(400, swap_gb=12))
         self.assertEqual([i["id"] for i in got["items"] if i["id"].startswith("storage:")], ["storage:swap"])
 
-    def test_unreadable_storage_adds_no_item_and_never_hides_the_others(self):
-        got = self.gather(Runner())  # df, sysctl and memory_pressure all refused
-        self.assertEqual([i for i in got["items"] if i["id"].startswith("storage:")], [])
+    def test_unreadable_storage_is_visible_and_never_hides_the_others(self):
+        got = self.gather(Runner())  # this runner refuses df, sysctl and memory_pressure
+        self.assertEqual([(i["id"], i["kind"]) for i in got["items"] if i["id"].startswith("storage:")],
+                         [("storage:unknown", "info")])
         self.assertTrue(got["providers"]["storage"]["ok"])
 
     def ids(self, got):

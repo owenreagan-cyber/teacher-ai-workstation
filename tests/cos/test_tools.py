@@ -188,6 +188,20 @@ class StorageMeasureTests(StateDirTest):
         self.assertTrue(self.measure(400, swap="total = 20480.00M  used = 9216.00M  free = 11264.00M  (encrypted)\n")["swap_high"])
         self.assertTrue(self.measure(400, swap="total = 20.00G  used = 12.00G  free = 8.00G  (encrypted)\n")["swap_high"])
 
+    def test_level_uses_the_unrounded_free_percentage(self):
+        # 1.96% free rounds to 2.0 for display but is still critical
+        self.assertEqual(self.measure(19.6)["level"], "critical")
+        self.assertEqual(self.measure(79.6)["level"], "red")
+        self.assertEqual(self.measure(149.6)["level"], "amber")
+
+    def test_garbage_readings_are_unknown_and_never_crash(self):
+        for bad in (float("nan"), None, "10", True):
+            self.assertEqual(storage.level_for(bad), "unknown", bad)
+        m = storage.normalize({"disk_free_pct": "10", "swap_used_gb": None})
+        self.assertEqual((m["level"], m["swap_high"]), ("unknown", False))
+        self.assertEqual(storage.normalize("not a dict")["level"], "unknown")
+        self.assertEqual(storage.one_line({"level": "amber"}), "storage unavailable")
+
     def test_a_failed_disk_probe_is_unknown_never_ok(self):
         run = self.runner(400, **{"/System/Volumes/Data": subprocess.TimeoutExpired("df", 5)})
         m = storage.measure(make_ctx(self.config(), run=run), {})

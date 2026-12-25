@@ -234,6 +234,11 @@ def cmd_home(rt: Runtime, args) -> int:
     snap = home.snapshot(rt.config.state_dir, home.default_sources(quiet), rt.ctx.clock(),
                          place=home.home_place(rt.config), cached_only=args.cached, only=only,
                          stopped=rt.kill_switch.is_set(), audit=rt.audit)
+    if not rt.config.mail_enabled:
+        # Even if the cache could not be cleaned, mail that is switched off shows as off, never old headers.
+        now = rt.ctx.clock()
+        snap["mail"] = {"status": "current", "generated_at": home._iso(now), "interval_s": home.INTERVALS["mail"],
+                        "reason": None, "data": {"enabled": False}}
     if args.json:
         print(json.dumps(snap))
         return EXIT_OK

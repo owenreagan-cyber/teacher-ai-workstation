@@ -37,6 +37,7 @@ import { CosRunner } from "./cos.js";
 import { CosdConnectionManager } from "./cosd/connection.js";
 import { CosdEventStream, tokenForStream } from "./cosd/event-stream.js";
 import { cosdBinFromCos, cosdRestart, cosdStart, cosdStop } from "./cosd/lifecycle-control.js";
+import { approveSite } from "./site-approval.js";
 import { validateAskInput, validateCreateTask, validateOptionalState, validateTaskId } from "./ipc-cosd.js";
 import {
   validateDeviceConfirm,
@@ -464,6 +465,11 @@ function registerIpc(): void {
   handle("chief:brief", () => runtime.brief());
   handle("chief:home", (cached) => home(cached === true));
   // Settings: cos validates every write (config schema, settable keys); buildArgs re-checks the key.
+  handle("chief:sites-list", () => runtime.sitesList());
+  // Approving a site needs Owen's click in a native dialog that only this process can open.
+  handle("chief:sites-approve", (host) =>
+    approveSite(host, (options) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)), runtime));
+  handle("chief:sites-revoke", (host) => runtime.sitesRevoke(host));
   handle("chief:config-get", () => runtime.configGet());
   handle("chief:config-set", (key, value) => runtime.configSet(key, value));
   handle("chief:status", async () => {

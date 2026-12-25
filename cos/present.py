@@ -53,6 +53,8 @@ def present(result, config) -> None:
             out.append(B.forecast_hourly(shown["hours"], place))
         if shown.get("days"):
             out.append(B.forecast_daily(shown["days"], place))
+    if ex.get("approval_needed"):
+        out.append(B.site_approval_block(ex["approval_needed"]))
     out += B.notice_blocks(result.notices)
     pairs = ex.get("suggestions")
     if pairs is None and "weather_request" in ex:

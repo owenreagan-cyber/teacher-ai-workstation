@@ -12,6 +12,14 @@ a time, you can take it back whenever you like, and Chief never follows links on
 
 `cos sites list` shows what is approved. `cos sites revoke espn.com` removes a site.
 
+## In the app
+
+When you type `read <address>` on a new site, the chat shows a card: "Let me read pages on espn.com?"
+with an **Approve** button. Clicking it opens a native Mac dialog from the app itself ("Let Chief
+read pages on espn.com?", buttons **Not now** and **Allow**, with Not now as the default). Nothing is
+saved until you click Allow there; a web page, the chat window and the floating pill cannot click it.
+**Settings > Websites Chief can read** lists every approved site with a **Remove** button.
+
 ## What an approval covers
 
 - Only the exact name you typed: `espn.com` and `www.espn.com` are two approvals. If a site sends you
@@ -30,7 +38,6 @@ can change. If that file is damaged, no site is approved.
 
 ## Not built yet
 
-- An approval card in the app instead of the Terminal command (next slice).
 - A written summary of the page by the local model (today it shows the title and start of the page).
 - Reading a search result by number.
 

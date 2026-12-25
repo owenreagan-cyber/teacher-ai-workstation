@@ -646,6 +646,49 @@ class TypedReadCommandTests(StateDirTest):
         self.assertEqual(self.net.requests, [])
 
 
+class SiteApprovalBlockTests(StateDirTest):
+    def test_builder_refuses_non_text_and_weird_input_without_raising(self):
+        for bad in (None, 5, b"espn.com", ["espn.com"], "", "   ", "http://x", "a" * 400 + ".com"):
+            self.assertIsNone(__import__("cos.blocks", fromlist=["x"]).site_approval_block(bad))
+
+    def test_builder_and_validation(self):
+        from cos import blocks
+        self.assertEqual(blocks.site_approval_block("ESPN.com"), {"type": "site_approval", "host": "espn.com"})
+        self.assertEqual(blocks.validate_block({"type": "site_approval", "host": "www.espn.com"})["host"], "www.espn.com")
+        for bad in [None, "", "127.0.0.1", "localhost", "https://espn.com", "espn.com/x", "espn", "a b.com"]:
+            self.assertIsNone(blocks.site_approval_block(bad), bad)
+        for bad in [None, "", "127.0.0.1", "localhost", "https://espn.com", "espn.com/x", "ESPN.com", "espn", "a b.com", 5]:
+            with self.assertRaises(blocks.BlockError, msg=repr(bad)):
+                blocks.validate_block({"type": "site_approval", "host": bad})
+        with self.assertRaises(blocks.BlockError):
+            blocks.validate_block({"type": "site_approval", "host": "espn.com", "extra": 1})
+
+    def test_the_unapproved_read_answer_carries_one_card(self):
+        from cos.present import present
+        ensure_state_dir(self.state)
+        ctx = make_ctx(self.config())
+        reg = build_registry(ctx)
+        fp = FastPath(reg, PolicyGate(reg, KillSwitch(self.state)), ctx.clock)
+        res = fp.answer("read https://example.org/news")
+        present(res, ctx.config)
+        self.assertEqual([b for b in res.blocks if b["type"] == "site_approval"],
+                         [{"type": "site_approval", "host": "example.org"}])
+        self.assertEqual(res.blocks[0]["type"], "text")
+
+    def test_an_approved_read_carries_no_card(self):
+        from cos.present import present
+        ensure_state_dir(self.state)
+        ApprovedSites(self.state).approve("espn.com")
+        ctx = make_ctx(self.config())
+        ctx.page = lambda url, is_approved, audit=None: {
+            "host": "espn.com", "status": 200, "content_type": "text/plain", "body": b"hi", "charset": "utf-8"}
+        reg = build_registry(ctx)
+        fp = FastPath(reg, PolicyGate(reg, KillSwitch(self.state)), ctx.clock)
+        res = fp.answer("read https://espn.com/x")
+        present(res, ctx.config)
+        self.assertFalse([b for b in res.blocks if b["type"] == "site_approval"])
+
+
 class SitesCommandTests(StateDirTest):
     def run_cli(self, *argv):
         out, err = io.StringIO(), io.StringIO()

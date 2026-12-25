@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { type ConfigReport, KEEP_ALIVE_CHOICES, parsePlace, type PlaceDraft, placeKey, type PlaceValue, type SettableKey } from "../shared/settings";
 import type { ConfigResult, WindowState } from "../shared/types";
 import { RuntimeOpsSection } from "./RuntimeOps";
+import { WebsitesSection } from "./Websites";
 
 export type SettingsBridge = {
   configGet: () => Promise<ConfigResult>;
@@ -219,6 +220,8 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
           </select>
         </Row>
       </Section>
+
+      <WebsitesSection />
 
       <RuntimeOpsSection />
 

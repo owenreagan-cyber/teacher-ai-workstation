@@ -5,6 +5,8 @@
 // URLs never reach the renderer: a source carries a link_id, and the URL it stands for stays in the
 // main process's resource table. A block with any string that looks like a URL is dropped.
 
+import { isSiteHost } from "./sites.js";
+
 export type WeatherNowBlock = {
   type: "weather_now";
   place: string;
@@ -31,11 +33,13 @@ export type Block =
   | { type: "sources"; items: SourceItem[] }
   | { type: "searched"; query: string }
   | { type: "suggestions"; items: Suggestion[] }
-  | { type: "notice"; level: "info" | "warning"; text: string };
+  | { type: "notice"; level: "info" | "warning"; text: string }
+  | { type: "site_approval"; host: string };
 
 export type BlockType = Block["type"];
 export const BLOCK_TYPES: readonly BlockType[] = [
   "text", "weather_now", "forecast_hourly", "forecast_daily", "sources", "searched", "suggestions", "notice",
+  "site_approval",
 ];
 
 // One resource: a URL from a tool result, known to the main process by its link id.
@@ -163,6 +167,10 @@ export function toBlock(value: unknown): Block | null {
       const text = str(value.text, 500);
       const level = value.level === "info" || value.level === "warning" ? value.level : null;
       return text === null || level === null ? null : { type: "notice", level, text };
+    }
+    case "site_approval": {
+      // A website name, not a URL: it must be exactly the form cos stores, or the card is dropped.
+      return isSiteHost(value.host) ? { type: "site_approval", host: value.host } : null;
     }
     default:
       return null; // unknown type

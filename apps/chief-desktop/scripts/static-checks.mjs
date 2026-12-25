@@ -85,7 +85,7 @@ check("dev server only when unpackaged and on localhost", securityTs.includes("!
 // 6. Preload: exactly the allowed bridge, fixed channels only.
 const preload = read("src/preload/preload.ts");
 const ALLOWED = [
-  "ask", "cancelAsk", "history", "openLink", "brief", "home", "configGet", "configSet", "status",
+  "ask", "cancelAsk", "history", "openLink", "brief", "home", "configGet", "configSet", "sitesList", "sitesApprove", "sitesRevoke", "status",
   "cosdConnection", "cosdReconnect", "listTasks", "getTask", "createTask", "cancelTask", "retryTask",
   "taskHistory", "queueSnapshot", "devScanRoots", "devScanAddRoot", "devScanRemoveRoot", "devScanRun", "devScanExecute",
   "devScanReport", "listDevices", "getDevice", "createDevice", "updateDevice",
@@ -101,6 +101,20 @@ check("preload exposes only window.chief", (preload.match(/exposeInMainWorld\(/g
 const invokes = [...preload.matchAll(/ipcRenderer\.invoke\(([^,)]+)/g)].map((m) => m[1]);
 check("every invoke uses a literal chief: channel", invokes.length === ALLOWED.length - 1 && invokes.every((c) => /^"chief:[a-z0-9-]+"$/.test(c)), invokes.join(","));
 check("preload never sends or exposes ipcRenderer", !/ipcRenderer\.(send|sendSync|postMessage)\b/.test(preload) && !/exposeInMainWorld\([^)]*ipcRenderer/.test(preload));
+
+// 5a. Approving a website: Owen's click in a native dialog (main process only) comes before cos is asked.
+// The renderer and the companion cannot confirm for him; a bad name never reaches the dialog or cos.
+const siteApprovalTs = read("src/main/site-approval.ts");
+check("site approval handler goes through approveSite with the native dialog",
+  /handle\("chief:sites-approve", \(host\) =>\s*approveSite\(host, \(options\) => \(win \? dialog\.showMessageBox\(win, options\) : dialog\.showMessageBox\(options\)\), runtime\)\);/.test(mainTs));
+check("nothing else calls runtime.sitesApprove", (mainTs.match(/sitesApprove/g) ?? []).length === 0 && /runtime\.sitesApprove\(host\)/.test(siteApprovalTs));
+check("site approval confirmation: Allow is never the default", /defaultId: NOT_NOW/.test(siteApprovalTs) && /cancelId: NOT_NOW/.test(siteApprovalTs) && /export const ALLOW = 1/.test(siteApprovalTs));
+check("site approval validates the name before any dialog", /if \(!isSiteHost\(host\)\) return false;/.test(siteApprovalTs));
+check("preload site bridge passes a string name only",
+  /sitesApprove: \(host\) => electron\.ipcRenderer\.invoke\("chief:sites-approve", String\(host\)\)/.test(preload) &&
+  /sitesRevoke: \(host\) => electron\.ipcRenderer\.invoke\("chief:sites-revoke", String\(host\)\)/.test(preload));
+check("the companion has no site channel", !/sites-/.test(read("src/shared/ipc-trust.ts")) && !/sites/i.test(read("src/renderer/Companion.tsx")));
+check("the renderer never passes a confirm flag for sites", !/sitesApprove\([^)]*,/.test(read("src/renderer/Blocks.tsx")) && !/sitesRevoke\([^)]*,/.test(read("src/renderer/Websites.tsx")));
 
 // 5b. The floating companion keeps the window settings that passed the full-screen test, and the
 // same lockdown as the main window. Its two IPC channels take a validated state or nothing.

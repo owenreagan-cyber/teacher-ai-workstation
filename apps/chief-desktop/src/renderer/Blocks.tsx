@@ -186,6 +186,39 @@ function Sources({ items }: { items: Extract<Block, { type: "sources" }>["items"
   );
 }
 
+function SiteApproval({ host }: { host: string }) {
+  const [state, setState] = useState<"ask" | "working" | "done" | "declined" | "error">("ask");
+  async function approve() {
+    setState("working");
+    try {
+      const r = await window.chief.sitesApprove(host);
+      setState(!r.ok ? "error" : r.declined ? "declined" : "done");
+    } catch {
+      setState("error");
+    }
+  }
+  return (
+    <div className="rounded-xl border border-accent/40 bg-accent-soft p-3 text-[13px]">
+      <div className="font-medium">Let me read pages on {host}?</div>
+      <div className="mt-0.5 text-[12px] text-muted">
+        Only the pages you ask for. No login, no links followed. You can remove it any time in Settings.
+      </div>
+      {state === "done" ? (
+        <div className="mt-2 text-[12px]">Approved. Ask again and I'll read it.</div>
+      ) : (
+        <div className="mt-2 flex items-center gap-2">
+          <button type="button" disabled={state === "working"} onClick={() => void approve()}
+            className="min-h-[44px] rounded-full bg-accent px-4 text-[13px] font-medium text-white disabled:opacity-40">
+            {state === "working" ? "Waiting for your OK…" : "Approve"}
+          </button>
+          {state === "declined" && <span className="text-[12px] text-muted">Not approved.</span>}
+          {state === "error" && <span className="text-[12px] text-warn">That didn't work. Try again.</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function BlockList({ blocks, busy, onSend }: Props) {
   return (
     <div className="space-y-2">
@@ -221,6 +254,8 @@ export function BlockList({ blocks, busy, onSend }: Props) {
                 ))}
               </div>
             );
+          case "site_approval":
+            return <SiteApproval key={`${i}:${b.host}`} host={b.host} />;
           default:
             return null;
         }

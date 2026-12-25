@@ -42,6 +42,7 @@ Every block is an object with `type` and exactly the fields below. Numbers are i
 | `searched` | `query` (≤ 200) | The exact query that left the Mac ("Searched: …"). |
 | `suggestions` | `items`: 2–4 of {`label` (≤ 60), `message` (≤ 300)} | Follow-up buttons. A click sends `message` as if Owen typed it. |
 | `notice` | `level` (`info` or `warning`), `text` (≤ 500) | Notes such as "I left out steps that delete files…". |
+| `site_approval` | `host` (a plain website name such as `espn.com`) | Chief wants to read a page on a site Owen has not approved. The app shows an Approve card; the click opens a native confirmation in the main process before anything is saved. The host is a name, not a URL, and is validated exactly as `cos sites approve` validates it. |
 
 At most 12 blocks per answer. Validation is the same in Python (`cos/blocks.py`,
 `validate_blocks`: an unknown type or a bad field raises) and TypeScript (`toBlock` /
@@ -58,6 +59,7 @@ At most 12 blocks per answer. Validation is the same in Python (`cos/blocks.py`,
 | Unknown place | `text`, `suggestions` (the known places) |
 | Capabilities, brief | `text`, `suggestions` |
 | Auto web search off | `text`, `suggestions` ("Search the web" sends `search <query>`) |
+| Typed "read <address>" on an unapproved site | `text`, `site_approval` |
 | Everything else | `text`, plus a `notice` for each note |
 
 ## Links: ids in the window, URLs in the main process

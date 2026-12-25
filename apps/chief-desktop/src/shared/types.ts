@@ -5,6 +5,7 @@ import type { CosdConnectionState, ExecutionMode } from "./cosd.js";
 import type { OpsPrefs } from "./ops-prefs.js";
 import type { HomeSnapshot } from "./home.js";
 import type { ConfigReport } from "./settings.js";
+import type { SitesReport } from "./sites.js";
 
 export type CosErrorKind = "usage" | "stopped" | "model_unavailable" | "internal";
 // Kinds the desktop shell itself can report before or around a cos call.
@@ -85,6 +86,8 @@ export type HomeResult = ({ ok: true } & HomeSnapshot) | Failure;
 
 // cos config get|set --json (src/shared/settings.ts): what the Settings screen reads and writes.
 export type ConfigResult = ({ ok: true } & ConfigReport) | Failure;
+/** The approved-websites list. declined is true only when Owen cancelled the native confirmation. */
+export type SitesResult = ({ ok: true; declined: boolean } & SitesReport) | Failure;
 
 // cos auto-search on|off --json. Main process only (the tray toggle); no bridge.
 export type AutoSearchResult = { ok: true; auto_search: boolean } | Failure;
@@ -117,6 +120,9 @@ export interface ChiefBridge {
   home(cached: boolean): Promise<HomeResult>;
   configGet(): Promise<ConfigResult>;
   configSet(key: string, value: unknown): Promise<ConfigResult>;
+  sitesList(): Promise<SitesResult>;
+  sitesApprove(host: string): Promise<SitesResult>;
+  sitesRevoke(host: string): Promise<SitesResult>;
   status(): Promise<StatusResult>;
   stop(): Promise<ControlResult>;
   resume(): Promise<ControlResult>;

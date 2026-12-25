@@ -56,7 +56,16 @@ test("commute reaches the card with its numbers; absent or damaged never breaks 
   frac.commute.data.delay_minutes = 3.5;
   frac.commute.data.arrive_by = "7:30 AM EDT, give or take, because the road is long and winding";
   const fc = toHomeSnapshot(frac).commute.data;
-  assert.deepEqual([fc.minutes, fc.delay_minutes, fc.arrive_by], [42, 4, null]);
+  assert.deepEqual([fc.minutes, fc.delay_minutes, fc.arrive_by], [42, 4, "7:30 AM EDT, give or"]);
+  const explicitNull = structuredClone(SNAPSHOT);
+  explicitNull.commute = null;
+  assert.equal(toHomeSnapshot(explicitNull).commute, null);
+  const long = structuredClone(SNAPSHOT);
+  long.commute.data.note = "n".repeat(300);
+  long.commute.data.from = "A very long address ".repeat(10);
+  const lc = toHomeSnapshot(long).commute;
+  assert.equal(lc.status, "current");
+  assert.deepEqual([lc.data.note.length, lc.data.from.length], [160, 60]);
   const envelope = structuredClone(SNAPSHOT);
   envelope.commute = "oops";
   assert.equal(toHomeSnapshot(envelope).commute.status, "unavailable");

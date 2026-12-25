@@ -192,7 +192,10 @@ const optNum = (v: unknown, lo: number, hi: number): number | null | undefined =
 export function toCommute(v: unknown): CommuteData | null {
   if (!isObj(v)) return null;
   // arrive_by is not shown, so a odd value there never blanks the card; minutes may arrive fractional.
-  const strs = { source: optStr(v.source, 30), note: optStr(v.note, 160), from: optStr(v.from, 60), to: optStr(v.to, 60), leave_by: optStr(v.leave_by, 20), arrive_by: optStr(v.arrive_by, 20) ?? null };
+  // Display text is trimmed to fit, never grounds to reject the whole card.
+  const clip = (x: unknown, max: number): string | null | undefined =>
+    x === null || x === undefined ? null : typeof x === "string" ? stripUrls(x).trim().slice(0, max) || null : undefined;
+  const strs = { source: clip(v.source, 30), note: clip(v.note, 160), from: clip(v.from, 60), to: clip(v.to, 60), leave_by: clip(v.leave_by, 20), arrive_by: clip(v.arrive_by, 20) ?? null };
   const whole = (x: unknown, lo: number, hi: number) => { const n = optNum(x, lo, hi); return n === null || n === undefined ? n : Math.round(n); };
   const mins = { minutes: whole(v.minutes, 0, 1440), typical_minutes: whole(v.typical_minutes, 0, 1440), delay_minutes: whole(v.delay_minutes, -1440, 1440) };
   const miles = optNum(v.distance_miles, 0, 2000), outbound = optBool(v.outbound);
@@ -304,8 +307,8 @@ export function toHomeSnapshot(v: unknown): Omit<HomeSnapshot, "mac_history"> | 
   const reminders = section(v.reminders, toReminders), mac = section(v.mac, toMac), needs = section(v.needs, toNeeds);
   const builds = section(v.builds, toBuilds), agents = section(v.agents, toAgents);
   // Optional: an older Master Chief has no commute section; a malformed one is hidden, never fatal.
-  // A present but malformed commute envelope shows an unavailable card rather than vanishing.
-  const commute = v.commute === undefined ? null : section(v.commute, toCommute) ?? { status: "unavailable" as const, generated_at: null, interval_s: 900, reason: "Master Chief returned data it couldn't show", data: null };
+  // Absent or null: no card. A present but malformed envelope: an unavailable card, not a vanished one.
+  const commute = v.commute === undefined || v.commute === null ? null : section(v.commute, toCommute) ?? { status: "unavailable" as const, generated_at: null, interval_s: 900, reason: "Master Chief returned data it couldn't show", data: null };
   if (!weather || !calendar || !reminders || !mac || !needs || !builds || !agents) return null;
   return { generated_at: generated, greeting, date, place, stopped: v.stopped, weather, commute, calendar, reminders, mac, needs, builds, agents };
 }

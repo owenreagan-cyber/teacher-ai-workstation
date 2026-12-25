@@ -216,7 +216,7 @@ export function WeatherCard({ section, now }: { section: Section<WeatherData>; n
 
 export function CommuteCard({ section, now }: { section: Section<CommuteData>; now: Date }) {
   const c = section.data;
-  const toward = c?.outbound === true ? " · to Work" : c?.outbound === false ? " · to Home" : "";
+  const toward = !c?.active ? "" : c.outbound === true ? " · to Work" : c.outbound === false ? " · to Home" : "";
   const minutesLabel = c?.minutes === null || c?.minutes === undefined ? "unknown time" : `${c.minutes} ${c.minutes === 1 ? "minute" : "minutes"}`;
   return (
     <Card title={c ? `Commute${toward}` : "Commute"} extra={<FreshnessLabel section={section} now={now} />}>
@@ -229,7 +229,7 @@ export function CommuteCard({ section, now }: { section: Section<CommuteData>; n
           <div className="flex flex-wrap items-baseline gap-x-8 gap-y-2">
             <div>
               <div className="font-mono text-[40px] font-medium leading-none" aria-label={minutesLabel}>
-                {c.minutes ?? "—"}<span className="ml-1 text-[16px] text-muted">min</span>
+                {c.minutes ?? "—"}{c.minutes !== null && <span className="ml-1 text-[16px] text-muted">min</span>}
               </div>
               <div className="mt-1 text-[13px]">
                 {c.from && c.to ? `${c.from} to ${c.to}` : "Drive"}{c.distance_miles !== null ? ` · ${c.distance_miles < 10 ? c.distance_miles.toFixed(1) : Math.round(c.distance_miles)} mi` : ""}

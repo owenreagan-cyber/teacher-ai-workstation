@@ -275,12 +275,25 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
     return () => clearInterval(t);
   }, [reload]);
 
+  // A state change that failed must say so, not silently do nothing. The notice replaces the status words for a few seconds.
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      clearTimeout(noticeTimer.current);
+    };
+  }, []);
   const viewRef = useRef<CompanionState>("pill");
   const seq = useRef(0);
   const go = useCallback(
     (next: CompanionState) => {
       const before = viewRef.current;
       const mine = ++seq.current;
+      clearTimeout(noticeTimer.current); // a new attempt drops an old failure message
+      setNotice(null);
       viewRef.current = next;
       setView(next);
       bridge
@@ -291,9 +304,12 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
         .catch(() => {
           // The window did not change size, so the page must not pretend it did. Only the newest
           // request may undo itself; an older failure must not override a later click.
-          if (mine !== seq.current) return;
+          if (mine !== seq.current || !alive.current) return;
           viewRef.current = before;
           setView(before);
+          setNotice("That didn't work. Try again.");
+          clearTimeout(noticeTimer.current);
+          noticeTimer.current = setTimeout(() => setNotice(null), 5000);
         });
     },
     [bridge],
@@ -334,7 +350,7 @@ export function CompanionApp({ bridge = window.chief }: { bridge?: ChiefBridge }
   };
 
   const count = needs === null ? null : needs.length;
-  const label = pillLabel(status, count);
+  const label = notice ?? pillLabel(status, count);
   const dot = dotClass(status, count);
   const common = { label, dot, needs, onState: go, onOpenMain: () => void bridge.companionOpenMain().catch(() => undefined) };
   return (

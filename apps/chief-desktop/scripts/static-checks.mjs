@@ -137,6 +137,11 @@ for (const [what, re] of [
 ]) check(`companion window has ${what}`, re.test(companionTs));
 check("main hides the dock (menu-bar-only app)", /process\.platform === "darwin"\)\s*app\.dock\?\.hide\(\)/.test(mainTs));
 check("companion state changes go through the tested transition rules", /transition\(pill\.getBounds\(\), state, next, remembered/.test(companionTs));
+check("the tray menu opens at once and never waits on the engine", /const open = \(\) => \{\s*\n\s*tray\?\.popUpContextMenu\(trayMenu\(\)\);\s*\n\s*void refreshKillSwitch\(\);/.test(read("src/main/main.ts")) && !/const open = async/.test(read("src/main/main.ts")));
+check("a late engine status can never overwrite a change made from the tray menu", /const gen = \+\+statusGen;[\s\S]*?if \(gen !== statusGen\) return;/.test(read("src/main/main.ts")) && (read("src/main/main.ts").match(/statusGen\+\+/g) ?? []).length >= 4);
+check("only the newest engine refresh may mark the status unknown, and an unmounted pill never updates", /if \(gen === statusGen\) unknownStatus\(\)/.test(read("src/main/main.ts")) && /mine !== seq\.current \|\| !alive\.current/.test(read("src/renderer/Companion.tsx")));
+check("a new pill state change clears an old failure message", /clearTimeout\(noticeTimer\.current\); \/\/ a new attempt[\s\S]*?setNotice\(null\);/.test(read("src/renderer/Companion.tsx")));
+check("a failed pill state change tells Owen instead of doing nothing", /setNotice\("That didn't work\. Try again\."\)/.test(read("src/renderer/Companion.tsx")) && /const label = notice \?\? pillLabel/.test(read("src/renderer/Companion.tsx")));
 check("a new companion window starts as the pill with nothing remembered", /state = "pill";[^\n]*\n\s*remembered = null;/.test(companionTs));
 check("tucking saves the pill spot it remembers, then stops the pending save", /clearTimeout\(saveTimer\);\s*\n\s*if \(t\.remembered\) savePillSpot/.test(companionTs));
 check("a tucked tab never overwrites the remembered pill position", /state === "tab"\) return/.test(companionTs));

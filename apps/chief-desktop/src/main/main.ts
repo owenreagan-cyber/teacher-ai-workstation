@@ -327,16 +327,37 @@ function sendEvent(event: ShellEvent): void {
 
 function createTray(): void {
   tray = new Tray(trayTemplateImage()); // no title, no tooltip: nothing from conversations
-  const open = async () => {
-    await refreshKillSwitch();
+  // The menu opens at once from what is already known. It never waits on the engine: with the engine
+  // offline or slow, waiting here meant a click on the shield did nothing at all. The status is
+  // refreshed in the background (with its own timeout) so the next click shows it fresh.
+  const open = () => {
     tray?.popUpContextMenu(trayMenu());
+    void refreshKillSwitch();
   };
-  tray.on("click", () => void open());
-  tray.on("right-click", () => void open());
+  tray.on("click", open);
+  tray.on("right-click", open);
+  void refreshKillSwitch(); // so the first menu already knows
 }
 
+function unknownStatus(): void {
+  lastKillSwitch = null; // the menu then shows Stop disabled and Auto web search disabled, never a guess
+  lastAutoSearch = null;
+}
+
+// A refresh that started before a change Owen just made from the menu, or before a newer refresh, must not
+// land afterwards and put the old value back. Each refresh and each local change takes a new number; a
+// refresh that is no longer the newest is dropped.
+let statusGen = 0;
 async function refreshKillSwitch(): Promise<void> {
-  const status = await runtime.status();
+  const gen = ++statusGen;
+  let status: Awaited<ReturnType<typeof runtime.status>>;
+  try {
+    status = await runtime.status();
+  } catch {
+    if (gen === statusGen) unknownStatus(); // only the newest refresh may say "unknown"
+    return;
+  }
+  if (gen !== statusGen) return;
   lastKillSwitch = status.ok ? status.kill_switch : null;
   lastAutoSearch = status.ok ? status.auto_search : null;
 }
@@ -344,7 +365,9 @@ async function refreshKillSwitch(): Promise<void> {
 // Main process only (no preload bridge): cos writes auto_search in its own config.json.
 async function toggleAutoSearch(): Promise<void> {
   if (lastAutoSearch === null) return;
+  statusGen++; // any refresh already on its way is older than this change
   const res = await runtime.setAutoSearch(!lastAutoSearch);
+  statusGen++;
   if (res.ok) lastAutoSearch = res.auto_search;
 }
 
@@ -392,7 +415,10 @@ function trayMenu(): Menu {
 }
 
 async function control(action: "stop" | "resume"): Promise<void> {
-  await (action === "stop" ? runtime.stop() : runtime.resume());
+  statusGen++;
+  const res = await (action === "stop" ? runtime.stop() : runtime.resume());
+  statusGen++;
+  if (res.ok) lastKillSwitch = action === "stop"; // what Owen just asked for, until the next refresh says otherwise
   sendEvent({ kind: "status-changed" });
 }
 

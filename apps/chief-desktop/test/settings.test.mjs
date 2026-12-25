@@ -90,6 +90,15 @@ test("only known report fields pass", () => {
   assert.equal(toConfigReport({ path: "p", values: { places: { "Bad Key": { name: "A", latitude: 1, longitude: 2 } } } }), null);
 });
 
+test("commute_provider: missing or null means off, an unknown value is refused", () => {
+  const base = { path: "p", values: { places: { home: { name: "A", latitude: 1, longitude: 2 } }, auto_search: true, model: "m",
+    fallback_model: null, model_keep_alive: "2h", search_daily_limit: 30, search_monthly_limit: 600 } };
+  assert.equal(toConfigReport(base).values.commute_provider, "off");
+  assert.equal(toConfigReport({ ...base, values: { ...base.values, commute_provider: null } }).values.commute_provider, "off");
+  assert.equal(toConfigReport({ ...base, values: { ...base.values, commute_provider: "apple" } }).values.commute_provider, "apple");
+  assert.equal(toConfigReport({ ...base, values: { ...base.values, commute_provider: "waze" } }), null);
+});
+
 test("place helpers", () => {
   assert.equal(placeKey("Raleigh, NC", ["home", "work"]), "raleigh_nc");
   assert.equal(placeKey("Raleigh, NC", ["raleigh_nc"]), "raleigh_nc_2");

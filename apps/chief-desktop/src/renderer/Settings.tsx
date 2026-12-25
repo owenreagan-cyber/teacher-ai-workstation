@@ -3,7 +3,7 @@
 // write against the config schema. The page shows what cos returns after each save, never its own guess.
 import { useCallback, useEffect, useState } from "react";
 
-import { type ConfigReport, KEEP_ALIVE_CHOICES, parsePlace, type PlaceDraft, placeKey, type PlaceValue, type SettableKey } from "../shared/settings";
+import { COMMUTE_CHOICES, COMMUTE_LABELS, type ConfigReport, KEEP_ALIVE_CHOICES, parsePlace, type PlaceDraft, placeKey, type PlaceValue, type SettableKey } from "../shared/settings";
 import type { ConfigResult, WindowState } from "../shared/types";
 import { RuntimeOpsSection } from "./RuntimeOps";
 import { WebsitesSection } from "./Websites";
@@ -225,7 +225,7 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
         <Row
           label="Drive time source"
           note={v?.commute_provider === "google"
-            ? "Google Maps needs its key in the Keychain. In Terminal run: security add-generic-password -s chief-maps-google -a chief -w   (it prompts for the key). Google is billed, so lookups stop at a daily limit."
+            ? "Google Maps needs its key in the Keychain. In Terminal run: security add-generic-password -U -s chief-maps-google -a chief -w   (it prompts for the key; -U replaces an old one). Google is billed, so lookups stop at a daily limit."
             : v?.commute_provider === "apple"
               ? "Apple Maps is free. Build its helper once: bash scripts/cos-build-maps-helper.sh from the project folder."
               : "Off: no drive time on Today. Needs a home and a work place above."}
@@ -237,9 +237,7 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
             disabled={!v || saving}
             onChange={(e) => void save("commute_provider", e.target.value)}
           >
-            <option value="off">Off</option>
-            <option value="apple">Apple Maps</option>
-            <option value="google">Google Maps</option>
+            {COMMUTE_CHOICES.map((c) => <option key={c} value={c}>{COMMUTE_LABELS[c]}</option>)}
           </select>
         </Row>
       </Section>

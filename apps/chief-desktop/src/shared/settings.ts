@@ -6,6 +6,7 @@ export const SETTABLE_KEYS = ["places", "auto_search", "model", "model_keep_aliv
 export type SettableKey = (typeof SETTABLE_KEYS)[number];
 export const COMMUTE_CHOICES = ["off", "apple", "google"] as const; // must match cos/config.py COMMUTE_PROVIDERS
 export type CommuteChoice = (typeof COMMUTE_CHOICES)[number];
+export const COMMUTE_LABELS: Record<CommuteChoice, string> = { off: "Off", apple: "Apple Maps", google: "Google Maps" };
 export const KEEP_ALIVE_CHOICES = ["0", "30m", "1h", "2h", "4h", "8h"] as const;
 
 export type PlaceValue = { name: string; latitude: number; longitude: number };
@@ -47,8 +48,8 @@ export function toConfigReport(v: unknown): ConfigReport | null {
   if (typeof o.auto_search !== "boolean" || !shortStr(o.model, 100) || !shortStr(o.model_keep_alive, 20)) return null;
   if (!(o.fallback_model === null || shortStr(o.fallback_model, 100))) return null;
   if (!isCount(o.search_daily_limit) || !isCount(o.search_monthly_limit)) return null;
-  // An older Master Chief does not report it: that means off.
-  const commute = o.commute_provider === undefined ? "off" : COMMUTE_CHOICES.find((c) => c === o.commute_provider);
+  // An older Master Chief does not report it (missing or null): that means off. A value we don't know is refused.
+  const commute = o.commute_provider === undefined || o.commute_provider === null ? "off" : COMMUTE_CHOICES.find((c) => c === o.commute_provider);
   if (commute === undefined) return null;
   return {
     path: v.path,

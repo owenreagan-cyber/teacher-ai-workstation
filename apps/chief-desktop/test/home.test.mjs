@@ -36,8 +36,27 @@ test("a full snapshot reaches the renderer with exactly the known fields", async
   assert.equal(res.weather.data.days.length, 7);
   assert.deepEqual(res.calendar.data.events[0], { title: "Lesson 42", course: "SM5", all_day: false, start: "9:00 AM", end: "9:45 AM" });
   assert.deepEqual(res.mac_history, []);
-  assert.deepEqual(Object.keys(res).sort(), ["agents", "builds", "calendar", "date", "generated_at", "greeting", "mac",
+  assert.deepEqual(Object.keys(res).sort(), ["agents", "builds", "calendar", "commute", "date", "generated_at", "greeting", "mac",
     "mac_history", "needs", "ok", "place", "reminders", "stopped", "weather"]);
+});
+
+test("commute reaches the card with its numbers; absent or damaged never breaks Today", () => {
+  const ok = toHomeSnapshot(SNAPSHOT);
+  assert.deepEqual([ok.commute.data.minutes, ok.commute.data.delay_minutes, ok.commute.data.leave_by, ok.commute.data.distance_miles], [42, 4, "6:48 AM", 31.4]);
+  const old = structuredClone(SNAPSHOT);
+  delete old.commute;
+  assert.equal(toHomeSnapshot(old).commute, null);
+  const bad = structuredClone(SNAPSHOT);
+  bad.commute.data.minutes = "soon";
+  const snap = toHomeSnapshot(bad);
+  assert.equal(snap.commute.status, "unavailable");
+  assert.equal(snap.commute.data, null);
+  assert.equal(snap.weather.status, "current");
+  const off = structuredClone(SNAPSHOT);
+  off.commute.data = { ...off.commute.data, active: false, note: "Not a school commute time https://example.com", minutes: null };
+  const quiet = toHomeSnapshot(off).commute.data;
+  assert.equal(quiet.active, false);
+  assert.equal(quiet.note.includes("https"), false);
 });
 
 test("argv: --cached only for the first paint", () => {

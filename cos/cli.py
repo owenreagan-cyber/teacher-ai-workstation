@@ -442,6 +442,8 @@ def cmd_config(cfg: Config, args) -> int:
         logged = sorted(value) if args.key == "places" and isinstance(value, dict) else value
         AuditLog(cfg.audit_path, extra={"fixture": True} if cfg.fixture_dir else None)(
             "config_change", key=args.key, value=logged, source="cos config set")
+        if args.key == "mail_enabled" and value is False:
+            home.drop_cached(cfg.state_dir, "mail")  # switching mail off also forgets the cached headers
         cfg = load_config(cfg.state_dir)
     report = _config_report(cfg)
     if args.json:

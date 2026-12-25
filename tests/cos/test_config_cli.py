@@ -33,6 +33,18 @@ class ConfigCliTests(StateDirTest):
         path = self.state / "audit.jsonl"
         return [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
 
+    def test_switching_mail_off_forgets_the_cached_headers(self):
+        from cos import home
+        home.write_cache(self.state, {"mail": {"generated_at": "2026-10-01T14:00:00-04:00", "data": {"items": [{"subject": "private"}]},
+                                               "error": None, "error_at": None},
+                                      "weather": {"generated_at": "2026-10-01T14:00:00-04:00", "data": {}, "error": None, "error_at": None}})
+        self.assertEqual(self.set("mail_enabled", True)[0], 0)
+        self.assertIn("mail", home.read_cache(self.state))  # turning it on keeps the cache
+        self.assertEqual(self.set("mail_enabled", False)[0], 0)
+        cache = home.read_cache(self.state)
+        self.assertNotIn("mail", cache)
+        self.assertIn("weather", cache)  # only mail is forgotten
+
     def test_get_reports_effective_values(self):
         code, out = self.run_cli("config", "get", "--json")
         self.assertEqual(code, 0)

@@ -37,7 +37,7 @@ test("a full snapshot reaches the renderer with exactly the known fields", async
   assert.deepEqual(res.calendar.data.events[0], { title: "Lesson 42", course: "SM5", all_day: false, start: "9:00 AM", end: "9:45 AM" });
   assert.deepEqual(res.mac_history, []);
   assert.deepEqual(Object.keys(res).sort(), ["agents", "builds", "calendar", "commute", "date", "generated_at", "greeting", "mac",
-    "mac_history", "needs", "ok", "place", "reminders", "stopped", "weather"]);
+    "mac_history", "mail", "needs", "ok", "place", "reminders", "stopped", "weather"]);
 });
 
 test("commute reaches the card with its numbers; absent or damaged never breaks Today", () => {
@@ -77,6 +77,31 @@ test("commute reaches the card with its numbers; absent or damaged never breaks 
   const unknownWay = structuredClone(SNAPSHOT);
   unknownWay.commute.data.outbound = null;
   assert.equal(toHomeSnapshot(unknownWay).commute.data.outbound, null);
+});
+
+test("mail reaches the card; off hides it; damaged data never breaks Today", () => {
+  const ok = toHomeSnapshot(SNAPSHOT).mail.data;
+  assert.deepEqual([ok.enabled, ok.unread_count, ok.flagged_count, ok.items.length, ok.items[0].flagged], [true, 3, 1, 2, true]);
+  const old = structuredClone(SNAPSHOT);
+  delete old.mail;
+  assert.equal(toHomeSnapshot(old).mail, null);
+  const off = structuredClone(SNAPSHOT);
+  off.mail.data = { enabled: false };
+  const o = toHomeSnapshot(off).mail.data;
+  assert.deepEqual([o.enabled, o.items.length, o.unread_count], [false, 0, null]);
+  const bad = structuredClone(SNAPSHOT);
+  bad.mail.data.items[0].flagged = "yes";
+  const b = toHomeSnapshot(bad);
+  assert.equal(b.mail.status, "unavailable");
+  assert.equal(b.weather.status, "current");
+  const link = structuredClone(SNAPSHOT);
+  link.mail.data.items[0].subject = "Click https://evil.example/x now " + "y".repeat(300);
+  const l = toHomeSnapshot(link).mail.data.items[0];
+  assert.equal(l.subject.includes("https"), false);
+  assert.ok(l.subject.length <= 100);
+  const nullMail = structuredClone(SNAPSHOT);
+  nullMail.mail = null;
+  assert.equal(toHomeSnapshot(nullMail).mail, null);
 });
 
 test("argv: --cached only for the first paint", () => {

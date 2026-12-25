@@ -19,6 +19,7 @@ import {
   splitNeeds,
   type WeatherData,
   type CommuteData,
+  type MailData,
 } from "../shared/home";
 import { WeatherIcon } from "./Blocks";
 import { TaskCenter } from "./Tasks";
@@ -248,6 +249,39 @@ export function CommuteCard({ section, now }: { section: Section<CommuteData>; n
   );
 }
 
+export function MailCard({ section, now }: { section: Section<MailData>; now: Date }) {
+  const m = section.data;
+  if (m && !m.enabled) return null; // switched off in Settings: no card
+  const count = m && m.unread_count !== null ? `${m.unread_count}${m.capped ? "+" : ""}` : null;
+  return (
+    <Card title="Mail" extra={<FreshnessLabel section={section} now={now} />}>
+      {!m ? (
+        <Unavailable section={section} />
+      ) : (
+        <Fresh section={section} now={now}>
+          {m.items.length === 0 ? (
+            <p className="text-[13px] text-muted">No unread mail in the last 2 days.</p>
+          ) : (
+            <>
+              <p className="mb-2 text-[12px] text-muted">
+                {count} unread in the last 2 days{m.flagged_count ? ` · ${m.flagged_count} flagged` : ""}
+              </p>
+              <ul className="space-y-1.5" aria-label="Unread mail">
+                {m.items.map((it, i) => (
+                  <li key={i} className="grid grid-cols-[1fr_auto] gap-x-3 text-[13px]">
+                    <span className="min-w-0 truncate"><span className="font-semibold">{it.flagged ? "⚑ " : ""}{it.sender}</span> · {it.subject}</span>
+                    <span className="text-[12px] text-muted">{it.received}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </Fresh>
+      )}
+    </Card>
+  );
+}
+
 export function CalendarCard(props: { calendar: Section<CalendarData>; reminders: Section<RemindersData>; now: Date }) {
   const { calendar, reminders, now } = props;
   const events = calendar.data?.events ?? [];
@@ -459,6 +493,7 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
             <div className="@5xl:col-span-2"><CalendarCard calendar={snap.calendar} reminders={snap.reminders} now={now} /></div>
             <div className="@5xl:col-span-2"><WeatherCard section={snap.weather} now={now} /></div>
             {snap.commute && <div className="@5xl:col-span-2"><CommuteCard section={snap.commute} now={now} /></div>}
+            {snap.mail && snap.mail.data?.enabled !== false && <div className="@5xl:col-span-2"><MailCard section={snap.mail} now={now} /></div>}
             <div className="@5xl:col-span-2"><BuildsCard section={snap.builds} now={now} /></div>
             <div className="@5xl:col-span-2"><MacCard section={snap.mac} history={snap.mac_history} now={now} /></div>
             <div className="@5xl:col-span-2"><AgentsCard /></div>

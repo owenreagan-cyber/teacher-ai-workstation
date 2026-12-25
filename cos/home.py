@@ -257,6 +257,13 @@ def default_sources(rt) -> list[Source]:
 
 # ----------------------------------------------------------------------------- cache and freshness
 
+def drop_cached(state_dir: Path, name: str) -> None:
+    """Forget one section's cached data (used when Owen turns a source off, so old content is not shown)."""
+    cache = read_cache(state_dir)
+    if cache.pop(name, None) is not None:
+        write_cache(state_dir, cache)
+
+
 def cache_path(state_dir: Path) -> Path:
     return ensure_private_subdir("cache", state_dir) / CACHE_NAME
 

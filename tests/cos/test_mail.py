@@ -91,6 +91,16 @@ class MailTests(StateDirTest):
         out = self.read(Runner(payload(item("Old <o@x.test>", "old", 80), item("Soon <s@x.test>", "future", -30), item("Ok <k@x.test>", "ok", 5))))
         self.assertEqual([m["subject"] for m in out["items"]], ["ok"])
 
+    def test_hidden_characters_never_reach_a_result(self):
+        evil = "Re:\x1b[2J\x07 \u202eevil\u200b text\x00"
+        out = self.read(Runner(payload(item("Mal\u202elory <m@x.test>", evil, 1))))
+        for field in (out["items"][0]["sender"], out["items"][0]["subject"]):
+            self.assertEqual([c for c in field if ord(c) < 32 or 0x7f <= ord(c) <= 0x9f or c in "\u202e\u200b"], [])
+        self.assertEqual(out["items"][0]["subject"], "Re: [2J evil text")
+
+    def test_one_line_says_100_plus_when_capped(self):
+        self.assertEqual(mail.one_line({"unread_count": 100, "flagged_count": 0, "capped": True}), "100+ unread in the last 2 days")
+
     def test_window_is_48_hours_with_a_small_clock_skew(self):
         out = self.read(Runner(payload(item("A <a@x.test>", "inside", 48.05), item("B <b@x.test>", "outside", 48.2))))
         self.assertEqual([m["subject"] for m in out["items"]], ["inside"])

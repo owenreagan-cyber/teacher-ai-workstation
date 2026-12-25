@@ -57,6 +57,15 @@ export type CommuteData = {
   leave_by: string | null; // "7:05 AM"
   arrive_by: string | null;
 };
+export type MailItem = { sender: string; subject: string; received: string; flagged: boolean };
+export type MailData = {
+  enabled: boolean; // false: mail is switched off (the card is hidden)
+  unread_count: number | null;
+  flagged_count: number | null;
+  items: MailItem[];
+  as_of: string | null;
+  capped: boolean; // the count stopped at the script's limit ("100+")
+};
 export type MacData = {
   memory_free_pct: number | null;
   cpu_load_pct: number | null;
@@ -103,6 +112,7 @@ export type HomeSnapshot = {
   stopped: boolean;
   weather: Section<WeatherData>;
   commute: Section<CommuteData> | null; // null when this Master Chief build predates the commute section
+  mail: Section<MailData> | null; // null when this build predates mail
   calendar: Section<CalendarData>;
   reminders: Section<RemindersData>;
   mac: Section<MacData>;
@@ -208,6 +218,22 @@ export function toCommute(v: unknown): CommuteData | null {
   };
 }
 
+function mailItem(v: unknown): MailItem | null {
+  if (!isObj(v) || typeof v.flagged !== "boolean") return null;
+  const clip = (x: unknown, max: number): string | null => (typeof x === "string" ? stripUrls(x).trim().slice(0, max) : null);
+  const sender = clip(v.sender, 60), subject = clip(v.subject, 100), received = clip(v.received, 30);
+  return sender === null || subject === null || received === null ? null : { sender, subject, received, flagged: v.flagged };
+}
+
+export function toMail(v: unknown): MailData | null {
+  if (!isObj(v) || typeof v.enabled !== "boolean") return null;
+  if (!v.enabled) return { enabled: false, unread_count: null, flagged_count: null, items: [], as_of: null, capped: false };
+  const unread = optInt(v.unread_count, 0, 100_000), flagged = optInt(v.flagged_count, 0, 100_000);
+  const asOf = optStr(v.as_of, 20), items = Array.isArray(v.items) ? v.items.slice(0, 8).map(mailItem) : null;
+  if (unread === undefined || flagged === undefined || asOf === undefined || items === null || items.includes(null)) return null;
+  return { enabled: true, unread_count: unread, flagged_count: flagged, items: items as MailItem[], as_of: asOf, capped: v.capped === true };
+}
+
 export function toMac(v: unknown): MacData | null {
   if (!isObj(v)) return null;
   const nums = {
@@ -284,6 +310,10 @@ export function toNeeds(v: unknown): NeedsData | null {
   return { items: v.items.slice(0, 50).map(toNeedItem).filter((x): x is NeedItem => x !== null) };
 }
 
+function unavailableSection(): { status: "unavailable"; generated_at: null; interval_s: number; reason: string; data: null } {
+  return { status: "unavailable", generated_at: null, interval_s: 900, reason: "Master Chief returned data it couldn't show", data: null };
+}
+
 function section<T>(v: unknown, data: (x: unknown) => T | null): Section<T> | null {
   if (!isObj(v)) return null;
   const status = STATUSES.find((s) => s === v.status);
@@ -308,9 +338,10 @@ export function toHomeSnapshot(v: unknown): Omit<HomeSnapshot, "mac_history"> | 
   const builds = section(v.builds, toBuilds), agents = section(v.agents, toAgents);
   // Optional: an older Master Chief has no commute section; a malformed one is hidden, never fatal.
   // Absent or null: no card. A present but malformed envelope: an unavailable card, not a vanished one.
-  const commute = v.commute === undefined || v.commute === null ? null : section(v.commute, toCommute) ?? { status: "unavailable" as const, generated_at: null, interval_s: 900, reason: "Master Chief returned data it couldn't show", data: null };
+  const mail = v.mail === undefined || v.mail === null ? null : section(v.mail, toMail) ?? unavailableSection();
+  const commute = v.commute === undefined || v.commute === null ? null : section(v.commute, toCommute) ?? unavailableSection();
   if (!weather || !calendar || !reminders || !mac || !needs || !builds || !agents) return null;
-  return { generated_at: generated, greeting, date, place, stopped: v.stopped, weather, commute, calendar, reminders, mac, needs, builds, agents };
+  return { generated_at: generated, greeting, date, place, stopped: v.stopped, weather, commute, mail, calendar, reminders, mac, needs, builds, agents };
 }
 
 // ----------------------------------------------------------------------------- what the window shows

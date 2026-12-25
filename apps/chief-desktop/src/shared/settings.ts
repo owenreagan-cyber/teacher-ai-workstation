@@ -2,7 +2,7 @@
 // Settings screen uses to build a new places object. Pure (no Electron, no DOM, no I/O). cos validates
 // every write against the config schema; nothing here decides what is allowed.
 
-export const SETTABLE_KEYS = ["places", "auto_search", "model", "model_keep_alive", "commute_provider"] as const;
+export const SETTABLE_KEYS = ["places", "auto_search", "mail_enabled", "model", "model_keep_alive", "commute_provider"] as const;
 export type SettableKey = (typeof SETTABLE_KEYS)[number];
 export const COMMUTE_CHOICES = ["off", "apple", "google"] as const; // must match cos/config.py COMMUTE_PROVIDERS
 export type CommuteChoice = (typeof COMMUTE_CHOICES)[number];
@@ -13,6 +13,7 @@ export type PlaceValue = { name: string; latitude: number; longitude: number };
 export type ConfigValues = {
   places: Record<string, PlaceValue>;
   auto_search: boolean;
+  mail_enabled: boolean;
   model: string;
   fallback_model: string | null;
   model_keep_alive: string;
@@ -49,12 +50,14 @@ export function toConfigReport(v: unknown): ConfigReport | null {
   if (!(o.fallback_model === null || shortStr(o.fallback_model, 100))) return null;
   if (!isCount(o.search_daily_limit) || !isCount(o.search_monthly_limit)) return null;
   // An older Master Chief does not report it (missing or null): that means off. A value we don't know is refused.
+  // An older Master Chief does not report it: that means off.
+  if (o.mail_enabled !== undefined && typeof o.mail_enabled !== "boolean") return null;
   const commute = o.commute_provider === undefined || o.commute_provider === null ? "off" : COMMUTE_CHOICES.find((c) => c === o.commute_provider);
   if (commute === undefined) return null;
   return {
     path: v.path,
     values: {
-      places, auto_search: o.auto_search, model: o.model, fallback_model: o.fallback_model,
+      places, auto_search: o.auto_search, mail_enabled: o.mail_enabled === true, model: o.model, fallback_model: o.fallback_model,
       model_keep_alive: o.model_keep_alive, commute_provider: commute, search_daily_limit: o.search_daily_limit, search_monthly_limit: o.search_monthly_limit,
     },
   };

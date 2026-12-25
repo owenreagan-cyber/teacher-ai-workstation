@@ -3,7 +3,7 @@
 // write against the config schema. The page shows what cos returns after each save, never its own guess.
 import { useCallback, useEffect, useState } from "react";
 
-import { type ConfigReport, KEEP_ALIVE_CHOICES, parsePlace, type PlaceDraft, placeKey, type PlaceValue, type SettableKey } from "../shared/settings";
+import { COMMUTE_CHOICES, COMMUTE_LABELS, type ConfigReport, KEEP_ALIVE_CHOICES, parsePlace, type PlaceDraft, placeKey, type PlaceValue, type SettableKey } from "../shared/settings";
 import type { ConfigResult, WindowState } from "../shared/types";
 import { RuntimeOpsSection } from "./RuntimeOps";
 import { WebsitesSection } from "./Websites";
@@ -217,6 +217,27 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
           >
             {v && !(KEEP_ALIVE_CHOICES as readonly string[]).includes(v.model_keep_alive) && <option value={v.model_keep_alive}>{v.model_keep_alive}</option>}
             {KEEP_ALIVE_CHOICES.map((c) => <option key={c} value={c}>{c === "0" ? "Unload right away" : c}</option>)}
+          </select>
+        </Row>
+      </Section>
+
+      <Section id="settings-commute" title="Commute">
+        <Row
+          label="Drive time source"
+          note={v?.commute_provider === "google"
+            ? "Google Maps needs its key in the Keychain. In Terminal run: security add-generic-password -U -s chief-maps-google -a chief -w   (it prompts for the key; -U replaces an old one). Google is billed, so lookups stop at a daily limit."
+            : v?.commute_provider === "apple"
+              ? "Apple Maps is free. Build its helper once: bash scripts/cos-build-maps-helper.sh from the project folder."
+              : "Off: no drive time on Today. Needs a home and a work place above."}
+        >
+          <select
+            className={INPUT}
+            aria-label="Drive time source"
+            value={v?.commute_provider ?? "off"}
+            disabled={!v || saving}
+            onChange={(e) => void save("commute_provider", e.target.value)}
+          >
+            {COMMUTE_CHOICES.map((c) => <option key={c} value={c}>{COMMUTE_LABELS[c]}</option>)}
           </select>
         </Row>
       </Section>

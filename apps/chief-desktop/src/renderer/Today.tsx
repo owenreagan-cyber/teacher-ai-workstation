@@ -18,6 +18,7 @@ import {
   type Section,
   splitNeeds,
   type WeatherData,
+  type CommuteData,
 } from "../shared/home";
 import { WeatherIcon } from "./Blocks";
 import { TaskCenter } from "./Tasks";
@@ -212,6 +213,40 @@ export function WeatherCard({ section, now }: { section: Section<WeatherData>; n
 }
 
 // ----------------------------------------------------------------------------- today (calendar + reminders)
+
+export function CommuteCard({ section, now }: { section: Section<CommuteData>; now: Date }) {
+  const c = section.data;
+  const toward = !c?.active ? "" : c.outbound === true ? " · to Work" : c.outbound === false ? " · to Home" : "";
+  const minutesLabel = c?.minutes === null || c?.minutes === undefined ? "unknown time" : `${c.minutes} ${c.minutes === 1 ? "minute" : "minutes"}`;
+  return (
+    <Card title={c ? `Commute${toward}` : "Commute"} extra={<FreshnessLabel section={section} now={now} />}>
+      {!c ? (
+        <Unavailable section={section} />
+      ) : !c.active ? (
+        <p className="text-[13px] text-muted">{c.note?.trim() || "Not a commute time."}</p>
+      ) : (
+        <Fresh section={section} now={now}>
+          <div className="flex flex-wrap items-baseline gap-x-8 gap-y-2">
+            <div>
+              <div className="font-mono text-[40px] font-medium leading-none" aria-label={minutesLabel}>
+                {c.minutes ?? "—"}{c.minutes !== null && <span className="ml-1 text-[16px] text-muted">min</span>}
+              </div>
+              <div className="mt-1 text-[13px]">
+                {c.from && c.to ? `${c.from} to ${c.to}` : "Drive"}{c.distance_miles !== null ? ` · ${c.distance_miles < 10 ? c.distance_miles.toFixed(1) : Math.round(c.distance_miles)} mi` : ""}
+              </div>
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12px]">
+              {c.delay_minutes !== null && c.delay_minutes > 0 && (<><dt className="text-muted">Traffic</dt><dd className="text-warn">+{c.delay_minutes} min</dd></>)}
+              {c.typical_minutes !== null && (<><dt className="text-muted">Usually</dt><dd>{c.typical_minutes} min</dd></>)}
+              {c.leave_by && (<><dt className="text-muted">Leave by</dt><dd className="font-semibold">{c.leave_by}</dd></>)}
+              {c.source && (<><dt className="text-muted">Source</dt><dd>{c.source}</dd></>)}
+            </dl>
+          </div>
+        </Fresh>
+      )}
+    </Card>
+  );
+}
 
 export function CalendarCard(props: { calendar: Section<CalendarData>; reminders: Section<RemindersData>; now: Date }) {
   const { calendar, reminders, now } = props;
@@ -423,6 +458,7 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
           <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-4" data-bento="today">
             <div className="@5xl:col-span-2"><CalendarCard calendar={snap.calendar} reminders={snap.reminders} now={now} /></div>
             <div className="@5xl:col-span-2"><WeatherCard section={snap.weather} now={now} /></div>
+            {snap.commute && <div className="@5xl:col-span-2"><CommuteCard section={snap.commute} now={now} /></div>}
             <div className="@5xl:col-span-2"><BuildsCard section={snap.builds} now={now} /></div>
             <div className="@5xl:col-span-2"><MacCard section={snap.mac} history={snap.mac_history} now={now} /></div>
             <div className="@5xl:col-span-2"><AgentsCard /></div>

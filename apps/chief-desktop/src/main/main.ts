@@ -520,6 +520,7 @@ function registerIpc(): void {
   handle("chief:task-history", (taskId) => runtime.taskHistory(validateTaskId(taskId)));
   handle("chief:queue", () => runtime.queueSnapshot());
   // Development scan (V0). Input is one boolean or a task id; the main process owns roots and kind.
+  handle("chief:devscan-last", () => devScan.last());
   handle("chief:devscan-roots", () => devScan.roots());
   handle("chief:devscan-add-root", () => devScan.addRoot());
   handle("chief:devscan-remove-root", (rootPath) => devScan.removeRoot(rootPath));

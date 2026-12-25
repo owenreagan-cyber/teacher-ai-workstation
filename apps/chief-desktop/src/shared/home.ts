@@ -32,7 +32,12 @@ export type WeatherData = {
   rain_chance_pct: number | null;
   wind_mph: number | null;
   days: WeatherDay[];
+  // Shown when the card is opened. Absent from an older Master Chief, so all three are optional.
+  sunrise: string | null;
+  sunset: string | null;
+  hourly: WeatherHour[];
 };
+export type WeatherHour = { time: string; temp_f: number | null; rain_chance_pct: number | null; conditions: string };
 export type CalendarEvent = {
   title: string;
   course: string | null;
@@ -158,6 +163,13 @@ function weatherDay(v: unknown): WeatherDay | null {
   return { date, label, high_f: high, low_f: low, rain_chance_pct: rain, conditions };
 }
 
+function weatherHour(v: unknown): WeatherHour | null {
+  if (!isObj(v)) return null;
+  const time = str(v.time, 12), conditions = str(v.conditions, 60), t = temp(v.temp_f), rain = pct(v.rain_chance_pct);
+  if (time === null || conditions === null || t === undefined || rain === undefined) return null;
+  return { time, temp_f: t, rain_chance_pct: rain, conditions };
+}
+
 export function toWeather(v: unknown): WeatherData | null {
   if (!isObj(v)) return null;
   const place = optStr(v.place, 60), conditions = str(v.conditions, 60), isDay = optBool(v.is_day);
@@ -165,9 +177,13 @@ export function toWeather(v: unknown): WeatherData | null {
   const rain = pct(v.rain_chance_pct), wind = optInt(v.wind_mph, 0, 300), days = list(v.days, weatherDay, 7);
   if (place === undefined || conditions === null || isDay === undefined || days === null) return null;
   if ([t, feels, high, low, rain, wind].some((x) => x === undefined)) return null;
+  // The details are extras: if they are missing or damaged the card still shows, without them.
+  const sunrise = optStr(v.sunrise, 12), sunset = optStr(v.sunset, 12);
+  const hourly = v.hourly === undefined || v.hourly === null ? [] : list(v.hourly, weatherHour, 12);
   return {
     place, temp_f: t!, feels_like_f: feels!, conditions, is_day: isDay, high_f: high!, low_f: low!,
     rain_chance_pct: rain!, wind_mph: wind!, days,
+    sunrise: sunrise === undefined ? null : sunrise, sunset: sunset === undefined ? null : sunset, hourly: hourly ?? [],
   };
 }
 

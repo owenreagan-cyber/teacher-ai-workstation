@@ -171,15 +171,24 @@ function shortDay(label: string): string {
   return label.slice(0, 3);
 }
 
-export function WeatherCard({ section, now }: { section: Section<WeatherData>; now: Date }) {
+export function WeatherCard({ section, now, initialOpen = false }: { section: Section<WeatherData>; now: Date; initialOpen?: boolean }) {
   const w = section.data;
+  const [open, setOpen] = useState(initialOpen);
+  const hasDetails = !!w && (w.hourly.length > 0 || w.sunrise !== null || w.sunset !== null);
   return (
     <Card title={w?.place ? `Weather · ${w.place}` : "Weather"} extra={<FreshnessLabel section={section} now={now} />}>
       {!w ? (
         <Unavailable section={section} />
       ) : (
         <Fresh section={section} now={now}>
-          <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+          <button
+            type="button"
+            className="flex w-full flex-wrap items-center gap-x-8 gap-y-3 rounded-lg text-left"
+            aria-expanded={open}
+            aria-controls="weather-details"
+            aria-label={`Weather details, ${open ? "shown" : "hidden"}`}
+            onClick={() => setOpen(!open)}
+          >
             <div className="flex items-center gap-3">
               <WeatherIcon conditions={w.conditions} isDay={w.is_day} size={52} />
               <div>
@@ -195,7 +204,48 @@ export function WeatherCard({ section, now }: { section: Section<WeatherData>; n
               <dd className="font-mono text-[15px]">{deg(w.low_f)}</dd>
               <dd className="font-mono text-[15px]">{num(w.rain_chance_pct, "%")}</dd>
             </dl>
-          </div>
+            <span className="ml-auto text-[12px] text-accent" aria-hidden="true">{open ? "Hide details ▴" : "Details ▾"}</span>
+          </button>
+          {open && (
+            <div id="weather-details" className="mt-3 space-y-3 border-t border-line pt-3">
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-[12px] sm:grid-cols-4">
+                <div><dt className="text-muted">Feels like</dt><dd className="font-mono text-[15px]">{deg(w.feels_like_f)}</dd></div>
+                <div><dt className="text-muted">Wind</dt><dd className="font-mono text-[15px]">{num(w.wind_mph, " mph")}</dd></div>
+                <div><dt className="text-muted">Sunrise</dt><dd className="font-mono text-[15px]">{w.sunrise ?? "–"}</dd></div>
+                <div><dt className="text-muted">Sunset</dt><dd className="font-mono text-[15px]">{w.sunset ?? "–"}</dd></div>
+              </dl>
+              {w.hourly.length > 0 ? (
+                <div>
+                  <h3 className="mb-1 text-[12px] font-semibold text-muted">Next {w.hourly.length} hours</h3>
+                  <ol className="flex gap-3 overflow-x-auto pb-1" aria-label="Hourly forecast">
+                    {w.hourly.map((h, i) => (
+                      <li key={`${i}-${h.time}`} className="flex min-w-[52px] flex-col items-center gap-0.5 text-center">
+                        <span className="text-[12px] text-muted">{i === 0 ? "Now" : h.time}</span>
+                        <WeatherIcon conditions={h.conditions} isDay={true} size={22} />
+                        <span className="font-mono text-[13px]">{deg(h.temp_f)}</span>
+                        <span className="font-mono text-[12px] text-muted">{num(h.rain_chance_pct, "%")}</span>
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="mt-1 text-[12px] text-muted">Under each temperature: chance of rain.</p>
+                </div>
+              ) : !hasDetails ? (
+                <p className="text-[12px] text-muted">More detail appears after the next refresh.</p>
+              ) : null}
+              {w.days.length > 0 && (
+                <ul className="space-y-0.5 text-[13px]" aria-label="Daily details">
+                  {w.days.map((d) => (
+                    <li key={d.date} className="flex items-center gap-3">
+                      <span className="w-[72px] text-muted">{d.label}</span>
+                      <span className="min-w-0 flex-1 truncate capitalize">{d.conditions}</span>
+                      <span className="font-mono text-[12px] text-muted">{num(d.rain_chance_pct, "%")} rain</span>
+                      <span className="font-mono">{deg(d.high_f)} / {deg(d.low_f)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           {w.days.length > 0 && (
             <ol className="mt-4 grid grid-cols-7 gap-1 border-t border-line pt-3" aria-label="7-day forecast">
               {w.days.map((d) => (

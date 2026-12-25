@@ -33,6 +33,8 @@ import {
 } from "./config.js";
 import { ChiefRuntime } from "./chief-runtime.js";
 import { createDevScanHandlers } from "./dev-scan-ipc.js";
+import { zipLookupResult } from "../shared/zip.js";
+import { US_ZIP_TABLE } from "./zip-table.js";
 import { CosRunner } from "./cos.js";
 import { CosdConnectionManager } from "./cosd/connection.js";
 import { CosdEventStream, tokenForStream } from "./cosd/event-stream.js";
@@ -520,6 +522,7 @@ function registerIpc(): void {
   handle("chief:task-history", (taskId) => runtime.taskHistory(validateTaskId(taskId)));
   handle("chief:queue", () => runtime.queueSnapshot());
   // Development scan (V0). Input is one boolean or a task id; the main process owns roots and kind.
+  handle("chief:zip-lookup", (zip) => zipLookupResult(US_ZIP_TABLE, zip));
   handle("chief:devscan-last", () => devScan.last());
   handle("chief:devscan-roots", () => devScan.roots());
   handle("chief:devscan-add-root", () => devScan.addRoot());

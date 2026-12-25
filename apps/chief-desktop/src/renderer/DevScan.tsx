@@ -13,7 +13,11 @@ import type { ChiefBridge } from "../shared/types";
 const BUTTON = "rounded-md border border-line px-2.5 py-1 text-[12px] font-medium text-accent hover:bg-accent-soft disabled:opacity-50";
 const PRIMARY = "rounded-md bg-accent px-2.5 py-1 text-[12px] font-medium text-on-accent disabled:opacity-50";
 
-type ScanBridge = Pick<ChiefBridge, "devScanRoots" | "devScanAddRoot" | "devScanRemoveRoot" | "devScanRun">;
+type ScanBridge = Pick<ChiefBridge, "devScanRoots" | "devScanAddRoot" | "devScanRemoveRoot" | "devScanRun"> &
+  Partial<Pick<ChiefBridge, "cosdStart" | "cosdReconnect">>;
+
+/** The scan needs Master Chief's background engine; this is the message the main process gives when it is off. */
+export const isEngineOff = (message: string): boolean => /requires a running cosd/i.test(message);
 
 export function formatScanTime(iso: string): string {
   return iso ? `${iso.replace("T", " ").slice(0, 16)} UTC` : "unknown";
@@ -209,6 +213,7 @@ export function DevScanPanel(props: {
   initialIncludeProcesses?: boolean;
   initialRunning?: boolean;
   initialResult?: DevScanRunResult | null;
+  initialEngineOff?: boolean;
 }) {
   const { bridge, onRan } = props;
   const [roots, setRoots] = useState<string[]>(props.initialRoots ?? []);
@@ -216,6 +221,7 @@ export function DevScanPanel(props: {
   const [running, setRunning] = useState(props.initialRunning ?? false);
   const [result, setResult] = useState<DevScanRunResult | null>(props.initialResult ?? null);
   const [error, setError] = useState<string | null>(null);
+  const [engineOff, setEngineOff] = useState(props.initialEngineOff ?? false);
 
   const loadRoots = useCallback(async () => {
     const res = await bridge.devScanRoots();
@@ -243,17 +249,36 @@ export function DevScanPanel(props: {
 
   const run = async () => {
     setError(null);
+    setEngineOff(false);
     setRunning(true);
     try {
       const res = await bridge.devScanRun(includeProcesses);
       setResult(res);
       if (res.ok) onRan?.(res);
+      else if (isEngineOff(res.error)) setEngineOff(true);
       else setError(res.error);
     } catch {
       setError("The scan could not be started.");
     } finally {
       setRunning(false);
     }
+  };
+
+  const startEngineAndScan = async () => {
+    setError(null);
+    if (!bridge.cosdStart) return setError("Open Settings, find Runtime & notifications, and press Start.");
+    setRunning(true);
+    try {
+      const started = await bridge.cosdStart();
+      if (!started.ok) return setError(started.error ?? "The engine could not be started.");
+      await bridge.cosdReconnect?.();
+      setEngineOff(false);
+    } catch {
+      return setError("The engine could not be started.");
+    } finally {
+      setRunning(false);
+    }
+    await run();
   };
 
   const noRoots = roots.length === 0;
@@ -302,6 +327,16 @@ export function DevScanPanel(props: {
         </button>
         {running && <span className="text-[12px] text-muted">This can take up to a minute.</span>}
       </div>
+      {engineOff && (
+        <div className="mt-2 space-y-2" role="alert">
+          <p className="text-[13px] text-bad">
+            Master Chief's background engine isn't running, and the scan needs it. Press the button to start it and run the scan.
+          </p>
+          <button type="button" className={PRIMARY} onClick={() => void startEngineAndScan()} disabled={running}>
+            Start engine and scan
+          </button>
+        </div>
+      )}
       {error && <p className="mt-2 text-[13px] text-bad">{error}</p>}
 
       {result?.ok && result.report && (

@@ -120,8 +120,8 @@ def commute_data(result: dict) -> dict:
 
 
 def mail_data(result: dict) -> dict:
-    keys = ("unread_count", "flagged_count", "window_hours", "items", "as_of")
-    return {k: result.get(k) for k in keys}
+    keys = ("unread_count", "flagged_count", "window_hours", "items", "as_of", "capped")
+    return {"enabled": True, **{k: result.get(k) for k in keys}}
 
 
 def course_chip(title: str) -> tuple[str | None, str]:
@@ -236,12 +236,18 @@ def default_sources(rt) -> list[Source]:
         got = needs.gather(rt.config, ctx, ctx.clock())
         return {"items": got["items"], "resources": got["resources"]}
 
+    def mail_source():
+        # Off is a normal state, not a failure: no tool call, no permanent "unavailable" card.
+        if not rt.config.mail_enabled:
+            return {"enabled": False}
+        return mail_data(_tool(reg, gate, "mail.unread"))
+
     return [
         Source("weather", INTERVALS["weather"], lambda: weather_data(_tool(reg, gate, "weather.today"))),
         Source("commute", INTERVALS["commute"], lambda: commute_data(_tool(reg, gate, "commute.eta"))),
         Source("calendar", INTERVALS["calendar"], lambda: calendar_data(_tool(reg, gate, "calendar.today"))),
         Source("reminders", INTERVALS["reminders"], lambda: reminders_data(_tool(reg, gate, "reminders.due"))),
-        Source("mail", INTERVALS["mail"], lambda: mail_data(_tool(reg, gate, "mail.unread"))),
+        Source("mail", INTERVALS["mail"], mail_source),
         Source("mac", INTERVALS["mac"], lambda: mac_data(_tool(reg, gate, "mac.status"))),
         Source("needs", INTERVALS["needs"], needs_source),
         Source("builds", INTERVALS["builds"], builds),

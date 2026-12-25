@@ -2,17 +2,20 @@
 
 It is off until Owen turns it on ("mail_enabled": true). It reads Mail's own inbox through a fixed
 JavaScript-for-Automation script run by /usr/bin/osascript (fixed argv, never a shell). The script
-reads only sender, subject, received time and the flag, never a message body, an attachment or an
-address, and never opens Mail if it is not already running. macOS asks once for permission
+reads only sender, subject, received time and the flag, never a message body or an attachment, and never opens Mail if it is not already running. macOS asks once for permission
 ("control Mail"); this tool never prompts for it.
 
-Mail headers can name students and parents, so the tool is data class P0: this stays on the Mac and
-goes only to local models (D-020, D-022). Senders keep their display name only; the address is dropped.
+Mail headers can name students and parents, so the tool is labelled data class P0 (local models only,
+D-020, D-022). Today what keeps it local is that cos only ever talks to local models (cos/model.py
+refuses cloud models); the P0 label is there so any future router keeps it that way. The script returns
+the full "Name <address>" sender; the address is dropped here and never reaches a result, the cache or
+a prompt. Senders keep their display name only.
 """
 from __future__ import annotations
 
 import json
 import re
+import subprocess
 from datetime import datetime, timedelta
 
 from cos.registry import Tool
@@ -22,6 +25,8 @@ WINDOW_HOURS = 48
 MAX_ITEMS = 8
 SUBJECT_CAP = 100
 SENDER_CAP = 60
+SCRIPT_CAP = 100  # the script stops collecting here, so a flooded inbox cannot overflow the output limit
+CLOCK_SKEW = timedelta(minutes=5)
 KEYWORDS = ("mail", "email", "emails", "inbox", "unread", "message from", "messages")
 OFF_HINT = "mail is off: turn on Mail in Settings (Master Chief reads headers only, on this Mac)"
 PERMISSION_HINT = ("Master Chief is not allowed to read Mail: open System Settings, Privacy & Security, "
@@ -35,13 +40,13 @@ else {
   var msgs = mail.inbox.messages.whose({readStatus: false});
   var senders = msgs.sender(), subjects = msgs.subject(), dates = msgs.dateReceived(), flags = msgs.flaggedStatus();
   var cutoff = new Date().getTime() - %d * 3600 * 1000, out = [];
-  for (var i = 0; i < subjects.length; i++) {
+  for (var i = 0; i < subjects.length && out.length < %d; i++) {
     var t = dates[i].getTime();
     if (t >= cutoff) out.push({sender: String(senders[i]), subject: String(subjects[i]), received: dates[i].toISOString(), flagged: !!flags[i]});
   }
   JSON.stringify({status: "ok", items: out});
 }
-""" % WINDOW_HOURS
+""" % (WINDOW_HOURS, SCRIPT_CAP)
 
 NAME_RE = re.compile(r'^\s*"?([^"<]*?)"?\s*<[^>]*>\s*$')
 
@@ -50,7 +55,7 @@ def display_name(sender: str) -> str:
     """"Jane Parent <jane@example.com>" -> "Jane Parent"; a bare address becomes "(sender)"."""
     text = str(sender or "").strip()
     m = NAME_RE.match(text)
-    name = (m.group(1).strip() if m else text)
+    name = " ".join((m.group(1) if m else text).split())
     if not name or "@" in name:
         return "(sender)"
     return name[:SENDER_CAP]
@@ -65,7 +70,7 @@ def normalize(items: list, now: datetime) -> list[dict]:
             got = datetime.fromisoformat(str(raw.get("received")).replace("Z", "+00:00")).astimezone()
         except ValueError:
             continue
-        if now - got > timedelta(hours=WINDOW_HOURS + 1) or got > now + timedelta(hours=1):
+        if now - got > timedelta(hours=WINDOW_HOURS) + CLOCK_SKEW or got > now + CLOCK_SKEW:
             continue
         subject = " ".join(str(raw.get("subject") or "").split())[:SUBJECT_CAP] or "(no subject)"
         out.append({"sender": display_name(raw.get("sender")), "subject": subject,
@@ -85,7 +90,7 @@ def result_from(data: dict, now: datetime) -> dict:
         return {"error": "Mail returned an unexpected answer"}
     items = normalize(data["items"], now)
     shown = [{k: v for k, v in m.items() if k != "_sort"} for m in items[:MAX_ITEMS]]
-    return {"unread_count": len(items), "flagged_count": sum(1 for m in items if m["flagged"]),
+    return {"unread_count": len(items), "capped": len(data["items"]) >= SCRIPT_CAP, "flagged_count": sum(1 for m in items if m["flagged"]),
             "window_hours": WINDOW_HOURS, "items": shown, "as_of": now.strftime("%I:%M %p").lstrip("0")}
 
 
@@ -94,7 +99,7 @@ def unread(ctx, args: dict) -> dict:
         return {"error": OFF_HINT}
     try:
         res = ctx.run([OSASCRIPT, "-l", "JavaScript", "-e", SCRIPT], timeout=20)
-    except Exception as e:  # noqa: BLE001 - one failed read is one clear message
+    except (OSError, subprocess.SubprocessError) as e:  # not FixtureError or a bug: those must surface
         return {"error": f"Mail could not be read ({type(e).__name__})"}
     if res.returncode != 0:
         # -1743 is "not authorized to send Apple events". Say what to do, never echo Mail's own text.

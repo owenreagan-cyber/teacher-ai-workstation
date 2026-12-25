@@ -142,7 +142,8 @@ check("a late engine status can never overwrite a change made from the tray menu
 check("only the newest engine refresh may mark the status unknown, and an unmounted pill never updates", /if \(gen === statusGen\) unknownStatus\(\)/.test(read("src/main/main.ts")) && /mine !== seq\.current \|\| !alive\.current/.test(read("src/renderer/Companion.tsx")));
 check("a new pill state change clears an old failure message", /clearTimeout\(noticeTimer\.current\); \/\/ a new attempt[\s\S]*?setNotice\(null\);/.test(read("src/renderer/Companion.tsx")));
 check("a failed pill state change tells Owen instead of doing nothing", /setNotice\("That didn't work\. Try again\."\)/.test(read("src/renderer/Companion.tsx")) && /const label = notice \?\? pillLabel/.test(read("src/renderer/Companion.tsx")));
-check("a new companion window starts as the pill with nothing remembered", /state = "pill";[^\n]*\n\s*remembered = null;/.test(companionTs));
+check("a new companion window starts tucked, remembering where its pill sits", /state = "tab";\s*remembered = pillBounds;[\s\S]*?tabBounds\(pillBounds/.test(companionTs));
+check("the companion page starts tucked and asks the window to match", /useState<CompanionState>\("tab"\)/.test(read("src/renderer/Companion.tsx")) && /companionSet\("tab"\)/.test(read("src/renderer/Companion.tsx")));
 check("tucking saves the pill spot it remembers, then stops the pending save", /clearTimeout\(saveTimer\);\s*\n\s*if \(t\.remembered\) savePillSpot/.test(companionTs));
 check("a tucked tab never overwrites the remembered pill position", /state === "tab"\) return/.test(companionTs));
 check("companion state is validated before use", /isCompanionState\(next\)/.test(mainTs) && /invalid companion state/.test(mainTs));

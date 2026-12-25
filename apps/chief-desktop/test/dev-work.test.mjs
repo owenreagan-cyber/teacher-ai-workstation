@@ -53,6 +53,24 @@ test("odd counts in a report cannot reach the card, and an inconsistent digest i
   assert.equal(toDevWork({ ...good, repos: [{ ...good.repos[0], branch: 7 }] }), null);
 });
 
+test("projects that could not be read are never reported as clean", () => {
+  const d = summarizeScan(report([repo("ok"), repo("broken", { dirty: null, errors: ["git failed"] }), repo("denied", { errors: ["denied"] })]));
+  assert.equal(d.repositories, 3);
+  assert.equal(d.unchecked, 2);
+  assert.equal(d.needs_attention, 0);
+  assert.equal(summarizeScan(report([repo("ok")])).unchecked, 0);
+  assert.equal(toDevWork({ ...d, unchecked: 9 }), null, "cannot exceed the repos counted");
+  assert.equal(toDevWork({ ...d, unchecked: undefined }), null);
+  assert.equal(summarizeScan(report([repo("a")], { truncated: true })).partial, true, "a truncated scan is partial");
+});
+
+test("a listed repo must have work to show, and long names never split a character", () => {
+  const good = summarizeScan(report([repo("a", { modified_count: 2 })]));
+  assert.equal(toDevWork({ ...good, repos: [{ ...good.repos[0], modified: 0, untracked: 0, ahead: 0 }] }), null);
+  const long = summarizeScan(report([repo("x".repeat(59) + "😀😀", { modified_count: 1 })]));
+  assert.ok(!/[\ud800-\udfff]/.test(long.repos[0].name.replace(/[\ud800-\udbff][\udc00-\udfff]/g, "")), "no lone surrogate");
+});
+
 test("a partial scan is flagged, and a report without a finish time gives no digest", () => {
   assert.equal(summarizeScan(report([], { status: "partial" })).partial, true);
   assert.equal(summarizeScan(report([], { finished_at: "yesterday" })), null);

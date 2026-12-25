@@ -451,10 +451,13 @@ export function DevWorkCard({ work, failed, now, onAction }: { work: DevWork | n
       ) : (
         <div className="space-y-2">
           <p className="text-[13px]">
-            {work.needs_attention === 0
-              ? `All ${work.repositories} projects are clean and pushed.`
-              : `${work.needs_attention} of ${work.repositories} projects have unsaved or unpushed work.`}
-            {work.partial ? " The scan hit a limit, so this may be incomplete." : ""}
+            {work.needs_attention > 0
+              ? `${work.needs_attention} of ${work.repositories} projects have unsaved or unpushed work.`
+              : work.unchecked === 0
+                ? `All ${work.repositories} projects are clean and pushed.`
+                : `No unsaved or unpushed work found in the ${work.repositories - work.unchecked} projects that could be read.`}
+            {work.unchecked > 0 ? ` ${work.unchecked} could not be checked.` : ""}
+            {work.partial ? " This scan was incomplete." : ""}
           </p>
           {work.repos.length > 0 && (
             <ul className="space-y-1">

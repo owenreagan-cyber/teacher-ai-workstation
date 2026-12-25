@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 import time
@@ -226,9 +227,18 @@ def cmd_home(rt: Runtime, args) -> int:
     if not rt.config.fixture_dir:
         client = ModelClient(rt.config.ollama_url, rt.config.model, rt.config.fallback_model)
         rt.ctx.loaded_models = lambda: client.loaded_models(timeout_s=STATUS_TIMEOUT_S)
+    if not rt.config.mail_enabled:
+        # Whatever switched mail off (Settings, cos config set, or a hand edit), old headers never show.
+        with contextlib.suppress(OSError):
+            home.drop_cached(rt.config.state_dir, "mail")
     snap = home.snapshot(rt.config.state_dir, home.default_sources(quiet), rt.ctx.clock(),
                          place=home.home_place(rt.config), cached_only=args.cached, only=only,
                          stopped=rt.kill_switch.is_set(), audit=rt.audit)
+    if not rt.config.mail_enabled:
+        # Even if the cache could not be cleaned, mail that is switched off shows as off, never old headers.
+        now = rt.ctx.clock()
+        snap["mail"] = {"status": "current", "generated_at": home._iso(now), "interval_s": home.INTERVALS["mail"],
+                        "reason": None, "data": {"enabled": False}}
     if args.json:
         print(json.dumps(snap))
         return EXIT_OK
@@ -442,6 +452,9 @@ def cmd_config(cfg: Config, args) -> int:
         logged = sorted(value) if args.key == "places" and isinstance(value, dict) else value
         AuditLog(cfg.audit_path, extra={"fixture": True} if cfg.fixture_dir else None)(
             "config_change", key=args.key, value=logged, source="cos config set")
+        if args.key == "mail_enabled" and value is False:
+            with contextlib.suppress(OSError):  # a cache problem must not fail a saved setting
+                home.drop_cached(cfg.state_dir, "mail")  # switching mail off also forgets the cached headers
         cfg = load_config(cfg.state_dir)
     report = _config_report(cfg)
     if args.json:

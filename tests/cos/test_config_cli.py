@@ -33,6 +33,40 @@ class ConfigCliTests(StateDirTest):
         path = self.state / "audit.jsonl"
         return [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
 
+    def test_switching_mail_off_forgets_the_cached_headers(self):
+        from cos import home
+        home.write_cache(self.state, {"mail": {"generated_at": "2026-10-01T14:00:00-04:00", "data": {"items": [{"subject": "private"}]},
+                                               "error": None, "error_at": None},
+                                      "weather": {"generated_at": "2026-10-01T14:00:00-04:00", "data": {}, "error": None, "error_at": None}})
+        self.assertEqual(self.set("mail_enabled", True)[0], 0)
+        self.assertIn("mail", home.read_cache(self.state))  # turning it on keeps the cache
+        self.assertEqual(self.set("mail_enabled", False)[0], 0)
+        cache = home.read_cache(self.state)
+        self.assertNotIn("mail", cache)
+        self.assertIn("weather", cache)  # only mail is forgotten
+
+    def test_a_hand_edit_that_turns_mail_off_also_hides_old_headers(self):
+        from cos import home
+        home.write_cache(self.state, {"mail": {"generated_at": "2026-10-01T14:00:00-04:00", "data": {"items": [{"subject": "private"}]},
+                                               "error": None, "error_at": None}})
+        (self.state / "config.json").write_text(json.dumps({"mail_enabled": False}))
+        code, out = self.run_cli("home", "--json", "--cached")
+        self.assertEqual(code, 0)
+        self.assertNotIn("private", out)
+        self.assertNotIn("mail", home.read_cache(self.state))
+
+    def test_old_headers_never_show_even_if_the_cache_cannot_be_cleaned(self):
+        from unittest import mock
+        from cos import home
+        home.write_cache(self.state, {"mail": {"generated_at": "2026-10-01T14:00:00-04:00", "data": {"items": [{"subject": "private"}]},
+                                               "error": None, "error_at": None}})
+        (self.state / "config.json").write_text(json.dumps({"mail_enabled": False}))
+        with mock.patch.object(home, "drop_cached", side_effect=OSError("read-only")):
+            code, out = self.run_cli("home", "--json", "--cached")
+        self.assertEqual(code, 0)
+        self.assertNotIn("private", out)
+        self.assertEqual(json.loads(out)["mail"]["data"], {"enabled": False})
+
     def test_get_reports_effective_values(self):
         code, out = self.run_cli("config", "get", "--json")
         self.assertEqual(code, 0)

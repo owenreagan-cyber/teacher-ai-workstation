@@ -313,5 +313,33 @@
       "arrive_by": "7:30 AM",
       "as_of": "6:05 AM"
     }
+  },
+  "mail": {
+    "status": "current",
+    "generated_at": "2026-10-01T14:30:00-04:00",
+    "interval_s": 300,
+    "reason": null,
+    "data": {
+      "enabled": true,
+      "unread_count": 3,
+      "flagged_count": 1,
+      "window_hours": 48,
+      "capped": false,
+      "as_of": "2:30 PM",
+      "items": [
+        {
+          "sender": "Office Admin",
+          "subject": "Fire drill schedule",
+          "received": "Thu 8:10 AM",
+          "flagged": true
+        },
+        {
+          "sender": "Pat Example",
+          "subject": "Field trip forms due Friday",
+          "received": "Thu 1:55 PM",
+          "flagged": false
+        }
+      ]
+    }
   }
 }

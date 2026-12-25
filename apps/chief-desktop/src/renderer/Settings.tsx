@@ -221,6 +221,18 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
         </Row>
       </Section>
 
+      <Section id="settings-mail" title="Mail">
+        <Row label="Show unread mail on Today" note="Reads sender names and subjects (never the message text) from the Mail app, on this Mac only. macOS asks once to let Master Chief control Mail. Turning it off clears the mail list from Today.">
+          <input
+            type="checkbox"
+            aria-label="Show unread mail on Today"
+            checked={v?.mail_enabled ?? false}
+            disabled={!v || saving}
+            onChange={() => v && void save("mail_enabled", !v.mail_enabled)}
+          />
+        </Row>
+      </Section>
+
       <Section id="settings-commute" title="Commute">
         <Row
           label="Drive time source"

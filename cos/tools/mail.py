@@ -2,8 +2,8 @@
 
 It is off until Owen turns it on ("mail_enabled": true). It reads Mail's own inbox through a fixed
 JavaScript-for-Automation script run by /usr/bin/osascript (fixed argv, never a shell). The script
-reads only sender, subject, received time and the flag, never a message body or an attachment, and never opens Mail if it is not already running. macOS asks once for permission
-("control Mail"); this tool never prompts for it.
+reads only sender, subject, received time and the flag, never a message body or an attachment, and never opens Mail if it is not already running. the first read makes macOS ask
+once for permission ("control Mail"); after that, or if it was refused, this tool only reports the state.
 
 Mail headers can name students and parents, so the tool is labelled data class P0 (local models only,
 D-020, D-022). Today what keeps it local is that cos only ever talks to local models (cos/model.py
@@ -50,14 +50,23 @@ else {
 }
 """ % (WINDOW_HOURS, SCRIPT_CAP)
 
+# Control characters, escape sequences and bidi overrides that a sender could hide in text.
+UNSAFE_RE = re.compile("[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufe00-\ufe0f\U000e0000-\U000e007f]")
+
+
+def clean(text) -> str:
+    """One line of plain text: unsafe characters become spaces, runs of space collapse."""
+    return " ".join(UNSAFE_RE.sub(" ", str(text or "")).split())
+
+
 NAME_RE = re.compile(r'^\s*"?([^"<]*?)"?\s*<[^>]*>\s*$')
 
 
 def display_name(sender: str) -> str:
     """"Jane Parent <jane@example.com>" -> "Jane Parent"; a bare address becomes "(sender)"."""
-    text = str(sender or "").strip()
+    text = clean(sender)
     m = NAME_RE.match(text)
-    name = " ".join((m.group(1) if m else text).split())
+    name = clean(m.group(1) if m else text)
     if not name or "@" in name:
         return "(sender)"
     return name[:SENDER_CAP]
@@ -74,7 +83,7 @@ def normalize(items: list, now: datetime) -> list[dict]:
             continue
         if now - got > timedelta(hours=WINDOW_HOURS) + CLOCK_SKEW or got > now + CLOCK_SKEW:
             continue
-        subject = " ".join(str(raw.get("subject") or "").split())[:SUBJECT_CAP] or "(no subject)"
+        subject = clean(raw.get("subject"))[:SUBJECT_CAP] or "(no subject)"
         out.append({"sender": display_name(raw.get("sender")), "subject": subject,
                     "received": got.strftime("%a %I:%M %p").replace(" 0", " "), "flagged": raw.get("flagged") is True,
                     "_sort": got.timestamp()})
@@ -117,7 +126,8 @@ def one_line(m: dict) -> str:
     n, f = m.get("unread_count", 0), m.get("flagged_count", 0)
     if n == 0:
         return "No unread mail in the last 2 days"
-    return f"{n} unread in the last 2 days" + (f", {f} flagged" if f else "")
+    shown = f"{n}+" if m.get("capped") else str(n)
+    return f"{shown} unread in the last 2 days" + (f", {f} flagged" if f else "")
 
 
 def tools(ctx):

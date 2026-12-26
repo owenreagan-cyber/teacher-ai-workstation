@@ -22,6 +22,7 @@ from .auth import authorize, ensure_token
 from .health import classify
 from .provenance import drift, snapshot
 from .constants import ASK_TIMEOUT_S, DEFAULT_HOST, MAX_BODY_BYTES, SERVICE_NAME
+
 from .devices import (
     AuthorizationDenied,
     DeviceAuthenticationError,
@@ -34,6 +35,7 @@ from .devices.http import dispatch_device_request
 from .devices.pairing import PairingService, default_envelope_cipher
 from .devices.pairing.http import dispatch_pairing_request
 from .event_bus import get_event_bus
+from .httputil import BadContentLength, content_length
 from .execution.engine import ExecutionEngine
 from .execution_http import dispatch_execution_request
 from .monitor import runtime_snapshot
@@ -41,6 +43,10 @@ from .task_http import dispatch_task_request
 from .tasks import TaskRegistry
 
 LOG = logging.getLogger("cosd")
+
+# How often an idle event stream checks that its client is still there.
+SSE_TICK_S = 1.0
+SSE_HEARTBEAT_S = 15.0
 
 
 def _audit_path(state_base=None) -> Path:
@@ -253,7 +259,8 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _task_permission(path: str, method: str) -> str:
-        if path == "/v1/queue":
+        if path == "/v1/queue" or path.startswith("/v1/queue/"):
+            # Includes /v1/queue/pause and /v1/queue/resume: any change to the queue is administration.
             return "tasks.read" if method == "GET" else "runtime.manage"
         if path == "/v1/workers":
             return "runtime.manage"
@@ -266,10 +273,11 @@ class Handler(BaseHTTPRequestHandler):
                 return "tasks.execute"
             if path.endswith(("/history", "/attempts", "/checkpoints")):
                 return "history.read"
-            return "tasks.read"
+            # An unrecognised action on a task is never a plain read.
+            return "tasks.read" if method == "GET" else "runtime.manage"
         if path == "/v1/tasks":
             return "tasks.read" if method == "GET" else "tasks.create"
-        return "tasks.read"
+        return "tasks.read" if method == "GET" else "runtime.manage"
 
     @staticmethod
     def _device_permission(path: str, method: str) -> str:
@@ -416,6 +424,7 @@ class Handler(BaseHTTPRequestHandler):
                 last_id = ev.id
             stop = threading.Event()
             lock = threading.Lock()
+            write_lock = threading.Lock()  # the bus thread and the heartbeat both write this socket
             latest = last_id
 
             def on_event(ev) -> None:
@@ -423,13 +432,26 @@ class Handler(BaseHTTPRequestHandler):
                 with lock:
                     latest = ev.id
                 try:
-                    self._send_sse_event(ev.sse_payload())
+                    with write_lock:
+                        self._send_sse_event(ev.sse_payload())
                 except OSError:
                     stop.set()
 
             unsub = srv.event_bus.subscribe(on_event)
+            idle = 0.0
             while not stop.is_set():
-                time.sleep(1.0)
+                time.sleep(SSE_TICK_S)
+                idle += SSE_TICK_S
+                if idle >= SSE_HEARTBEAT_S:
+                    idle = 0.0
+                    # A comment line every so often: a client that went away without saying so makes this
+                    # write fail, so its slot is freed instead of being held forever.
+                    try:
+                        with write_lock:
+                            self.wfile.write(b": ping\n\n")
+                            self.wfile.flush()
+                    except OSError:
+                        stop.set()
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
@@ -523,7 +545,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/ask":
             if self._require_permission("ask") is None:
                 return
-            length = int(self.headers.get("Content-Length", "0") or "0")
+            try:
+                length = content_length(self.headers)
+            except BadContentLength:
+                self._send_json(400, {"ok": False, "error": "invalid Content-Length", "error_kind": "usage"})
+                return
             if length > MAX_BODY_BYTES:
                 self._send_json(413, {"ok": False, "error": "request too large", "error_kind": "usage"})
                 return
@@ -569,7 +595,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/ask/stream":
             if self._require_permission("ask") is None:
                 return
-            length = int(self.headers.get("Content-Length", "0") or "0")
+            try:
+                length = content_length(self.headers)
+            except BadContentLength:
+                self._send_json(400, {"ok": False, "error": "invalid Content-Length", "error_kind": "usage"})
+                return
             if length > MAX_BODY_BYTES:
                 self._send_json(413, {"ok": False, "error": "request too large", "error_kind": "usage"})
                 return

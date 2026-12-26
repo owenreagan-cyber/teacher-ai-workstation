@@ -53,7 +53,7 @@ import {
 } from "./ipc-cosd.js";
 import { validateDisplayName } from "../shared/devices.js";
 import { notifyDaemonConnection, notifyTaskEvent } from "./notifications.js";
-import { loadOpsPrefs, saveOpsPrefs, type OpsPrefs } from "./ops-prefs.js";
+import { loadOpsPrefs, mergeOpsPrefs, saveOpsPrefs, type OpsPrefs } from "./ops-prefs.js";
 import { loadTheme, saveTheme } from "./theme-store.js";
 import { companionContents, companionVisible, createCompanion, keepCompanionOnScreen, setCompanionState, toggleCompanion } from "./companion.js";
 import { isCompanionState } from "../shared/companion.js";
@@ -104,7 +104,7 @@ const cosdConnection = new CosdConnectionManager((snapshot) => {
   if (snapshot.state === "CONNECTED" && opsPrefs.progressViaEvents) {
     const ep = runtimeRef.current?.connection.getEndpoint();
     const tok = tokenForStream();
-    if (ep && tok) {
+    if (ep && tok && !eventStream.isConnectedTo(ep)) {
       eventStream.connect(ep, tok, (ev) => {
         notifyTaskEvent(opsPrefs, ev.type, { title: ev.title, taskId: ev.task_id });
         sendEvent({ kind: "cosd-task-event", event: ev });
@@ -659,8 +659,8 @@ function registerIpc(): void {
   });
   handle("chief:ops-prefs-get", () => ({ ok: true, prefs: opsPrefs }));
   handle("chief:ops-prefs-set", (prefs) => {
-    if (typeof prefs !== "object" || prefs === null) throw new Error("invalid prefs");
-    opsPrefs = { ...opsPrefs, ...(prefs as OpsPrefs) };
+    if (typeof prefs !== "object" || prefs === null || Array.isArray(prefs)) throw new Error("invalid prefs");
+    opsPrefs = mergeOpsPrefs(opsPrefs, prefs);
     saveOpsPrefs(app.getPath.bind(app), opsPrefs);
     cosdConnection.stopPolling();
     cosdConnection.startPolling(opsPrefs.progressViaEvents ? 60_000 : 15_000);

@@ -11,11 +11,18 @@ export class CosdEventStream {
   private buffer = "";
   private onEvent: ((ev: CosdStreamEvent) => void) | null = null;
   private lastId = 0;
+  private target: string | null = null;
+
+  /** True while a stream to this same daemon is open, so a routine poll does not tear it down. */
+  isConnectedTo(ep: DaemonEndpoint): boolean {
+    return this.req !== null && this.target === `${ep.host}:${ep.port}`;
+  }
 
   connect(ep: DaemonEndpoint, token: string, onEvent: (ev: CosdStreamEvent) => void, since = 0): void {
     this.disconnect();
     this.onEvent = onEvent;
     this.lastId = since;
+    this.target = `${ep.host}:${ep.port}`;
     this.req = http.request(
       {
         host: ep.host,
@@ -57,6 +64,7 @@ export class CosdEventStream {
   disconnect(): void {
     this.req?.destroy();
     this.req = null;
+    this.target = null;
   }
 
   get lastEventId(): number {

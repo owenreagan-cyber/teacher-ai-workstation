@@ -438,6 +438,7 @@
       "/v1/enroll/status/",
       "/v1/events",
       "/v1/queue",
+      "/v1/queue/",
       "/v1/runtime",
       "/v1/status",
       "/v1/stop",

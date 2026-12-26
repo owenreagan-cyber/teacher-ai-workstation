@@ -6,6 +6,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from .httputil import BadContentLength, content_length
 from .tasks import TaskError, TaskRegistry
 
 _TASK_PATH = re.compile(
@@ -14,7 +15,10 @@ _TASK_PATH = re.compile(
 
 
 def _read_json(handler, max_bytes: int) -> dict[str, Any] | None:
-    length = int(handler.headers.get("Content-Length", "0") or "0")
+    try:
+        length = content_length(handler.headers)
+    except BadContentLength:
+        raise TaskError("invalid Content-Length", kind="usage", http_status=400)
     if length > max_bytes:
         raise TaskError("request too large", kind="usage", http_status=413)
     if length == 0:

@@ -8,6 +8,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from ..httputil import BadContentLength, content_length
 from .authorization import Principal
 from .models import DeviceError
 from .registry import DeviceRegistry
@@ -35,7 +36,10 @@ _PATCH_FIELDS = {"display_name", "device_profile", "trust_level", "app_version",
 
 
 def _read_json(handler, max_bytes: int) -> dict[str, Any]:
-    length = int(handler.headers.get("Content-Length", "0") or "0")
+    try:
+        length = content_length(handler.headers)
+    except BadContentLength:
+        raise DeviceError("invalid Content-Length", kind="usage", http_status=400)
     if length > max_bytes:
         raise DeviceError("request too large", kind="usage", http_status=413)
     if length == 0:

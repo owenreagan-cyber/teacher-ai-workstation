@@ -18,6 +18,7 @@ from cos.policy import KillSwitch
 from cos.service import iter_ask_stream, run_ask, run_status
 
 from . import __version__
+from .ask_scope import AskScopeError, is_public_only, scoped_session_id
 from .auth import authorize, ensure_token
 from .health import classify
 from .provenance import drift, snapshot
@@ -543,7 +544,8 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=self.server.request_shutdown, daemon=True).start()
             return
         if path == "/v1/ask":
-            if self._require_permission("ask") is None:
+            principal = self._require_permission("ask")
+            if principal is None:
                 return
             try:
                 length = content_length(self.headers)
@@ -571,17 +573,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "error": "session_id must be a string", "error_kind": "usage"})
                 return
             try:
+                effective_session = scoped_session_id(principal, session_id)
+            except AskScopeError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc), "error_kind": "usage"})
+                return
+            public_only = is_public_only(principal)
+            try:
                 rt = build_runtime()
             except Exception as exc:  # noqa: BLE001
                 self._send_json(500, {"ok": False, "error": str(exc), "error_kind": "internal"})
                 return
             with ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(run_ask, rt, question=question, session_id=session_id)
+                future = pool.submit(run_ask, rt, question=question, session_id=effective_session, public_only=public_only)
                 try:
                     code, body = future.result(timeout=ASK_TIMEOUT_S)
                 except FuturesTimeout:
                     self._send_json(504, {"ok": False, "error": "ask timed out", "error_kind": "timeout"})
                     return
+            if "session_id" in body:
+                body["session_id"] = session_id  # the caller's own id, never the namespaced one
             if code == EXIT_OK and body.get("ok"):
                 http_status = 200
             elif code == EXIT_USAGE:
@@ -593,7 +603,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(http_status, body)
             return
         if path == "/v1/ask/stream":
-            if self._require_permission("ask") is None:
+            principal = self._require_permission("ask")
+            if principal is None:
                 return
             try:
                 length = content_length(self.headers)
@@ -617,6 +628,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "error": "question required", "error_kind": "usage"})
                 return
             session_id = payload.get("session_id")
+            if session_id is not None and not isinstance(session_id, str):
+                self._send_json(400, {"ok": False, "error": "session_id must be a string", "error_kind": "usage"})
+                return
+            try:
+                effective_session = scoped_session_id(principal, session_id)
+            except AskScopeError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc), "error_kind": "usage"})
+                return
+            public_only = is_public_only(principal)
             try:
                 rt = build_runtime()
             except Exception as exc:  # noqa: BLE001
@@ -628,7 +648,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             try:
-                for item in iter_ask_stream(rt, question=question, session_id=session_id):
+                for item in iter_ask_stream(rt, question=question, session_id=effective_session, public_only=public_only):
+                    if "session_id" in item:
+                        item["session_id"] = session_id
                     line = json.dumps(item, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
                     self.wfile.write(line + b"\n")
                     self.wfile.flush()

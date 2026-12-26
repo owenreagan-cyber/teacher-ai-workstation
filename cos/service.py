@@ -1,6 +1,7 @@
 """Shared request handlers for cos CLI and cosd HTTP API."""
 from __future__ import annotations
 
+import dataclasses
 import time
 from datetime import datetime
 
@@ -11,10 +12,12 @@ from cos.cli import (
     EXIT_OK,
     EXIT_STOPPED,
     EXIT_USAGE,
+    make_public_responder,
     make_responder,
     status_report,
 )
 from cos.model import CloudModelRefused, ModelError
+from cos.policy import PolicyGate
 from cos.sessions import (
     SessionReadError,
     TurnError,
@@ -25,13 +28,29 @@ from cos.sessions import (
 )
 
 
+# What a caller who is not the owner may use: tools that read only public data and send nothing out about the
+# question. Web search and fetch are left out (a question could name a student and would leave the Mac), and
+# commute is left out because it answers from Owen's saved home and work addresses.
+PUBLIC_TOOLS = frozenset({"time.now", "weather.today"})
+
+
+def public_runtime(rt):
+    """A copy of the runtime that can only reach the public tools."""
+    registry = rt.registry.limited_to(PUBLIC_TOOLS)
+    return dataclasses.replace(rt, registry=registry, gate=PolicyGate(registry, rt.kill_switch, audit=rt.audit))
+
+
 def run_ask(
     rt,
     *,
     question: str,
     session_id: str | None = None,
+    public_only: bool = False,
 ) -> tuple[int, dict]:
-    """Run one ask through the existing responder, session, and audit path."""
+    """Run one ask through the existing responder, session, and audit path.
+
+    public_only: the caller may ask but is not the owner or one of the owner's own devices (a school or
+    partner device). It gets only public-data tools and no memory files in the prompt."""
     question = (question or "").strip()
     if not question:
         return EXIT_USAGE, {"ok": False, "error": "ask needs a question", "error_kind": "usage"}
@@ -44,7 +63,8 @@ def run_ask(
         turns = read_turns(rt.config.state_dir, session_id) if session_id else []
         history = history_messages(turns) if session_id else None
         started = time.monotonic()
-        result = make_responder(rt).answer(
+        responder = make_public_responder(public_runtime(rt)) if public_only else make_responder(rt)
+        result = responder.answer(
             question,
             previous=turns[-1] if turns else None,
             history=history,
@@ -116,13 +136,14 @@ def iter_ask_stream(
     question: str,
     session_id: str | None = None,
     chunk_chars: int = 48,
+    public_only: bool = False,
 ):
     """Yield NDJSON-ready dicts: chunk events then a final done or error event.
 
     Uses the existing run_ask path; chunks the final text for incremental UI delivery.
     True token streaming from Ollama is deferred (see docs/architecture/cosd-local-operations.md).
     """
-    code, body = run_ask(rt, question=question, session_id=session_id)
+    code, body = run_ask(rt, question=question, session_id=session_id, public_only=public_only)
     if not body.get("ok"):
         yield {"type": "error", "code": code, "body": body}
         return

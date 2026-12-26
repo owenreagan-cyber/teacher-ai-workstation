@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 
 import { copyTree, oddEntries, treeHash } from "../scripts/stage-lib.mjs";
 
+const made = [];
+after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
+
 function repoLike() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "stage-"));
+  made.push(root);
   const cos = path.join(root, "cos");
   const helper = path.join(cos, "helpers", "eventkit-reader");
   fs.mkdirSync(path.join(helper, ".build", "arm64-apple-macosx", "release"), { recursive: true });
@@ -56,4 +60,33 @@ test("a stray link in the copied tree is refused with its name, not a read error
   assert.deepEqual(oddEntries(out), []);
   fs.symlinkSync(out, path.join(out, "sneaky"));
   assert.throws(() => treeHash(out), /not plain files: sneaky/);
+});
+
+test("a real folder or file named build outside a helper is kept", () => {
+  const { root, cos } = repoLike();
+  fs.mkdirSync(path.join(cos, "data"));
+  fs.writeFileSync(path.join(cos, "data", "build"), "kept\n");
+  fs.mkdirSync(path.join(cos, "tools", "build"), { recursive: true });
+  fs.writeFileSync(path.join(cos, "tools", "build", "x.py"), "kept\n");
+  const out = path.join(root, "o");
+  copyTree(cos, out);
+  assert.ok(fs.existsSync(path.join(out, "data", "build")));
+  assert.ok(fs.existsSync(path.join(out, "tools", "build", "x.py")));
+});
+
+test("an empty runtime is an error, not a clean hash", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-empty-"));
+  made.push(dir);
+  assert.throws(() => treeHash(dir), /nothing was staged/);
+});
+
+test("the hash ignores build output that is present in the source", () => {
+  const { root, cos } = repoLike();
+  const a = path.join(root, "a");
+  copyTree(cos, a);
+  const before = treeHash(a).digest;
+  fs.writeFileSync(path.join(cos, "helpers", "eventkit-reader", ".build", "more"), "changed output");
+  const b = path.join(root, "b");
+  copyTree(cos, b);
+  assert.equal(treeHash(b).digest, before);
 });

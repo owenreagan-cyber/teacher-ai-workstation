@@ -6,12 +6,16 @@ import path from "node:path";
 // Local build output that is never part of the runtime (it is gitignored and can be large or contain links).
 // The Calendar helper's Swift build lands in cos/helpers/eventkit-reader/.build and /build on a Mac where
 // scripts/cos-build-eventkit-helper.sh has been run.
-const SKIP_NAMES = new Set(["__pycache__", ".build", "build", ".swiftpm", ".DS_Store"]);
+const SKIP_ANYWHERE = new Set(["__pycache__", ".DS_Store"]);
+// Only directly inside a helper's folder (helpers/<name>/...), so a real file or folder called "build"
+// elsewhere in the runtime is kept.
+const HELPER_BUILD_OUTPUT = /\/helpers\/[^/]+\/(\.build|build|\.swiftpm)(\/|$)/;
 
 export function shouldCopy(src) {
   const name = path.basename(src);
-  if (SKIP_NAMES.has(name) || name.endsWith(".pyc")) return false;
-  // A link could point outside the repository or at a directory; the runtime is plain files only.
+  if (SKIP_ANYWHERE.has(name) || name.endsWith(".pyc")) return false;
+  if (HELPER_BUILD_OUTPUT.test(src.split(path.sep).join("/"))) return false;
+  // The runtime is plain files only; no tracked link exists today, so a link here is local clutter.
   return !fs.lstatSync(src).isSymbolicLink();
 }
 
@@ -54,5 +58,6 @@ export function treeHash(root) {
     hash.update(fs.readFileSync(file));
     hash.update("\0");
   }
+  if (files.length === 0) throw new Error(`nothing was staged under ${root}`);
   return { digest: hash.digest("hex"), files: files.length };
 }

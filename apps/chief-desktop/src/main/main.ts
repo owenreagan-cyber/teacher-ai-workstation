@@ -39,7 +39,8 @@ import { CosRunner } from "./cos.js";
 import { CosdConnectionManager } from "./cosd/connection.js";
 import { CosdEventStream, tokenForStream } from "./cosd/event-stream.js";
 import { cosdBinFromCos, cosdRestart, cosdStart, cosdStop } from "./cosd/lifecycle-control.js";
-import { approveSite } from "./site-approval.js";
+import { whenOwnerConfirms } from "./owner-confirm.js";
+import { approveSite, type ShowMessageBox } from "./site-approval.js";
 import { validateAskInput, validateCreateTask, validateOptionalState, validateTaskId } from "./ipc-cosd.js";
 import {
   validateDeviceConfirm,
@@ -537,6 +538,9 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
   });
 }
 
+/** The native message box, parented to the window when there is one. Only this process can open it. */
+const showBox: ShowMessageBox = (options) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+
 function registerIpc(): void {
   handle("chief:ask", (question, sessionId) => {
     const v = validateAskInput(question, sessionId);
@@ -556,8 +560,7 @@ function registerIpc(): void {
   // Settings: cos validates every write (config schema, settable keys); buildArgs re-checks the key.
   handle("chief:sites-list", () => runtime.sitesList());
   // Approving a site needs Owen's click in a native dialog that only this process can open.
-  handle("chief:sites-approve", (host) =>
-    approveSite(host, (options) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)), runtime));
+  handle("chief:sites-approve", (host) => approveSite(host, showBox, runtime));
   handle("chief:sites-revoke", (host) => runtime.sitesRevoke(host));
   handle("chief:build-info", () => buildInfo);
   handle("chief:update-status", () => updater?.status() ?? { state: "idle" });
@@ -607,7 +610,8 @@ function registerIpc(): void {
   });
   handle("chief:device-enable", (deviceId, confirm) => {
     validateDeviceConfirm(confirm);
-    return runtime.deviceEnable(validateDeviceId(deviceId));
+    const id = validateDeviceId(deviceId);
+    return whenOwnerConfirms("device-enable", showBox, () => runtime.deviceEnable(id));
   });
   handle("chief:device-revoke", (deviceId, confirm) => {
     validateDeviceConfirm(confirm);
@@ -619,12 +623,14 @@ function registerIpc(): void {
   });
   handle("chief:devices-bootstrap", (displayName, confirm) => {
     validateDeviceConfirm(confirm);
-    return runtime.bootstrapDevice(validateDisplayName(displayName));
+    const name = validateDisplayName(displayName);
+    return whenOwnerConfirms("device-bootstrap", showBox, () => runtime.bootstrapDevice(name));
   });
   handle("chief:device-credentials", (deviceId) => runtime.deviceCredentials(validateDeviceId(deviceId)));
   handle("chief:device-rotate-credential", (deviceId, confirm) => {
     validateDeviceConfirm(confirm);
-    return runtime.rotateDeviceCredential(validateDeviceId(deviceId));
+    const id = validateDeviceId(deviceId);
+    return whenOwnerConfirms("credential-rotate", showBox, () => runtime.rotateDeviceCredential(id));
   });
   handle("chief:device-revoke-credential", (deviceId, confirm) => {
     validateDeviceConfirm(confirm);
@@ -637,10 +643,9 @@ function registerIpc(): void {
     runtime.getEnrollment(validateEnrollmentId(enrollmentId)));
   handle("chief:enrollment-approve", (enrollmentId, input, confirm) => {
     validateDeviceConfirm(confirm);
-    return runtime.approveEnrollment(
-      validateEnrollmentId(enrollmentId),
-      validateEnrollmentApproveInput(input),
-    );
+    const id = validateEnrollmentId(enrollmentId);
+    const approval = validateEnrollmentApproveInput(input);
+    return whenOwnerConfirms("enrollment-approve", showBox, () => runtime.approveEnrollment(id, approval));
   });
   handle("chief:enrollment-reject", (enrollmentId, confirm) => {
     validateDeviceConfirm(confirm);
@@ -680,7 +685,7 @@ function registerIpc(): void {
     return { ok: true, state: saveTheme(app.getPath.bind(app), state) };
   });
   handle("chief:stop", () => runtime.stop());
-  handle("chief:resume", () => runtime.resume());
+  handle("chief:resume", () => whenOwnerConfirms("resume", showBox, () => runtime.resume()));
   handle("chief:set-pin", (pinned) => setPin(pinned === true));
   handle("chief:set-protection", (enabled) => setProtection(enabled === true));
   handle("chief:hide", () => win?.hide());

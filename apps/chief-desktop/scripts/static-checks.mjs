@@ -125,7 +125,17 @@ check("preload never sends or exposes ipcRenderer", !/ipcRenderer\.(send|sendSyn
 // The renderer and the companion cannot confirm for him; a bad name never reaches the dialog or cos.
 const siteApprovalTs = read("src/main/site-approval.ts");
 check("site approval handler goes through approveSite with the native dialog",
-  /handle\("chief:sites-approve", \(host\) =>\s*approveSite\(host, \(options\) => \(win \? dialog\.showMessageBox\(win, options\) : dialog\.showMessageBox\(options\)\), runtime\)\);/.test(mainTs));
+  /handle\("chief:sites-approve", \(host\) => approveSite\(host, showBox, runtime\)\);/.test(mainTs) &&
+  /const showBox: ShowMessageBox = \(options\) => \(win \? dialog\.showMessageBox\(win, options\) : dialog\.showMessageBox\(options\)\);/.test(mainTs));
+// 5b. Access-granting actions (approve a device, create or re-enable one, replace a sign-in, release the
+// emergency stop) need the same native click; the window's own `confirm: true` is not enough.
+const ownerConfirmTs = read("src/main/owner-confirm.ts");
+check("only one native message box is wired in main.ts", (mainTs.match(/dialog\.showMessageBox\(/g) ?? []).length === 2);
+check("owner confirmation: Allow is never the default and the wording is fixed in main",
+  /defaultId: NOT_NOW/.test(ownerConfirmTs) && /cancelId: NOT_NOW/.test(ownerConfirmTs) && /export const ALLOW = 1/.test(ownerConfirmTs) &&
+  !/PROMPTS\[[^\]]*\]\.(title|message|detail)\s*=/.test(ownerConfirmTs));
+check("every access-granting handler asks natively",
+  ["enrollment-approve", "device-bootstrap", "device-enable", "credential-rotate", "resume"].every((a) => mainTs.includes(`whenOwnerConfirms("${a}"`)));
 check("nothing else calls runtime.sitesApprove", (mainTs.match(/sitesApprove/g) ?? []).length === 0 && /runtime\.sitesApprove\(host\)/.test(siteApprovalTs));
 check("site approval confirmation: Allow is never the default", /defaultId: NOT_NOW/.test(siteApprovalTs) && /cancelId: NOT_NOW/.test(siteApprovalTs) && /export const ALLOW = 1/.test(siteApprovalTs));
 check("site approval validates the name before any dialog", /if \(!isSiteHost\(host\)\) return false;/.test(siteApprovalTs));

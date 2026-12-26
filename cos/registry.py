@@ -114,6 +114,16 @@ class Registry:
         self._tools[tool.name] = tool
         return tool
 
+    def limited_to(self, names) -> "Registry":
+        """A new registry holding only the named tools. Nothing is shared except the tool objects
+        themselves; the original registry is not changed."""
+        view = Registry()
+        for tool in self._tools.values():
+            if tool.name in names:
+                view._tools[tool.name] = tool
+        view.disabled = dict(self.disabled)
+        return view
+
     def get(self, name: str) -> Tool | None:
         """Look up by canonical or wire name."""
         if name in self._tools:

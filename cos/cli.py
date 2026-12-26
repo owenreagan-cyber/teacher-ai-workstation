@@ -86,9 +86,9 @@ def build_runtime() -> Runtime:
     return Runtime(cfg, audit, kill_switch, model, registry, gate, ctx)
 
 
-def make_fastpath(rt: Runtime) -> FastPath:
+def make_fastpath(rt: Runtime, include_memory: bool = True) -> FastPath:
     def summarize(question, result, timing):  # the agent (and its memory files) only when searching
-        return make_agent(rt).answer_from_search(question, result, timing)
+        return make_agent(rt, include_memory).answer_from_search(question, result, timing)
     return FastPath(rt.registry, rt.gate, rt.ctx.clock, audit=rt.audit, summarize=summarize)
 
 
@@ -102,8 +102,8 @@ def loaded_models(rt: Runtime) -> list[str] | None:
     return [str(m) for m in loaded] if isinstance(loaded, list) else None
 
 
-def make_agent(rt: Runtime) -> Agent:
-    memory, _ = load_memory(rt.config.repo_root)
+def make_agent(rt: Runtime, include_memory: bool = True) -> Agent:
+    memory = load_memory(rt.config.repo_root)[0] if include_memory else ""
     prompt = build_system_prompt(load_identity(), memory, load_personality())
     return Agent(rt.model, rt.registry, rt.gate, prompt, audit=rt.audit,
                  loaded_models=lambda: loaded_models(rt))
@@ -111,6 +111,13 @@ def make_agent(rt: Runtime) -> Agent:
 
 def make_responder(rt: Runtime) -> Responder:
     return Responder(rt, make_fastpath, make_agent)
+
+
+def make_public_responder(rt: Runtime) -> Responder:
+    """For a caller who may ask but may not see Owen's private data: only the public tools, and none
+    of the assistant's memory files in the prompt."""
+    return Responder(rt, lambda r: make_fastpath(r, include_memory=False),
+                     lambda r: make_agent(r, include_memory=False))
 
 
 def _emit_error(as_json: bool, message: str, kind: str) -> None:

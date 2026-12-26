@@ -25,7 +25,8 @@ from cos.config import REPO_ROOT, ensure_private_subdir, open_private
 from cos.registry import Tool
 
 HELPER_DIR = REPO_ROOT / "cos" / "helpers" / "eventkit-reader"
-DEFAULT_APP = HELPER_DIR / "build" / "ChiefOfStaffEventKitReader.app"
+APP_NAME = "ChiefOfStaffEventKitReader.app"
+DEFAULT_APP = HELPER_DIR / "build" / APP_NAME
 OPEN = "/usr/bin/open"
 KEYWORDS = ("calendar", "meeting", "meetings", "schedule", "event", "events", "appointment",
             "busy", "free", "today", "tomorrow", "conference", "agenda", "trip", "field trip", "assembly",
@@ -38,8 +39,19 @@ class HelperError(Exception):
     pass
 
 
+def installed_app(ctx) -> Path:
+    """Where scripts/cos-build-eventkit-helper.sh leaves a copy that outlives the project folder and
+    works from the packaged Master Chief app, whose own bundle never holds the helper."""
+    return Path(ctx.config.state_dir) / "helpers" / APP_NAME
+
+
 def helper_app(ctx) -> Path:
-    return Path(ctx.eventkit_app) if ctx.eventkit_app else DEFAULT_APP
+    if ctx.eventkit_app:
+        return Path(ctx.eventkit_app)
+    installed = installed_app(ctx)
+    if (installed / "Contents" / "MacOS" / "eventkit-reader").exists():
+        return installed
+    return DEFAULT_APP
 
 
 def launch_argv(app: Path, out: Path, err: Path, argv: list[str]) -> list[str]:
@@ -70,7 +82,8 @@ def call_helper(ctx, argv: list[str], timeout: float = 15) -> dict:
     app = helper_app(ctx)
     if not (app / "Contents" / "MacOS" / "eventkit-reader").exists():
         raise HelperError("Calendar and Reminders are not set up. In Terminal run: "
-                          "bash scripts/cos-build-eventkit-helper.sh from the project folder, then click Allow when macOS asks")
+                          "bash scripts/cos-build-eventkit-helper.sh from the project folder (it also installs a copy for the Master Chief app), "
+                          "then click Allow when macOS asks")
     out_dir = ensure_private_subdir("eventkit", ctx.config.state_dir)
     tag = f"{os.getpid()}-{uuid.uuid4().hex}"
     out, err = out_dir / f"{tag}.out", out_dir / f"{tag}.err"

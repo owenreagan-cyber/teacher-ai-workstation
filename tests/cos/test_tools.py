@@ -1,6 +1,7 @@
 """Every M1 tool against mocked command and API output (synthetic fixtures)."""
 from __future__ import annotations
 
+from unittest import mock
 import urllib.parse
 
 import json
@@ -249,6 +250,48 @@ class EventKitToolTests(StateDirTest):
         self.assertEqual(argv[argv.index("--args") - 1], str(self.app))
         self.assertNotIn(str(self.app / "Contents" / "MacOS" / "eventkit-reader"), argv)
         self.assertEqual(sorted((self.state / "eventkit").iterdir()), [], "temp output removed")
+
+    def test_packaged_app_uses_the_copy_the_build_script_installs(self):
+        # The packaged app's bundle never holds the helper; the build script installs a copy under the state folder.
+        installed = self.state / "helpers"
+        fake_helper_app(installed)
+        runner = FakeOpenRunner({("events", "--days", "1"): fixture("eventkit-events.json")})
+        ctx = make_ctx(self.config(), run=runner)  # no explicit eventkit_app, like the real app
+        self.assertEqual(calendar.helper_app(ctx), installed / "ChiefOfStaffEventKitReader.app")
+        self.assertEqual(calendar.today(ctx, {})["count"], 3)
+        argv = runner.calls[0]
+        self.assertEqual(argv[argv.index("--args") - 1], str(installed / "ChiefOfStaffEventKitReader.app"))
+
+    def test_installed_copy_beats_the_project_build_when_both_exist(self):
+        project_build = fake_helper_app(self.state / "project-build")
+        installed = fake_helper_app(self.state / "helpers")
+        ctx = make_ctx(self.config(), run=FakeOpenRunner({}))
+        with mock.patch.object(calendar, "DEFAULT_APP", project_build):
+            self.assertEqual(calendar.helper_app(ctx), installed)
+            installed_exe = installed / "Contents" / "MacOS" / "eventkit-reader"
+            installed_exe.unlink()  # a half-removed install falls back instead of launching it
+            self.assertEqual(calendar.helper_app(ctx), project_build)
+
+    def test_reminders_use_the_installed_copy_too(self):
+        installed = fake_helper_app(self.state / "helpers")
+        runner = FakeOpenRunner({("reminders", "--due-within-days", "1"): fixture("eventkit-reminders.json")})
+        ctx = make_ctx(self.config(), run=runner)
+        reminders.due(ctx, {})
+        argv = runner.calls[0]
+        self.assertEqual(argv[argv.index("--args") - 1], str(installed))
+
+    def test_falls_back_to_the_project_build_and_an_explicit_app_wins(self):
+        ctx = make_ctx(self.config(), run=FakeOpenRunner({}))
+        self.assertEqual(calendar.helper_app(ctx), calendar.DEFAULT_APP)  # nothing installed yet
+        fake_helper_app(self.state / "helpers")
+        self.assertEqual(calendar.helper_app(make_ctx(self.config(), eventkit_app=self.app)), self.app)
+
+    def test_nothing_installed_says_how_to_set_it_up(self):
+        runner = FakeOpenRunner({})
+        ctx = make_ctx(self.config(), run=runner)
+        out = calendar.today(ctx, {})
+        self.assertIn("cos-build-eventkit-helper.sh", out["error"])
+        self.assertEqual(runner.calls, [], "nothing is launched when it is not set up")
 
     def test_every_launch_disables_prompting(self):
         table = {("events", "--days", "1"): fixture("eventkit-events.json"),

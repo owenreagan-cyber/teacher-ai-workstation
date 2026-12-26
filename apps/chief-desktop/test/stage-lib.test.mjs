@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
-import { copyTree, oddEntries, treeHash } from "../scripts/stage-lib.mjs";
+import { copyTree, oddEntries, shouldCopy, treeHash } from "../scripts/stage-lib.mjs";
 
 const made = [];
 after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
@@ -89,4 +89,32 @@ test("the hash ignores build output that is present in the source", () => {
   const b = path.join(root, "b");
   copyTree(cos, b);
   assert.equal(treeHash(b).digest, before);
+});
+
+test("a checkout that lives under helpers/x/build is not mistaken for build output", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "stage-"));
+  made.push(base);
+  const cos = path.join(base, "helpers", "chief", "build", "repo", "cos");
+  fs.mkdirSync(cos, { recursive: true });
+  fs.writeFileSync(path.join(cos, "cli.py"), "x\n");
+  const out = path.join(base, "out");
+  copyTree(cos, out);
+  assert.ok(fs.existsSync(path.join(out, "cli.py")));
+});
+
+test("shouldCopy answers for each kind of entry, and left-out links are reported", () => {
+  const { root, cos } = repoLike();
+  const helper = path.join(cos, "helpers", "eventkit-reader");
+  assert.equal(shouldCopy(path.join(helper, ".build"), cos), false);
+  assert.equal(shouldCopy(path.join(helper, "build"), cos), false);
+  fs.mkdirSync(path.join(helper, ".swiftpm"));
+  assert.equal(shouldCopy(path.join(helper, ".swiftpm"), cos), false);
+  assert.equal(shouldCopy(path.join(helper, "Sources"), cos), true);
+  assert.equal(shouldCopy(path.join(cos, "__pycache__"), cos), false);
+  fs.writeFileSync(path.join(cos, "odd.pyc"), "x");
+  assert.equal(shouldCopy(path.join(cos, "odd.pyc"), cos), false);
+  fs.symlinkSync(path.join(cos, "cli.py"), path.join(cos, "alias.py"));
+  const links = copyTree(cos, path.join(root, "o2"));
+  // The link inside .build is never visited because .build itself is left out whole.
+  assert.deepEqual(links.map((l) => path.basename(l)), ["alias.py"]);
 });

@@ -11,16 +11,25 @@ const SKIP_ANYWHERE = new Set(["__pycache__", ".DS_Store"]);
 // elsewhere in the runtime is kept.
 const HELPER_BUILD_OUTPUT = /\/helpers\/[^/]+\/(\.build|build|\.swiftpm)(\/|$)/;
 
-export function shouldCopy(src) {
+/** `root` is the folder being copied; matching is done on the path below it, never on where the checkout lives. */
+export function shouldCopy(src, root = path.parse(src).root, skippedLinks = null) {
   const name = path.basename(src);
   if (SKIP_ANYWHERE.has(name) || name.endsWith(".pyc")) return false;
-  if (HELPER_BUILD_OUTPUT.test(src.split(path.sep).join("/"))) return false;
+  const below = "/" + path.relative(path.dirname(root), src).split(path.sep).join("/");
+  if (HELPER_BUILD_OUTPUT.test(below)) return false;
   // The runtime is plain files only; no tracked link exists today, so a link here is local clutter.
-  return !fs.lstatSync(src).isSymbolicLink();
+  if (fs.lstatSync(src).isSymbolicLink()) {
+    skippedLinks?.push(src);
+    return false;
+  }
+  return true;
 }
 
+/** Copies a source tree into the runtime. Returns the links that were left out so the caller can say so. */
 export function copyTree(from, to) {
-  fs.cpSync(from, to, { recursive: true, filter: shouldCopy });
+  const skippedLinks = [];
+  fs.cpSync(from, to, { recursive: true, filter: (src) => shouldCopy(src, from, skippedLinks) });
+  return skippedLinks;
 }
 
 /** Every entry under root that is not a plain file or directory (a link, socket, and so on). */
@@ -29,12 +38,13 @@ export function oddEntries(root) {
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (!entry.isFile()) found.push(full);
+      const kind = fs.lstatSync(full); // not the directory entry's type, which some mounts leave unknown
+      if (kind.isDirectory()) walk(full);
+      else if (!kind.isFile()) found.push(full);
     }
   };
   walk(root);
-  return found;
+  return found.sort();
 }
 
 export function treeHash(root) {
@@ -44,9 +54,10 @@ export function treeHash(root) {
   }
   const files = [];
   const walk = (dir) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    // Plain code-unit order, so the digest does not depend on the machine's language settings.
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
+      if (fs.lstatSync(full).isDirectory()) walk(full);
       else files.push(full);
     }
   };

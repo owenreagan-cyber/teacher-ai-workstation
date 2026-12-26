@@ -44,6 +44,10 @@ fi
 exec "\${py}" -B -s -E -P -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from ${module} import main; raise SystemExit(main(sys.argv[1:]))' "\${here}/py" "$@"
 `;
 
+function reportLinks(links) {
+  for (const link of links) console.warn(`stage-runtime: left out a link (the runtime holds plain files only): ${path.relative(repoRoot, link)}`);
+}
+
 function git(args) {
   try {
     return execFileSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" }).trim();
@@ -56,8 +60,8 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 fs.mkdirSync(path.join(outDir, "py"), { recursive: true });
-copyTree(path.join(repoRoot, "cos"), path.join(outDir, "py", "cos"));
-copyTree(path.join(repoRoot, "cosd"), path.join(outDir, "py", "cosd"));
+reportLinks(copyTree(path.join(repoRoot, "cos"), path.join(outDir, "py", "cos")));
+reportLinks(copyTree(path.join(repoRoot, "cosd"), path.join(outDir, "py", "cosd")));
 
 fs.writeFileSync(path.join(outDir, "cos"), LAUNCHER("cos.cli"), { mode: 0o755 });
 fs.writeFileSync(path.join(outDir, "cosd"), LAUNCHER("cosd.cli"), { mode: 0o755 });

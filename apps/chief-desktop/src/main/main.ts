@@ -73,6 +73,12 @@ const TITLE = "Master Chief";
 const REWARM_AFTER_HIDDEN_MS = 90 * 60 * 1000; // re-warm the model when shown after this long hidden
 
 let win: BrowserWindow | null = null;
+
+/** The main window, or null once it is gone. macOS can fire "activate" or a second launch while the window
+ *  is being torn down at quit, and touching a destroyed window throws "Object has been destroyed". */
+function liveWindow(): BrowserWindow | null {
+  return win && !win.isDestroyed() ? win : null;
+}
 let tray: Tray | null = null;
 let quitting = false;
 let hotkeyNotice: string | null = null;
@@ -128,7 +134,8 @@ const devScan = createDevScanHandlers({
       buttonLabel: "Approve folder",
       properties: ["openDirectory" as const],
     };
-    const res = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const parent = liveWindow();
+    const res = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
     return res.canceled || res.filePaths.length !== 1 ? null : res.filePaths[0];
   },
 });
@@ -302,7 +309,7 @@ function createWindow(showWhenReady: boolean): void {
   win.on("close", (event) => {
     if (!quitting) {
       event.preventDefault(); // the red button hides; quit is ⌘Q or the menu bar icon
-      win?.hide();
+      liveWindow()?.hide();
     }
   });
   let saveTimer: NodeJS.Timeout | undefined;
@@ -325,36 +332,43 @@ function createWindow(showWhenReady: boolean): void {
   win.webContents.on("did-finish-load", () => sendEvent({ kind: "window-state", state: windowState }));
   // Started at login: stay hidden in the menu bar until the hotkey or the tray opens the window.
   win.once("ready-to-show", () => {
-    if (showWhenReady) win?.show();
+    if (showWhenReady) liveWindow()?.show();
+  });
+  const created = win;
+  created.on("closed", () => {
+    if (win === created) win = null;
   });
 
   void (devUrl ? win.loadURL(devUrl) : win.loadURL(APP_URL));
 }
 
 function rememberWindow(): void {
-  if (!win || win.isDestroyed()) return;
-  const b = win.getBounds();
+  const w = liveWindow();
+  if (!w) return;
+  const b = w.getBounds();
   saved = { x: b.x, y: b.y, width: b.width, height: b.height, pinned: windowState.pinned, protected: windowState.protected };
   saveWindowState(stateFile(), saved);
 }
 
 function showWindow(): void {
-  if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.show();
+  const w = liveWindow();
+  if (!w || quitting) return;
+  if (w.isMinimized()) w.restore();
+  w.show();
   app.focus({ steal: true }); // a menu-bar-only app must ask to come forward
-  win.focus();
+  w.focus();
 }
 
 function toggleWindow(): void {
-  if (!win) return;
-  if (win.isVisible() && !win.isMinimized() && win.isFocused()) win.hide();
+  const w = liveWindow();
+  if (!w) return;
+  if (w.isVisible() && !w.isMinimized() && w.isFocused()) w.hide();
   else showWindow();
 }
 
 function setPin(pinned: boolean): WindowState {
   windowState = { ...windowState, pinned };
-  win?.setAlwaysOnTop(pinned, "floating");
+  liveWindow()?.setAlwaysOnTop(pinned, "floating");
   rememberWindow();
   sendEvent({ kind: "window-state", state: windowState });
   return windowState;
@@ -362,7 +376,7 @@ function setPin(pinned: boolean): WindowState {
 
 function setProtection(enabled: boolean): WindowState {
   windowState = { ...windowState, protected: enabled };
-  win?.setContentProtection(enabled);
+  liveWindow()?.setContentProtection(enabled);
   rememberWindow();
   sendEvent({ kind: "window-state", state: windowState });
   return windowState;
@@ -381,7 +395,7 @@ async function home(cached: boolean): Promise<HomeResult> {
 }
 
 function sendEvent(event: ShellEvent): void {
-  if (win && !win.isDestroyed()) win.webContents.send("chief:event", event);
+  liveWindow()?.webContents.send("chief:event", event);
 }
 
 // ----------------------------------------------------------------------------- tray and hotkey
@@ -439,7 +453,7 @@ function trayMenu(): Menu {
   items.push({ type: "separator" });
   if (hotkeyNotice) items.push({ label: hotkeyNotice, enabled: false }, { type: "separator" });
   items.push(
-    { label: win?.isVisible() ? "Hide Master Chief" : "Show Master Chief", click: () => toggleWindow() },
+    { label: liveWindow()?.isVisible() ? "Hide Master Chief" : "Show Master Chief", click: () => toggleWindow() },
     { label: companionVisible() ? "Hide pill" : "Show pill", click: () => toggleCompanion() },
     {
       label: "Daily Brief",
@@ -522,10 +536,11 @@ app.on("window-all-closed", () => {
 
 function trusted(event: IpcMainInvokeEvent, channel: string): boolean {
   const url = event.senderFrame?.url ?? "";
+  const main = liveWindow();
   const urlOk = url.startsWith(APP_URL.replace("index.html", "")) || (devUrl !== null && url.startsWith(new URL(devUrl).origin + "/"));
   return senderAllowed({
     channel,
-    fromMain: win !== null && event.sender === win.webContents,
+    fromMain: main !== null && event.sender === main.webContents,
     fromCompanion: companionContents() !== null && event.sender === companionContents(),
     urlOk,
   });
@@ -539,7 +554,10 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 }
 
 /** The native message box, parented to the window when there is one. Only this process can open it. */
-const showBox: ShowMessageBox = (options) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+const showBox: ShowMessageBox = (options) => {
+  const parent = liveWindow();
+  return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+};
 
 /** A device's name and profile for a dialog, as cosd records them. Never text from the window. */
 async function deviceSubject(deviceId: string): Promise<string> {
@@ -709,5 +727,5 @@ function registerIpc(): void {
   handle("chief:set-pin", (pinned) => setPin(pinned === true));
   handle("chief:set-protection", (enabled) =>
     enabled === true ? setProtection(true) : whenOwnerConfirms("protection-off", showBox, () => setProtection(false)));
-  handle("chief:hide", () => win?.hide());
+  handle("chief:hide", () => liveWindow()?.hide());
 }

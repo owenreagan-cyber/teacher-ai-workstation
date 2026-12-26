@@ -126,10 +126,17 @@ check("preload never sends or exposes ipcRenderer", !/ipcRenderer\.(send|sendSyn
 const siteApprovalTs = read("src/main/site-approval.ts");
 check("site approval handler goes through approveSite with the native dialog",
   /handle\("chief:sites-approve", \(host\) => approveSite\(host, showBox, runtime\)\);/.test(mainTs) &&
-  /const showBox: ShowMessageBox = \(options\) => \(win \? dialog\.showMessageBox\(win, options\) : dialog\.showMessageBox\(options\)\);/.test(mainTs));
+  /const showBox: ShowMessageBox = \(options\) => \{\s*\n\s*const parent = liveWindow\(\);\s*\n\s*return parent \? dialog\.showMessageBox\(parent, options\) : dialog\.showMessageBox\(options\);\s*\n\};/.test(mainTs));
 // 5b. Access-granting actions (approve a device, create or re-enable one, replace a sign-in, release the
 // emergency stop) need the same native click; the window's own `confirm: true` is not enough.
 const ownerConfirmTs = read("src/main/owner-confirm.ts");
+// A destroyed window throws on any call ("Object has been destroyed"); macOS can activate the app mid-quit.
+check("main.ts reaches its window only through liveWindow()",
+  !/\bwin\?\./.test(mainTs) && !/if \(!win\)\s*return;\s*\n\s*if \(win\./.test(mainTs) && !/\bwin !== null\b/.test(mainTs) && !/\bwin \?/.test(mainTs) &&
+  !/\bwin\.(show|hide|focus|restore|isVisible|isMinimized|isFocused|getBounds|setBounds)\(/.test(mainTs));
+check("the main window reference is cleared when it closes, and only if it is still the same window", /created\.on\("closed", \(\) => \{\s*\n\s*if \(win === created\) win = null;/.test(mainTs));
+check("liveWindow() refuses a destroyed window", /function liveWindow\(\)[^{]*\{\s*\n\s*return win && !win\.isDestroyed\(\) \? win : null;/.test(mainTs));
+check("an activate during quit never touches the window", /function showWindow\(\): void \{\s*\n\s*const w = liveWindow\(\);\s*\n\s*if \(!w \|\| quitting\) return;/.test(mainTs));
 check("only one native message box is wired in main.ts", (mainTs.match(/dialog\.showMessageBox\(/g) ?? []).length === 2);
 check("owner confirmation: Allow is never the default and the wording is fixed in main",
   /defaultId: NOT_NOW/.test(ownerConfirmTs) && /cancelId: NOT_NOW/.test(ownerConfirmTs) && /export const ALLOW = 1/.test(ownerConfirmTs) &&

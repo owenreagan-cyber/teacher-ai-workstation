@@ -23,9 +23,6 @@ from .health import classify
 from .provenance import drift, snapshot
 from .constants import ASK_TIMEOUT_S, DEFAULT_HOST, MAX_BODY_BYTES, SERVICE_NAME
 
-# How often an idle event stream checks that its client is still there.
-SSE_TICK_S = 1.0
-SSE_HEARTBEAT_S = 15.0
 from .devices import (
     AuthorizationDenied,
     DeviceAuthenticationError,
@@ -46,6 +43,10 @@ from .task_http import dispatch_task_request
 from .tasks import TaskRegistry
 
 LOG = logging.getLogger("cosd")
+
+# How often an idle event stream checks that its client is still there.
+SSE_TICK_S = 1.0
+SSE_HEARTBEAT_S = 15.0
 
 
 def _audit_path(state_base=None) -> Path:

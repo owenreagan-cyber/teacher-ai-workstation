@@ -23,9 +23,8 @@ class _Headers(dict):
 
 
 class ContentLengthParsing(unittest.TestCase):
-    def test_missing_and_empty_mean_zero(self):
+    def test_a_missing_header_means_zero(self):
         self.assertEqual(content_length(_Headers()), 0)
-        self.assertEqual(content_length(_Headers({"Content-Length": ""})), 0)
 
     def test_plain_numbers_pass(self):
         self.assertEqual(content_length(_Headers({"Content-Length": "17"})), 17)
@@ -43,7 +42,7 @@ class ContentLengthParsing(unittest.TestCase):
             content_length(Doubled())
 
     def test_bad_values_are_refused(self):
-        for bad in ("-1", "abc", "1.5", "+5", "0x10", "1" * 40, "١٢٣"):
+        for bad in ("", " ", "-1", "abc", "1.5", "+5", "0x10", "1" * 40, "١٢٣"):
             with self.assertRaises(BadContentLength, msg=bad):
                 content_length(_Headers({"Content-Length": bad}))
 

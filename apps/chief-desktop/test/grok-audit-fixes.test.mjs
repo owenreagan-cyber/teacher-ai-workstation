@@ -10,8 +10,8 @@ test("mergeOpsPrefs keeps only known settings with true/false values", () => {
     streamingAsk: "yes",
     notifyRecovery: 1,
     evil: true,
-    __proto__: { polluted: true },
     constructor: { prototype: { x: 1 } },
+    ...JSON.parse('{"__proto__": {"polluted": true}}'),
   });
   assert.equal(merged.notifyTaskFailed, false);
   assert.equal(merged.streamingAsk, DEFAULT_OPS_PREFS.streamingAsk);
@@ -39,6 +39,15 @@ test("a late error from a replaced request does not close the new stream", async
   assert.equal(stream.isConnectedTo({ host: "127.0.0.1", port: 2 }), true);
   stream.disconnect();
   await new Promise((r) => setTimeout(r, 50));
+});
+
+test("a stream that has gone silent is treated as stale so the next poll replaces it", () => {
+  const stream = new CosdEventStream();
+  const ep = { host: "127.0.0.1", port: 1 };
+  stream.connect(ep, "t", () => {});
+  assert.equal(stream.isConnectedTo(ep, Date.now() + 10_000), true);
+  assert.equal(stream.isConnectedTo(ep, Date.now() + 60_000), false);
+  stream.disconnect();
 });
 
 test("event stream knows when it is already connected to the same daemon", () => {

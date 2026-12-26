@@ -6,16 +6,23 @@ import { readDaemonToken } from "./paths.js";
 
 export type CosdStreamEvent = { id: number; type: string; ts: string; task_id?: string; title?: string };
 
+const STALL_MS = 45_000;
+
 export class CosdEventStream {
   private req: ClientRequest | null = null;
   private buffer = "";
   private onEvent: ((ev: CosdStreamEvent) => void) | null = null;
   private lastId = 0;
   private target: string | null = null;
+  private lastActivity = 0;
 
-  /** True while a stream to this same daemon is open, so a routine poll does not tear it down. */
-  isConnectedTo(ep: DaemonEndpoint): boolean {
-    return this.req !== null && this.target === `${ep.host}:${ep.port}`;
+  /**
+   * True while a stream to this same daemon is open and has recently heard from it, so a routine poll does not
+   * tear down a healthy stream. The daemon sends a keep-alive every 15 s; silence for STALL_MS means the stream
+   * is stuck, and the next poll replaces it.
+   */
+  isConnectedTo(ep: DaemonEndpoint, now: number = Date.now()): boolean {
+    return this.req !== null && this.target === `${ep.host}:${ep.port}` && now - this.lastActivity <= STALL_MS;
   }
 
   connect(ep: DaemonEndpoint, token: string, onEvent: (ev: CosdStreamEvent) => void, since = 0): void {
@@ -23,6 +30,7 @@ export class CosdEventStream {
     this.onEvent = onEvent;
     this.lastId = since;
     this.target = `${ep.host}:${ep.port}`;
+    this.lastActivity = Date.now();
     const req = http.request(
       {
         host: ep.host,
@@ -34,7 +42,9 @@ export class CosdEventStream {
       (res) => {
         res.setEncoding("utf8");
         res.on("data", (chunk: string) => {
-          if (this.req === req) this.feed(chunk);
+          if (this.req !== req) return;
+          this.lastActivity = Date.now();
+          this.feed(chunk);
         });
         res.on("end", () => this.closeIfCurrent(req));
         res.on("error", () => this.closeIfCurrent(req));
@@ -73,6 +83,7 @@ export class CosdEventStream {
     this.req?.destroy();
     this.req = null;
     this.target = null;
+    this.buffer = "";
   }
 
   get lastEventId(): number {

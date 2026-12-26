@@ -18,9 +18,11 @@ def content_length(headers, default: int = 0) -> int:
         # Two Content-Length headers can disagree about where the body ends; refuse rather than pick one.
         raise BadContentLength("duplicate Content-Length")
     raw = headers.get("Content-Length")
-    if raw is None or raw == "":
+    if raw is None:
         return default
     text = str(raw).strip()
+    if text == "":
+        raise BadContentLength("empty Content-Length")
     if not text.isascii() or not text.isdigit() or len(text) > 12:
         raise BadContentLength("invalid Content-Length")
     return int(text)

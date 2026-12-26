@@ -3,8 +3,9 @@
 // write against the config schema. The page shows what cos returns after each save, never its own guess.
 import { useCallback, useEffect, useState } from "react";
 
-import { COMMUTE_CHOICES, COMMUTE_LABELS, type ConfigReport, KEEP_ALIVE_CHOICES, parsePlace, type PlaceDraft, placeKey, type PlaceValue, type SettableKey } from "../shared/settings";
+import { COMMUTE_CHOICES, COMMUTE_LABELS, type ConfigReport, KEEP_ALIVE_CHOICES, parsePlace, placeFromZip, type PlaceDraft, placeKey, type PlaceValue, type SettableKey } from "../shared/settings";
 import type { ConfigResult, WindowState } from "../shared/types";
+import type { ZipLookupResult } from "../shared/zip";
 import { RuntimeOpsSection } from "./RuntimeOps";
 import { WebsitesSection } from "./Websites";
 
@@ -12,6 +13,7 @@ export type SettingsBridge = {
   configGet: () => Promise<ConfigResult>;
   configSet: (key: string, value: unknown) => Promise<ConfigResult>;
   setProtection: (enabled: boolean) => Promise<WindowState>;
+  zipLookup?: (zip: string) => Promise<ZipLookupResult>;
 };
 
 type Props = { windowState: WindowState | null; onWindowState: (state: WindowState) => void; bridge?: SettingsBridge; initial?: ConfigReport | null };
@@ -40,9 +42,40 @@ function Row(props: { label: string; note?: string; children: React.ReactNode })
 const INPUT = "selectable rounded-md border border-line bg-bg px-2 py-1 text-[13px] outline-none focus:border-accent";
 const BUTTON = "rounded-md border border-line px-2.5 py-1 text-[12px] font-medium text-accent hover:bg-accent-soft disabled:opacity-50";
 
-function PlaceEditor(props: { initial: PlaceDraft; saving: boolean; saveLabel: string; onSave: (p: PlaceValue) => void; onCancel?: () => void }) {
+export function PlaceEditor(props: {
+  initial: PlaceDraft;
+  saving: boolean;
+  saveLabel: string;
+  onSave: (p: PlaceValue) => void;
+  onCancel?: () => void;
+  zipLookup?: (zip: string) => Promise<ZipLookupResult>;
+  /** Start with the coordinate boxes open (editing a place that was saved as coordinates). */
+  advanced?: boolean;
+}) {
   const [draft, setDraft] = useState(props.initial);
+  const [zip, setZip] = useState("");
+  const [advanced, setAdvanced] = useState(props.advanced ?? false);
+  const [looking, setLooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    if (looking) return; // one lookup at a time (Enter in the box, or a second click)
+    setError(null);
+    if (advanced) {
+      const p = parsePlace(draft);
+      if (typeof p === "string") setError(p);
+      else props.onSave(p);
+      return;
+    }
+    setLooking(true);
+    try {
+      const p = await placeFromZip(draft.name, zip, props.zipLookup);
+      if (typeof p === "string") setError(p);
+      else props.onSave(p);
+    } finally {
+      setLooking(false);
+    }
+  };
   const field = (k: keyof PlaceDraft, label: string, width: string) => (
     <label className="flex flex-col gap-0.5 text-[12px] text-muted">
       {label}
@@ -52,22 +85,32 @@ function PlaceEditor(props: { initial: PlaceDraft; saving: boolean; saveLabel: s
   return (
     <div className="flex flex-wrap items-end gap-2">
       {field("name", "Name", "w-[180px]")}
-      {field("latitude", "Latitude", "w-[110px]")}
-      {field("longitude", "Longitude", "w-[110px]")}
-      <button
-        type="button"
-        className={BUTTON}
-        disabled={props.saving}
-        onClick={() => {
-          const p = parsePlace(draft);
-          if (typeof p === "string") setError(p);
-          else {
-            setError(null);
-            props.onSave(p);
-          }
-        }}
-      >
-        {props.saveLabel}
+      {advanced ? (
+        <>
+          {field("latitude", "Latitude", "w-[110px]")}
+          {field("longitude", "Longitude", "w-[110px]")}
+        </>
+      ) : (
+        <label className="flex flex-col gap-0.5 text-[12px] text-muted">
+          ZIP code
+          <input
+            className={`${INPUT} w-[110px]`}
+            inputMode="numeric"
+            autoComplete="postal-code"
+            maxLength={10}
+            placeholder="27880"
+            value={zip}
+            disabled={looking}
+            onChange={(e) => setZip(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") void save(); }}
+          />
+        </label>
+      )}
+      <button type="button" className={BUTTON} disabled={props.saving || looking} onClick={() => void save()}>
+        {looking ? "Looking up…" : props.saveLabel}
+      </button>
+      <button type="button" className="rounded-md px-2 py-1 text-[12px] text-muted hover:text-ink" aria-expanded={advanced} onClick={() => { setAdvanced(!advanced); setError(null); }}>
+        {advanced ? "Use a ZIP code" : "Advanced: coordinates"}
       </button>
       {props.onCancel && <button type="button" className="rounded-md px-2 py-1 text-[12px] text-muted hover:text-ink" onClick={props.onCancel}>Cancel</button>}
       {error && <div role="alert" className="w-full text-[12px] text-bad">{error}</div>}
@@ -156,6 +199,8 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
                 initial={draftOf(p)}
                 saving={saving}
                 saveLabel="Save"
+                advanced
+                zipLookup={chief.zipLookup}
                 onCancel={() => setEditing(null)}
                 onSave={async (np) => {
                   if (await save("places", { ...v!.places, [key]: np })) setEditing(null);
@@ -176,6 +221,7 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
             initial={{ name: "", latitude: "", longitude: "" }}
             saving={saving}
             saveLabel="Add"
+            zipLookup={chief.zipLookup}
             onCancel={() => setAdding(false)}
             onSave={async (np) => {
               const key = placeKey(np.name, Object.keys(v.places));
@@ -185,7 +231,28 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
         ) : (
           <button type="button" className={BUTTON} onClick={() => setAdding(true)} disabled={places.length >= 10}>Add a place</button>
         ))}
-        <p className="text-[12px] text-muted">Type the coordinates yourself (for example from a map); Master Chief doesn't look places up.</p>
+        <p className="text-[12px] text-muted">Type a US ZIP code and Master Chief finds the spot from a list built into the app. Nothing is sent anywhere. Outside the US, use Advanced to type coordinates.</p>
+      </Section>
+
+      <Section id="settings-commute" title="Commute">
+        <Row
+          label="Show commute on Today"
+          note={v?.commute_provider === "google"
+            ? "Google Maps needs its key in the Keychain. In Terminal run: security add-generic-password -U -s chief-maps-google -a chief -w   (it prompts for the key; -U replaces an old one). Google is billed, so lookups stop at a daily limit."
+            : v?.commute_provider === "apple"
+              ? "Apple Maps is free. Build its helper once: bash scripts/cos-build-maps-helper.sh from the project folder."
+              : "Off: no commute on Today. To turn it on, name two places above Home and Work (a ZIP is enough), then choose Apple Maps or Google Maps."}
+        >
+          <select
+            className={INPUT}
+            aria-label="Show commute on Today"
+            value={v?.commute_provider ?? "off"}
+            disabled={!v || saving}
+            onChange={(e) => void save("commute_provider", e.target.value)}
+          >
+            {COMMUTE_CHOICES.map((c) => <option key={c} value={c}>{COMMUTE_LABELS[c]}</option>)}
+          </select>
+        </Row>
       </Section>
 
       <Section id="settings-search" title="Search and local model">
@@ -230,27 +297,6 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
             disabled={!v || saving}
             onChange={() => v && void save("mail_enabled", !v.mail_enabled)}
           />
-        </Row>
-      </Section>
-
-      <Section id="settings-commute" title="Commute">
-        <Row
-          label="Drive time source"
-          note={v?.commute_provider === "google"
-            ? "Google Maps needs its key in the Keychain. In Terminal run: security add-generic-password -U -s chief-maps-google -a chief -w   (it prompts for the key; -U replaces an old one). Google is billed, so lookups stop at a daily limit."
-            : v?.commute_provider === "apple"
-              ? "Apple Maps is free. Build its helper once: bash scripts/cos-build-maps-helper.sh from the project folder."
-              : "Off: no drive time on Today. Needs a home and a work place above."}
-        >
-          <select
-            className={INPUT}
-            aria-label="Drive time source"
-            value={v?.commute_provider ?? "off"}
-            disabled={!v || saving}
-            onChange={(e) => void save("commute_provider", e.target.value)}
-          >
-            {COMMUTE_CHOICES.map((c) => <option key={c} value={c}>{COMMUTE_LABELS[c]}</option>)}
-          </select>
         </Row>
       </Section>
 

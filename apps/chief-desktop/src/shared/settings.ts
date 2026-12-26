@@ -74,6 +74,24 @@ export function placeKey(name: string, existing: string[]): string {
 
 export type PlaceDraft = { name: string; latitude: string; longitude: string };
 
+/** A place from a ZIP code: looks the ZIP up, then builds the place. Name defaults to "ZIP 27880". */
+export async function placeFromZip(
+  name: string,
+  zip: string,
+  lookup: ((zip: string) => Promise<import("./zip.js").ZipLookupResult>) | undefined,
+): Promise<PlaceValue | string> {
+  if (!lookup) return "ZIP lookup is not available here. Use Advanced to type coordinates.";
+  let found: import("./zip.js").ZipLookupResult;
+  try {
+    found = await lookup(zip);
+  } catch {
+    return "The ZIP lookup failed. Try again, or use Advanced to type coordinates.";
+  }
+  if (!found || typeof found !== "object") return "The ZIP lookup gave no answer. Try again, or use Advanced to type coordinates.";
+  if (!found.ok) return typeof found.error === "string" && found.error ? found.error : "That ZIP could not be found.";
+  return parsePlace({ name: name.trim() || `ZIP ${found.zip}`, latitude: String(found.latitude), longitude: String(found.longitude) });
+}
+
 /** A place from typed text, or an error to show. cos checks it again before anything is written. */
 export function parsePlace(draft: PlaceDraft): PlaceValue | string {
   const name = draft.name.trim();

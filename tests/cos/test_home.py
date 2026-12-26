@@ -229,6 +229,10 @@ class HomeCliTests(StateDirTest):
                          ("Good afternoon, Owen", "Thursday, October 1", "Sims, NC"))
         self.assertEqual(snap["weather"]["data"]["temp_f"], 68)
         self.assertEqual(len(snap["weather"]["data"]["days"]), 7)
+        w = snap["weather"]["data"]
+        self.assertEqual((w["sunrise"], w["sunset"]), ("7:13 AM", "6:58 PM"))
+        self.assertEqual(len(w["hourly"]), 12)
+        self.assertEqual(set(w["hourly"][0]), {"time", "temp_f", "rain_chance_pct", "conditions", "is_day"})
         self.assertEqual(snap["calendar"]["data"]["count"], 3)
         self.assertEqual(snap["reminders"]["data"]["line"], "3 reminders due (1 overdue)")
         self.assertEqual(snap["mac"]["data"]["memory_free_pct"], 61)

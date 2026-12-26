@@ -41,11 +41,19 @@ echo "Built: ${app}"
 # bundle id and signature, not the folder, so this does not ask again.
 state="${COS_STATE_DIR:-${HOME}/Library/Application Support/ChiefOfStaff}"
 installed="${state}/helpers/ChiefOfStaffEventKitReader.app"
-mkdir -p "${state}/helpers"
-chmod 700 "${state}" "${state}/helpers"
+case "${state}" in /*) ;; *) echo "COS_STATE_DIR must be an absolute path (got: ${state})" >&2; exit 1 ;; esac
+(umask 077; mkdir -p "${state}/helpers")
+# Copy and verify next to the old copy, then swap, so a failed copy never leaves a broken install behind.
+staging="${state}/helpers/.install.$$"
+rm -rf "${staging}"
+cp -R "${app}" "${staging}"
+if ! codesign --verify --strict "${staging}"; then
+  rm -rf "${staging}"
+  echo "The copy did not verify; the previous install (if any) was left as it was." >&2
+  exit 1
+fi
 rm -rf "${installed}"
-cp -R "${app}" "${installed}"
-codesign --verify --strict "${installed}"
+mv "${staging}" "${installed}"
 echo "Installed: ${installed}"
 codesign --display --verbose=2 "${app}" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Signature|CDHash)=' || true
 codesign --display --requirements - "${app}" 2>&1 | grep -E 'designated' || true

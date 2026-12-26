@@ -1,6 +1,7 @@
 """Every M1 tool against mocked command and API output (synthetic fixtures)."""
 from __future__ import annotations
 
+from unittest import mock
 import urllib.parse
 
 import json
@@ -261,6 +262,16 @@ class EventKitToolTests(StateDirTest):
         argv = runner.calls[0]
         self.assertEqual(argv[argv.index("--args") - 1], str(installed / "ChiefOfStaffEventKitReader.app"))
 
+    def test_installed_copy_beats_the_project_build_when_both_exist(self):
+        project_build = fake_helper_app(self.state / "project-build")
+        installed = fake_helper_app(self.state / "helpers")
+        ctx = make_ctx(self.config(), run=FakeOpenRunner({}))
+        with mock.patch.object(calendar, "DEFAULT_APP", project_build):
+            self.assertEqual(calendar.helper_app(ctx), installed)
+            installed_exe = installed / "Contents" / "MacOS" / "eventkit-reader"
+            installed_exe.unlink()  # a half-removed install falls back instead of launching it
+            self.assertEqual(calendar.helper_app(ctx), project_build)
+
     def test_falls_back_to_the_project_build_and_an_explicit_app_wins(self):
         ctx = make_ctx(self.config(), run=FakeOpenRunner({}))
         self.assertEqual(calendar.helper_app(ctx), calendar.DEFAULT_APP)  # nothing installed yet
@@ -268,10 +279,11 @@ class EventKitToolTests(StateDirTest):
         self.assertEqual(calendar.helper_app(make_ctx(self.config(), eventkit_app=self.app)), self.app)
 
     def test_nothing_installed_says_how_to_set_it_up(self):
-        ctx = make_ctx(self.config(), run=FakeOpenRunner({}))
+        runner = FakeOpenRunner({})
+        ctx = make_ctx(self.config(), run=runner)
         out = calendar.today(ctx, {})
         self.assertIn("cos-build-eventkit-helper.sh", out["error"])
-        self.assertEqual(ctx.run.calls if hasattr(ctx.run, "calls") else [], [], "nothing is launched when it is not set up")
+        self.assertEqual(runner.calls, [], "nothing is launched when it is not set up")
 
     def test_every_launch_disables_prompting(self):
         table = {("events", "--days", "1"): fixture("eventkit-events.json"),

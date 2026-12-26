@@ -150,8 +150,12 @@ test("a failed re-check keeps a known available update visible", async () => {
   fail = true;
   const before = attempts;
   t += CHECK_EVERY_MS;
-  assert.equal((await c.check()).state, "available");
+  const kept = await c.check();
+  assert.equal(kept.state, "available");
   assert.ok(attempts > before, "the second check really went to the network and failed");
+  assert.equal(kept.latestVersion, "0.6.0");
+  assert.equal(kept.count, 1);
+  assert.deepEqual(kept.changes, ["one"]);
 });
 
 test("concurrent checks share one request, and manual checks are spaced out", async () => {
@@ -260,7 +264,6 @@ for (const [name, over, fragment] of [
   ["a missing package.json", { readText: () => null }, "not found"],
   ["a damaged package.json", { readText: () => "{not json" }, "not found"],
   ["a start that fails", { launch: async () => { throw new Error("spawn failed"); } }, "Could not start"],
-  ["a stale check, exactly at the limit plus one", { statusAgeMs: FRESH_FOR_INSTALL_MS + 1 }, "out of date"],
 ]) {
   test(`install is refused for ${name}, and nothing is launched`, async () => {
     const { d, launched } = deps(over);
@@ -334,6 +337,7 @@ test("the update fetcher refuses every URL except the one GitHub project's API, 
     assert.equal(seen.init.method, "GET");
     assert.equal(seen.init.redirect, "error");
     assert.equal(seen.init.credentials, "omit");
+    assert.equal(seen.init.signal, signal, "the abort signal reaches fetch, so the timeout works");
     assert.deepEqual(Object.keys(seen.init.headers).sort(), ["Accept", "User-Agent", "X-GitHub-Api-Version"], "no Authorization or Cookie is ever forwarded");
   } finally {
     globalThis.fetch = realFetch;

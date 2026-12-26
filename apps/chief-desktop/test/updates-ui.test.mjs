@@ -26,7 +26,8 @@ test("the banner appears only for an available update, with the changes and an U
   assert.match(html, /second change/);
   assert.match(html, /Update and restart/);
   assert.match(html, /does not restart unless you press the button/);
-  for (const s of [{ state: "idle" }, { state: "checking" }, { state: "current", checkedAt: 1 }, { state: "error", checkedAt: 1, message: "x" }]) {
+  assert.match(renderToStaticMarkup(h(UpdateBanner, { state: state(avail) })), />Later</);
+  for (const s of [{ state: "idle" }, { state: "checking" }, { state: "current", checkedAt: 1 }, { state: "unknown", checkedAt: 1, reason: "x" }, { state: "error", checkedAt: 1, message: "x" }]) {
     assert.equal(renderToStaticMarkup(h(UpdateBanner, { state: state(s) })), "", s.state);
   }
 });

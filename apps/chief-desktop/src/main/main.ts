@@ -480,7 +480,7 @@ function trayMenu(): Menu {
 
 async function control(action: "stop" | "resume"): Promise<void> {
   statusGen++;
-  const res = await (action === "stop" ? runtime.stop() : runtime.resume());
+  const res = await (action === "stop" ? runtime.stop() : runtime.resume()); // native-menu: a click in the menu bar, which the window cannot forge
   statusGen++;
   if (res.ok) lastKillSwitch = action === "stop"; // what Owen just asked for, until the next refresh says otherwise
   sendEvent({ kind: "status-changed" });
@@ -540,6 +540,12 @@ function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
 
 /** The native message box, parented to the window when there is one. Only this process can open it. */
 const showBox: ShowMessageBox = (options) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+
+/** A device's name and profile for a dialog, as cosd records them. Never text from the window. */
+async function deviceSubject(deviceId: string): Promise<string> {
+  const res = await runtime.getDevice(deviceId);
+  return res.ok ? `${res.device.display_name} (${res.device.device_profile})` : `Device ${deviceId.slice(0, 8)}`;
+}
 
 function registerIpc(): void {
   handle("chief:ask", (question, sessionId) => {
@@ -601,9 +607,19 @@ function registerIpc(): void {
   handle("chief:devscan-report", (taskId) => devScan.report(taskId));
   handle("chief:devices-list", (filter) => runtime.listDevices(validateDeviceFilter(filter)));
   handle("chief:device-get", (deviceId) => runtime.getDevice(validateDeviceId(deviceId)));
-  handle("chief:device-create", (input) => runtime.createDevice(validateDeviceCreateInput(input)));
-  handle("chief:device-update", (deviceId, patch) =>
-    runtime.updateDevice(validateDeviceId(deviceId), validateDevicePatchInput(patch)));
+  handle("chief:device-create", (input) => {
+    const create = validateDeviceCreateInput(input);
+    return whenOwnerConfirms("device-create", showBox, () => runtime.createDevice(create),
+      () => `${create.display_name} will be added as: ${create.device_profile}`);
+  });
+  handle("chief:device-update", (deviceId, patch) => {
+    const id = validateDeviceId(deviceId);
+    const change = validateDevicePatchInput(patch);
+    // Renaming or editing notes changes nothing a device can do. A new profile does.
+    if (change.device_profile === undefined) return runtime.updateDevice(id, change);
+    return whenOwnerConfirms("device-profile-change", showBox, () => runtime.updateDevice(id, change),
+      async () => `${await deviceSubject(id)}\nNew profile: ${change.device_profile}`);
+  });
   handle("chief:device-disable", (deviceId, confirm) => {
     validateDeviceConfirm(confirm);
     return runtime.deviceDisable(validateDeviceId(deviceId));
@@ -611,7 +627,7 @@ function registerIpc(): void {
   handle("chief:device-enable", (deviceId, confirm) => {
     validateDeviceConfirm(confirm);
     const id = validateDeviceId(deviceId);
-    return whenOwnerConfirms("device-enable", showBox, () => runtime.deviceEnable(id));
+    return whenOwnerConfirms("device-enable", showBox, () => runtime.deviceEnable(id), () => deviceSubject(id));
   });
   handle("chief:device-revoke", (deviceId, confirm) => {
     validateDeviceConfirm(confirm);
@@ -624,13 +640,13 @@ function registerIpc(): void {
   handle("chief:devices-bootstrap", (displayName, confirm) => {
     validateDeviceConfirm(confirm);
     const name = validateDisplayName(displayName);
-    return whenOwnerConfirms("device-bootstrap", showBox, () => runtime.bootstrapDevice(name));
+    return whenOwnerConfirms("device-bootstrap", showBox, () => runtime.bootstrapDevice(name), () => `Device name: ${name}`);
   });
   handle("chief:device-credentials", (deviceId) => runtime.deviceCredentials(validateDeviceId(deviceId)));
   handle("chief:device-rotate-credential", (deviceId, confirm) => {
     validateDeviceConfirm(confirm);
     const id = validateDeviceId(deviceId);
-    return whenOwnerConfirms("credential-rotate", showBox, () => runtime.rotateDeviceCredential(id));
+    return whenOwnerConfirms("credential-rotate", showBox, () => runtime.rotateDeviceCredential(id), () => deviceSubject(id));
   });
   handle("chief:device-revoke-credential", (deviceId, confirm) => {
     validateDeviceConfirm(confirm);
@@ -645,7 +661,11 @@ function registerIpc(): void {
     validateDeviceConfirm(confirm);
     const id = validateEnrollmentId(enrollmentId);
     const approval = validateEnrollmentApproveInput(input);
-    return whenOwnerConfirms("enrollment-approve", showBox, () => runtime.approveEnrollment(id, approval));
+    return whenOwnerConfirms("enrollment-approve", showBox, () => runtime.approveEnrollment(id, approval), async () => {
+      const res = await runtime.getEnrollment(id);
+      const name = res.ok ? res.enrollment.display_name : `request ${id.slice(0, 8)}`;
+      return `${name} will be approved as: ${String((approval as { device_profile?: string }).device_profile ?? "the requested profile")}`;
+    });
   });
   handle("chief:enrollment-reject", (enrollmentId, confirm) => {
     validateDeviceConfirm(confirm);
@@ -687,6 +707,7 @@ function registerIpc(): void {
   handle("chief:stop", () => runtime.stop());
   handle("chief:resume", () => whenOwnerConfirms("resume", showBox, () => runtime.resume()));
   handle("chief:set-pin", (pinned) => setPin(pinned === true));
-  handle("chief:set-protection", (enabled) => setProtection(enabled === true));
+  handle("chief:set-protection", (enabled) =>
+    enabled === true ? setProtection(true) : whenOwnerConfirms("protection-off", showBox, () => setProtection(false)));
   handle("chief:hide", () => win?.hide());
 }

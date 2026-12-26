@@ -8,7 +8,7 @@ from device_support import DeviceStateTest, http_json_auth
 
 from cos.cli import build_runtime
 from cos.service import PUBLIC_TOOLS, public_runtime, run_ask
-from cosd.ask_scope import AskScopeError, is_public_only, scoped_session_id
+from cosd.ask_scope import CLIENT_SESSION_MAX, AskScopeError, is_public_only, scoped_session_id
 from cosd.devices import LOCAL_OWNER_PRINCIPAL
 from cosd.devices.authorization import Principal
 from cosd.devices.permissions import permissions_for
@@ -22,8 +22,32 @@ class ScopeRules(unittest.TestCase):
     def test_who_is_public_only(self):
         self.assertFalse(is_public_only(LOCAL_OWNER_PRINCIPAL))
         self.assertFalse(is_public_only(principal("personal")))
-        for profile in ("school", "partner"):
+        for profile in ("school", "partner", "read_only", "capture_only", "some_future_profile"):
             self.assertTrue(is_public_only(principal(profile)), profile)
+
+    def test_a_profile_that_later_gains_sessions_read_is_still_public_only(self):
+        p = Principal(kind="device", device_id="d", profile="partner", permissions=frozenset({"ask", "sessions.read"}))
+        self.assertTrue(is_public_only(p))
+
+    def test_a_device_without_an_id_cannot_keep_a_session(self):
+        with self.assertRaises(AskScopeError):
+            scoped_session_id(Principal(kind="device", device_id=None, profile="school", permissions=frozenset({"ask"})), "x")
+
+    def test_owner_cannot_use_a_name_that_lives_inside_a_device_namespace(self):
+        mine = scoped_session_id(principal("school", "dev-a"), "chat")
+        with self.assertRaises(AskScopeError):
+            scoped_session_id(LOCAL_OWNER_PRINCIPAL, mine)
+        with self.assertRaises(AskScopeError):
+            scoped_session_id(principal("personal"), mine)
+
+    def test_the_longest_allowed_id_is_a_valid_session_id(self):
+        from cos.sessions import check_session_id
+
+        longest = scoped_session_id(principal("school", "dev-a"), "a" * CLIENT_SESSION_MAX)
+        self.assertEqual(len(longest), 40)
+        self.assertEqual(check_session_id(longest), longest)
+        dashes = scoped_session_id(principal("school", "dev-a"), "a-b-" * 7)
+        self.assertEqual(check_session_id(dashes), dashes)
 
     def test_owner_and_personal_keep_their_session_ids(self):
         self.assertEqual(scoped_session_id(LOCAL_OWNER_PRINCIPAL, "mine"), "mine")
@@ -67,11 +91,19 @@ class PublicRuntime(DeviceStateTest):
 
     def test_public_only_agent_prompt_has_no_memory_files(self):
         from cos.cli import make_agent, make_public_responder
+        from cos.memory import load_memory
 
         rt = build_runtime()
-        full = make_agent(rt).system_prompt
-        bare = make_public_responder(public_runtime(rt)).agent.system_prompt
-        self.assertLess(len(bare), len(full))
+        memory = load_memory(rt.config.repo_root)[0]
+        self.assertGreater(len(memory), 200, "the repo's memory files should be present for this test to mean anything")
+        sample = memory.strip()[:120]
+        self.assertIn(sample, make_agent(rt).system_prompt)
+        self.assertNotIn(sample, make_public_responder(public_runtime(rt)).agent.system_prompt)
+
+    def test_agent_helpers_cope_with_a_registry_that_lacks_mac_status(self):
+        from cos.cli import loaded_models
+
+        self.assertIsNone(loaded_models(public_runtime(build_runtime())))
 
 
 class AskOverHttp(DeviceStateTest):
@@ -109,7 +141,11 @@ class AskOverHttp(DeviceStateTest):
         self.assertEqual(status, 200, body)
         # The school device wrote to its own copy; the owner's file still has exactly one turn.
         owner_file = self.state / "sessions" / "ownerchat.jsonl"
-        self.assertEqual(len(owner_file.read_text().strip().splitlines()), 1)
+        before = owner_file.read_text()
+        self.assertEqual(len(before.strip().splitlines()), 1)
+        self.ask(issued.token, "Chief-Device", {"question": "what time is it", "session_id": "ownerchat"})
+        self.assertEqual(owner_file.read_text(), before)
+        self.assertEqual(len(self.sessions()), 2)
 
     def test_the_server_applies_the_scope_on_both_endpoints(self):
         _, school = self.make_device(device_profile="school", display_name="room 14")

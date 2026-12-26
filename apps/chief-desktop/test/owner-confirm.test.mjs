@@ -4,9 +4,9 @@ import { test } from "node:test";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { confirmOwner, whenOwnerConfirms, ALLOW, NOT_NOW, DECLINED } = require("../out/main/owner-confirm.js");
+const { confirmOwner, whenOwnerConfirms, cleanSubject, ALLOW, NOT_NOW, DECLINED } = require("../out/main/owner-confirm.js");
 
-const ACTIONS = ["enrollment-approve", "device-bootstrap", "device-enable", "credential-rotate", "resume"];
+const ACTIONS = ["enrollment-approve", "device-create", "device-profile-change", "device-bootstrap", "device-enable", "credential-rotate", "protection-off", "resume"];
 const answer = (response) => async () => ({ response });
 
 test("only the Allow button confirms; Not now, Escape and a failing dialog do not", async () => {
@@ -45,18 +45,36 @@ test("whenOwnerConfirms runs the action only after a native yes", async () => {
   assert.equal(DECLINED.ok, false);
 });
 
-test("the access-granting handlers in main.ts all go through the native confirmation", () => {
+test("the dialog names the device, from the subject main looked up, with control characters removed", async () => {
+  let seen;
+  await whenOwnerConfirms("device-enable", async (o) => { seen = o; return { response: NOT_NOW }; }, () => {}, () => "Room 12 iPad (school)\u0000\n\u202Ehacked");
+  assert.match(seen.detail, /^Room 12 iPad \(school\) .*hacked\n\n/);
+  assert.ok(!/[\u0000-\u001f]/.test(seen.detail.split("\n\n")[0]));
+  assert.equal(cleanSubject("a".repeat(500)).length, 80);
+  assert.equal(cleanSubject(42), "");
+});
+
+test("a failing name lookup still shows the dialog, just without the name", async () => {
+  let shown = 0;
+  const result = await whenOwnerConfirms("resume", async () => { shown += 1; return { response: ALLOW }; }, () => "ran", () => { throw new Error("cosd down"); });
+  assert.equal(shown, 1);
+  assert.equal(result, "ran");
+});
+
+test("a renamed device is not re-confirmed but a profile change is", () => {
   const main = fs.readFileSync(new URL("../src/main/main.ts", import.meta.url), "utf8");
-  for (const [channel, action] of [
-    ["chief:enrollment-approve", "enrollment-approve"],
-    ["chief:devices-bootstrap", "device-bootstrap"],
-    ["chief:device-enable", "device-enable"],
-    ["chief:device-rotate-credential", "credential-rotate"],
-    ["chief:resume", "resume"],
-  ]) {
-    const start = main.indexOf(`handle("${channel}"`);
-    assert.ok(start > 0, channel);
-    const block = main.slice(start, main.indexOf("\n  handle(", start + 10));
-    assert.ok(block.includes(`whenOwnerConfirms("${action}"`), `${channel} must ask natively`);
+  const start = main.indexOf('handle("chief:device-update"');
+  const block = main.slice(start, main.indexOf("\n  handle(", start + 10));
+  assert.ok(/change\.device_profile === undefined\) return runtime\.updateDevice/.test(block));
+  assert.ok(block.includes('whenOwnerConfirms("device-profile-change"'));
+});
+
+test("every call that grants access sits inside the native confirmation", () => {
+  const main = fs.readFileSync(new URL("../src/main/main.ts", import.meta.url), "utf8");
+  const code = main.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
+  for (const call of ["approveEnrollment", "createDevice", "deviceEnable", "bootstrapDevice", "rotateDeviceCredential", "resume"]) {
+    const uses = code.split("\n").filter((line) => line.includes(`runtime.${call}(`) && !line.includes("native-menu"));
+    assert.ok(uses.length >= 1, call);
+    for (const line of uses) assert.ok(line.includes("whenOwnerConfirms("), `${call}: ${line.trim()}`);
   }
 });

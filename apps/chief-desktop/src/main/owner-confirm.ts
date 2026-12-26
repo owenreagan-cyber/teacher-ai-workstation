@@ -7,7 +7,15 @@
 // confirmation: the worst a hostile window can do with those is make Master Chief more locked down.
 import type { ShowMessageBox } from "./site-approval.js";
 
-export type OwnerAction = "enrollment-approve" | "device-bootstrap" | "device-enable" | "credential-rotate" | "resume";
+export type OwnerAction =
+  | "enrollment-approve"
+  | "device-create"
+  | "device-profile-change"
+  | "device-bootstrap"
+  | "device-enable"
+  | "credential-rotate"
+  | "protection-off"
+  | "resume";
 
 const PROMPTS: Record<OwnerAction, { title: string; message: string; detail: string; allow: string }> = {
   "enrollment-approve": {
@@ -15,6 +23,18 @@ const PROMPTS: Record<OwnerAction, { title: string; message: string; detail: str
     message: "Let this device connect to Master Chief?",
     detail: "It will be able to ask questions and use Master Chief as the profile you chose. Only approve a device you recognise.",
     allow: "Approve device",
+  },
+  "device-create": {
+    title: "Add a device",
+    message: "Add this device and give it a sign-in?",
+    detail: "It will be able to connect as the profile shown. Anyone with its sign-in can connect as that device until you revoke it.",
+    allow: "Add device",
+  },
+  "device-profile-change": {
+    title: "Change what a device can do",
+    message: "Change this device's profile?",
+    detail: "The device will have the permissions of the new profile shown.",
+    allow: "Change profile",
   },
   "device-bootstrap": {
     title: "Create a device sign-in",
@@ -34,6 +54,12 @@ const PROMPTS: Record<OwnerAction, { title: string; message: string; detail: str
     detail: "The old sign-in stops working. The new one is shown once.",
     allow: "Replace sign-in",
   },
+  "protection-off": {
+    title: "Turn off window protection",
+    message: "Allow Master Chief's window to be captured or shared?",
+    detail: "Screenshots and screen sharing will be able to show what is in the window.",
+    allow: "Turn off",
+  },
   resume: {
     title: "Turn Master Chief back on",
     message: "Release the emergency stop?",
@@ -45,16 +71,24 @@ const PROMPTS: Record<OwnerAction, { title: string; message: string; detail: str
 export const NOT_NOW = 0;
 export const ALLOW = 1;
 
-/** True only when Owen chose the Allow button for this action. */
-export async function confirmOwner(action: OwnerAction, show: ShowMessageBox): Promise<boolean> {
+/** One short, plain line naming what the action is about. It comes from what cosd says about the device, never
+ *  from text the window supplied, and is stripped of control characters and cut short. */
+export function cleanSubject(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
+/** True only when Owen chose the Allow button for this action. `subject` names the device or request. */
+export async function confirmOwner(action: OwnerAction, show: ShowMessageBox, subject = ""): Promise<boolean> {
   const prompt = PROMPTS[action];
   if (!prompt) return false;
+  const who = cleanSubject(subject);
   try {
     const res = await show({
       type: "question",
       title: prompt.title,
       message: prompt.message,
-      detail: prompt.detail,
+      detail: who ? `${who}\n\n${prompt.detail}` : prompt.detail,
       buttons: ["Not now", prompt.allow],
       defaultId: NOT_NOW,
       cancelId: NOT_NOW,
@@ -66,9 +100,21 @@ export async function confirmOwner(action: OwnerAction, show: ShowMessageBox): P
   }
 }
 
-export const DECLINED = { ok: false, error: "Not confirmed on this Mac. Nothing was changed.", error_kind: "usage" } as const;
+export const DECLINED = { ok: false, declined: true, error: "Not confirmed on this Mac. Nothing was changed.", error_kind: "usage" } as const;
 
-/** Run `act` only after Owen confirms natively; otherwise report that nothing changed. */
-export async function whenOwnerConfirms<T>(action: OwnerAction, show: ShowMessageBox, act: () => T): Promise<T | typeof DECLINED> {
-  return (await confirmOwner(action, show)) ? act() : DECLINED;
+/** Run `act` only after Owen confirms natively; otherwise report that nothing changed. `subject` is looked up
+ *  only for the dialog; if the lookup fails the dialog still appears, just without the name. */
+export async function whenOwnerConfirms<T>(
+  action: OwnerAction,
+  show: ShowMessageBox,
+  act: () => T,
+  subject?: () => Promise<string> | string,
+): Promise<T | typeof DECLINED> {
+  let who = "";
+  try {
+    who = subject ? await subject() : "";
+  } catch {
+    who = "";
+  }
+  return (await confirmOwner(action, show, who)) ? act() : DECLINED;
 }

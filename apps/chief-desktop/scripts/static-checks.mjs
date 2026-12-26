@@ -134,8 +134,14 @@ check("only one native message box is wired in main.ts", (mainTs.match(/dialog\.
 check("owner confirmation: Allow is never the default and the wording is fixed in main",
   /defaultId: NOT_NOW/.test(ownerConfirmTs) && /cancelId: NOT_NOW/.test(ownerConfirmTs) && /export const ALLOW = 1/.test(ownerConfirmTs) &&
   !/PROMPTS\[[^\]]*\]\.(title|message|detail)\s*=/.test(ownerConfirmTs));
+const mainCode = mainTs.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
 check("every access-granting handler asks natively",
-  ["enrollment-approve", "device-bootstrap", "device-enable", "credential-rotate", "resume"].every((a) => mainTs.includes(`whenOwnerConfirms("${a}"`)));
+  ["enrollment-approve", "device-create", "device-profile-change", "device-bootstrap", "device-enable", "credential-rotate", "protection-off", "resume"]
+    .every((a) => mainCode.includes(`whenOwnerConfirms("${a}"`)));
+// Not just that the dialog exists: every line that calls an access-granting runtime method must be inside it.
+check("no access-granting runtime call outside the native confirmation",
+  ["approveEnrollment", "createDevice", "deviceEnable", "bootstrapDevice", "rotateDeviceCredential", "resume"].every((call) =>
+    mainCode.split("\n").filter((line) => line.includes(`runtime.${call}(`) && !line.includes("native-menu")).every((line) => line.includes("whenOwnerConfirms("))));
 check("nothing else calls runtime.sitesApprove", (mainTs.match(/sitesApprove/g) ?? []).length === 0 && /runtime\.sitesApprove\(host\)/.test(siteApprovalTs));
 check("site approval confirmation: Allow is never the default", /defaultId: NOT_NOW/.test(siteApprovalTs) && /cancelId: NOT_NOW/.test(siteApprovalTs) && /export const ALLOW = 1/.test(siteApprovalTs));
 check("site approval validates the name before any dialog", /if \(!isSiteHost\(host\)\) return false;/.test(siteApprovalTs));

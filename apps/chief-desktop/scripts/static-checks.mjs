@@ -37,10 +37,29 @@ const MAIN_FORBIDDEN = [
   [/webviewTag\s*:\s*true/, "webviewTag: true"], [/nodeIntegration\s*:\s*true/, "nodeIntegration: true"],
 ];
 const cosdNetOk = (file) => /cosd[\\/](http|event-stream)\.ts$/.test(file);
+// Two single-purpose files hold the update feature's only exceptions: one fetch call (pinned to one GitHub
+// project) and one spawn call (the fixed update script). Nothing else in main/preload may use either.
+const updateNet = (file) => /main[\\/]update-net\.ts$/.test(file);
+const updateLaunch = (file) => /main[\\/]update-launch\.ts$/.test(file);
 for (const file of [...walk("src/main", [".ts"]), ...walk("src/preload", [".ts"])]) {
   if (cosdNetOk(file)) continue;
   const text = read(file);
-  for (const [re, label] of MAIN_FORBIDDEN) check(`main/preload has no ${label}`, !re.test(text), file);
+  for (const [re, label] of MAIN_FORBIDDEN) {
+    if (label === "fetch(" && updateNet(file)) continue;
+    if (label === "spawn(" && updateLaunch(file)) continue;
+    check(`main/preload has no ${label}`, !re.test(text), file);
+  }
+}
+{
+  const net = read("src/main/update-net.ts");
+  check("update-net is pinned to one GitHub project", net.includes('"https://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/"') && /if \(!isPinnedUrl\(url\)\) return Promise\.reject/.test(net));
+  check("update-net follows no redirects and sends no credentials", /redirect:\s*"error"/.test(net) && /credentials:\s*"omit"/.test(net) && /method:\s*"GET"/.test(net));
+  check("update-net has exactly one fetch(", (net.match(/\bfetch\s*\(/g) ?? []).length === 1);
+  const launch = read("src/main/update-launch.ts");
+  check("update-launch runs only /bin/bash, detached, with no shell option", /spawn\("\/bin\/bash"/.test(launch) && /detached:\s*true/.test(launch) && !/shell\s*:/.test(launch));
+  check("update-launch has exactly one spawn(", (launch.match(/\bspawn\s*\(/g) ?? []).length === 1);
+  check("update-launch uses a clean environment and no other process API", /env:\s*cleanEnv\(\)/.test(launch) && !/spawnSync|execSync|execFile|\bexec\s*\(|\bfork\s*\(|process\.env/.test(launch));
+  check("update-net parses the URL before allowing it", /isPinnedUrl/.test(net) && /new URL\(/.test(net));
 }
 for (const file of walk("src/main", [".ts"])) {
   if (cosdNetOk(file)) continue;
@@ -87,7 +106,7 @@ const preload = read("src/preload/preload.ts");
 const ALLOWED = [
   "ask", "cancelAsk", "history", "openLink", "brief", "home", "configGet", "configSet", "sitesList", "sitesApprove", "sitesRevoke", "status",
   "cosdConnection", "cosdReconnect", "listTasks", "getTask", "createTask", "cancelTask", "retryTask",
-  "taskHistory", "queueSnapshot", "zipLookup", "devScanLast", "devScanRoots", "devScanAddRoot", "devScanRemoveRoot", "devScanRun", "devScanExecute",
+  "taskHistory", "queueSnapshot", "buildInfo", "updateStatus", "updateCheck", "updateInstall", "zipLookup", "devScanLast", "devScanRoots", "devScanAddRoot", "devScanRemoveRoot", "devScanRun", "devScanExecute",
   "devScanReport", "listDevices", "getDevice", "createDevice", "updateDevice",
   "disableDevice", "enableDevice", "revokeDevice", "removeDevice", "bootstrapDevice", "deviceCredentials",
   "rotateDeviceCredential", "revokeDeviceCredential", "createEnrollmentInvitation", "listPendingEnrollments",

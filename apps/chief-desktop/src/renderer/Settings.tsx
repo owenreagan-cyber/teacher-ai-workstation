@@ -7,6 +7,7 @@ import { COMMUTE_CHOICES, COMMUTE_LABELS, type ConfigReport, KEEP_ALIVE_CHOICES,
 import type { ConfigResult, WindowState } from "../shared/types";
 import type { ZipLookupResult } from "../shared/zip";
 import { RuntimeOpsSection } from "./RuntimeOps";
+import { UpdatesSection, type UpdatesBridge, useUpdates } from "./Updates";
 import { WebsitesSection } from "./Websites";
 
 export type SettingsBridge = {
@@ -14,7 +15,7 @@ export type SettingsBridge = {
   configSet: (key: string, value: unknown) => Promise<ConfigResult>;
   setProtection: (enabled: boolean) => Promise<WindowState>;
   zipLookup?: (zip: string) => Promise<ZipLookupResult>;
-};
+} & Partial<UpdatesBridge>;
 
 type Props = { windowState: WindowState | null; onWindowState: (state: WindowState) => void; bridge?: SettingsBridge; initial?: ConfigReport | null };
 
@@ -123,6 +124,9 @@ const KEY_LABEL: Record<string, string> = { home: "Home", work: "Work" };
 
 export function SettingsPage({ windowState, onWindowState, bridge, initial = null }: Props) {
   const chief: SettingsBridge = bridge ?? window.chief;
+  const updatesBridge: UpdatesBridge | undefined =
+    chief.buildInfo && chief.updateStatus && chief.updateCheck && chief.updateInstall ? (chief as UpdatesBridge) : undefined;
+  const updates = useUpdates(updatesBridge);
   const [report, setReport] = useState<ConfigReport | null>(initial);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -190,6 +194,11 @@ export function SettingsPage({ windowState, onWindowState, bridge, initial = nul
         </Row>
       </Section>
 
+      {updatesBridge && (
+        <Section id="settings-updates" title="Updates">
+          <UpdatesSection state={updates} />
+        </Section>
+      )}
       <Section id="settings-places" title="Weather places">
         {!v && !error && <div className="text-[13px] text-muted">Loading…</div>}
         {places.map(([key, p]) => (

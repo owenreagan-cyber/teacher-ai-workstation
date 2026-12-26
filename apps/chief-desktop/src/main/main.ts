@@ -58,6 +58,11 @@ import { loadTheme, saveTheme } from "./theme-store.js";
 import { companionContents, companionVisible, createCompanion, keepCompanionOnScreen, setCompanionState, toggleCompanion } from "./companion.js";
 import { isCompanionState } from "../shared/companion.js";
 import { senderAllowed } from "../shared/ipc-trust.js";
+import { parseBuildInfo, versionLabel, type BuildInfo } from "../shared/buildinfo.js";
+import type { UpdateInstallResult, UpdateStatus } from "../shared/update.js";
+import { realLaunch } from "./update-launch.js";
+import { pinnedFetcher } from "./update-net.js";
+import { realGit, realReadText, startInstall, UpdateChecker } from "./updater.js";
 import { openLink, ResourceTable } from "./resources.js";
 import { APP_URL, devServerUrl, lockDownContents, lockDownSession, registerAppScheme, serveRenderer } from "./security.js";
 import { pinUserData } from "./app-paths.js";
@@ -144,7 +149,59 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(start);
 }
 
+// ----------------------------------------------------------------------------- version and updates
+
+let buildInfo: BuildInfo = parseBuildInfo(null, "0.0.0", false);
+let updater: UpdateChecker | null = null;
+let installing = false;
+
+function loadBuildInfo(): BuildInfo {
+  if (!app.isPackaged) return parseBuildInfo(null, app.getVersion(), false);
+  const text = realReadText(path.join(process.resourcesPath, "runtime", "manifest.json"));
+  let manifest: unknown = null;
+  try {
+    manifest = text === null ? null : JSON.parse(text);
+  } catch {
+    manifest = null;
+  }
+  return parseBuildInfo(manifest, app.getVersion(), true);
+}
+
+async function installUpdate(): Promise<UpdateInstallResult> {
+  if (updater === null || installing) return { ok: false, error: "An update is already starting." };
+  installing = true;
+  try {
+    const status = updater.status();
+    const res = await startInstall({
+      info: buildInfo,
+      status,
+      statusAgeMs: status.state === "available" ? Date.now() - status.checkedAt : Number.MAX_SAFE_INTEGER,
+      exePath: app.getPath("exe"),
+      pid: process.pid,
+      scriptDir: path.join(app.getPath("userData"), "update"),
+      logFile: path.join(app.getPath("home"), "Library", "Logs", "Master Chief", "update.log"),
+      git: realGit,
+      readText: realReadText,
+      launch: realLaunch(path.join(app.getPath("userData"), "update")),
+    });
+    if (!res.ok) {
+      installing = false;
+      return res;
+    }
+    updater.markInstalling();
+    setTimeout(() => app.quit(), 400); // let the answer reach the window first
+    setTimeout(() => app.exit(0), 8000); // an update must never leave the old app hanging
+    return res;
+  } catch {
+    installing = false;
+    return { ok: false, error: "Could not start the update." };
+  }
+}
+
 function start(): void {
+  buildInfo = loadBuildInfo();
+  updater = new UpdateChecker({ info: buildInfo, fetcher: pinnedFetcher });
+  if (app.isPackaged) updater.start(); // a copy run from source has nothing to update
   opsPrefs = loadOpsPrefs(app.getPath.bind(app));
   lockDownSession(devUrl);
   serveRenderer(path.join(__dirname, "..", "..", "dist", "renderer"));
@@ -374,7 +431,10 @@ async function toggleAutoSearch(): Promise<void> {
 }
 
 function trayMenu(): Menu {
-  const items: MenuItemConstructorOptions[] = [];
+  const items: MenuItemConstructorOptions[] = [{ label: versionLabel(buildInfo), enabled: false }];
+  const upd: UpdateStatus = updater?.status() ?? { state: "idle" };
+  if (upd.state === "available") items.push({ label: "Update available: open Master Chief to install", click: () => showWindow() });
+  items.push({ type: "separator" });
   if (hotkeyNotice) items.push({ label: hotkeyNotice, enabled: false }, { type: "separator" });
   items.push(
     { label: win?.isVisible() ? "Hide Master Chief" : "Show Master Chief", click: () => toggleWindow() },
@@ -498,6 +558,10 @@ function registerIpc(): void {
   handle("chief:sites-approve", (host) =>
     approveSite(host, (options) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)), runtime));
   handle("chief:sites-revoke", (host) => runtime.sitesRevoke(host));
+  handle("chief:build-info", () => buildInfo);
+  handle("chief:update-status", () => updater?.status() ?? { state: "idle" });
+  handle("chief:update-check", () => (updater ? updater.check(true) : { state: "idle" }));
+  handle("chief:update-install", () => installUpdate());
   handle("chief:config-get", () => runtime.configGet());
   handle("chief:config-set", (key, value) => runtime.configSet(key, value));
   handle("chief:status", async () => {

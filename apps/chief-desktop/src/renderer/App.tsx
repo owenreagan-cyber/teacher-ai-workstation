@@ -9,6 +9,7 @@ import { errorMessage, statusDot } from "./messages";
 import { Rail } from "./Rail";
 import { SettingsPage } from "./Settings";
 import { ModeSwitch, ThemePanel } from "./ThemePanel";
+import { UpdateBanner, useUpdates, VersionChip } from "./Updates";
 import { useTheme } from "./useTheme";
 import { AgentsPage, type HomeState, MacPage, TodayPage } from "./Today";
 
@@ -43,6 +44,7 @@ export function App() {
   const [now, setNow] = useState(() => new Date());
   const [themeOpen, setThemeOpen] = useState(false);
   const theme = useTheme(window.chief);
+  const updates = useUpdates(window.chief);
   // Both ways of closing the panel (its button and the header Theme button) undo a live preview.
   const closeTheme = () => {
     theme.undo();
@@ -310,6 +312,7 @@ export function App() {
       <Rail collapsed={collapsed} active={activePage} dot={dot} stopped={stopped} onPage={goTo} onKillSwitch={() => void toggleKillSwitch()} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="drag relative flex min-h-[56px] shrink-0 items-center justify-end gap-2 px-4">
+          <VersionChip info={updates.info} />
           <ModeSwitch mode={theme.preview?.theme.mode ?? theme.state.active?.mode ?? null} onMode={theme.setMode} />
           <button
             type="button"
@@ -334,6 +337,7 @@ export function App() {
             />
           )}
         </header>
+        <UpdateBanner state={updates} />
         <div className="flex min-h-0 flex-1">
           <main className="min-w-0 flex-1 overflow-y-auto">{content}</main>
           {mode === "split" && <aside className="w-[400px] shrink-0 border-l border-line bg-bg">{chat}</aside>}

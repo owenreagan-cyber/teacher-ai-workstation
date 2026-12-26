@@ -139,6 +139,10 @@ export interface ChiefBridge {
   retryTask(taskId: string): Promise<import("./cosd.js").TaskDetailResult>;
   taskHistory(taskId: string): Promise<import("./cosd.js").TaskHistoryResult>;
   queueSnapshot(): Promise<import("./cosd.js").QueueResult>;
+  buildInfo(): Promise<import("./buildinfo.js").BuildInfo>;
+  updateStatus(): Promise<import("./update.js").UpdateStatus>;
+  updateCheck(): Promise<import("./update.js").UpdateStatus>;
+  updateInstall(): Promise<import("./update.js").UpdateInstallResult>;
   zipLookup(zip: string): Promise<import("./zip.js").ZipLookupResult>;
   devScanLast(): Promise<import("./devwork.js").DevWork | null>;
   devScanRoots(): Promise<import("./devscan.js").DevScanRootsResult>;

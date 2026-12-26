@@ -4,11 +4,11 @@
 // launchers resolve Python explicitly (CHIEF_PYTHON -> ~/.chief-runtime/python
 // -> python3.12 -> Homebrew) and import from their own directory, never from
 // the development checkout.
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { copyTree, treeHash } from "./stage-lib.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "..");
@@ -44,31 +44,8 @@ fi
 exec "\${py}" -B -s -E -P -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from ${module} import main; raise SystemExit(main(sys.argv[1:]))' "\${here}/py" "$@"
 `;
 
-function copyTree(from, to) {
-  fs.cpSync(from, to, {
-    recursive: true,
-    filter: (src) => !src.includes("__pycache__") && !src.endsWith(".pyc"),
-  });
-}
-
-function treeHash(root) {
-  const files = [];
-  const walk = (dir) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else files.push(full);
-    }
-  };
-  walk(root);
-  const hash = createHash("sha256");
-  for (const file of files) {
-    hash.update(path.relative(root, file).split(path.sep).join("/"));
-    hash.update("\0");
-    hash.update(fs.readFileSync(file));
-    hash.update("\0");
-  }
-  return { digest: hash.digest("hex"), files: files.length };
+function reportLinks(links) {
+  for (const link of links) console.warn(`stage-runtime: left out a link (the runtime holds plain files only): ${path.relative(repoRoot, link)}`);
 }
 
 function git(args) {
@@ -83,8 +60,8 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 fs.mkdirSync(path.join(outDir, "py"), { recursive: true });
-copyTree(path.join(repoRoot, "cos"), path.join(outDir, "py", "cos"));
-copyTree(path.join(repoRoot, "cosd"), path.join(outDir, "py", "cosd"));
+reportLinks(copyTree(path.join(repoRoot, "cos"), path.join(outDir, "py", "cos")));
+reportLinks(copyTree(path.join(repoRoot, "cosd"), path.join(outDir, "py", "cosd")));
 
 fs.writeFileSync(path.join(outDir, "cos"), LAUNCHER("cos.cli"), { mode: 0o755 });
 fs.writeFileSync(path.join(outDir, "cosd"), LAUNCHER("cosd.cli"), { mode: 0o755 });

@@ -52,3 +52,11 @@ test("the Settings page leaves the Updates section out when the bridge has no up
   const html = renderToStaticMarkup(h(SettingsPage, { windowState: null, onWindowState: () => undefined, bridge }));
   assert.doesNotMatch(html, /settings-updates/);
 });
+
+test("the Settings page shows the Updates section, with the build, when the bridge has the update functions", () => {
+  const bridge = { configGet: noop, configSet: noop, setProtection: noop, buildInfo: async () => info, updateStatus: async () => ({ state: "idle" }), updateCheck: async () => ({ state: "idle" }), updateInstall: async () => ({ ok: true }) };
+  const html = renderToStaticMarkup(h(SettingsPage, { windowState: null, onWindowState: () => undefined, bridge }));
+  assert.match(html, /id="settings-updates"/);
+  assert.match(html, />Updates</);
+  assert.match(html, /Check for updates/);
+});

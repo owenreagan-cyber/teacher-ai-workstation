@@ -52,12 +52,14 @@ for (const file of [...walk("src/main", [".ts"]), ...walk("src/preload", [".ts"]
 }
 {
   const net = read("src/main/update-net.ts");
-  check("update-net is pinned to one GitHub project", net.includes('"https://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/"') && /startsWith\(PINNED_PREFIX\)/.test(net));
+  check("update-net is pinned to one GitHub project", net.includes('"https://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/"') && /if \(!isPinnedUrl\(url\)\) return Promise\.reject/.test(net));
   check("update-net follows no redirects and sends no credentials", /redirect:\s*"error"/.test(net) && /credentials:\s*"omit"/.test(net) && /method:\s*"GET"/.test(net));
   check("update-net has exactly one fetch(", (net.match(/\bfetch\s*\(/g) ?? []).length === 1);
   const launch = read("src/main/update-launch.ts");
   check("update-launch runs only /bin/bash, detached, with no shell option", /spawn\("\/bin\/bash"/.test(launch) && /detached:\s*true/.test(launch) && !/shell\s*:/.test(launch));
   check("update-launch has exactly one spawn(", (launch.match(/\bspawn\s*\(/g) ?? []).length === 1);
+  check("update-launch uses a clean environment and no other process API", /env:\s*cleanEnv\(\)/.test(launch) && !/spawnSync|execSync|execFile|\bexec\s*\(|\bfork\s*\(|process\.env/.test(launch));
+  check("update-net parses the URL before allowing it", /isPinnedUrl/.test(net) && /new URL\(/.test(net));
 }
 for (const file of walk("src/main", [".ts"])) {
   if (cosdNetOk(file)) continue;

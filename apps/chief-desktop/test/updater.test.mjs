@@ -5,7 +5,7 @@ import { test } from "node:test";
 const require = createRequire(import.meta.url);
 const { parseBuildInfo, versionLabel, spokenVersion, shortCommit } = require("../out/shared/buildinfo.js");
 const { compareUrl, interpretCompare, changeTitle, updateSummary, locateProject } = require("../out/shared/update.js");
-const { UpdateChecker, startInstall, versionFromContents, UPDATE_SCRIPT, MIN_MANUAL_GAP_MS, FRESH_FOR_INSTALL_MS } = require("../out/main/updater.js");
+const { UpdateChecker, startInstall, versionFromContents, UPDATE_SCRIPT, MIN_MANUAL_GAP_MS, FRESH_FOR_INSTALL_MS, isOwnOrigin, cleanEnv, CHECK_EVERY_MS } = require("../out/main/updater.js");
 
 const SHA = "060cd59" + "a".repeat(33);
 const manifest = { app: { version: "0.5.0" }, source: { commit: SHA, branch: "main", dirty: false }, built_at: "2026-12-25T20:00:00Z" };
@@ -30,7 +30,7 @@ test("a build made from an edited folder says so; a source run says dev; a damag
 
 // ------------------------------------------------------------------ parsing GitHub's answers
 test("compareUrl only accepts a full lowercase hex commit", () => {
-  assert.match(compareUrl(SHA), /^https:\/\/api\.github\.com\/repos\/owenreagan-cyber\/teacher-ai-workstation\/compare\/[0-9a-f]{40}\.\.\.main/);
+  assert.equal(compareUrl(SHA), `https://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/compare/${SHA}...main?per_page=100`);
   for (const bad of [null, "", "main", "060CD59" + "A".repeat(33), `${SHA}/../x`, SHA.slice(0, 39), `${SHA}?x=1`]) {
     assert.equal(compareUrl(bad), null, String(bad));
   }
@@ -60,9 +60,11 @@ test("ahead means an update: counts pull requests, lists the newest first, drops
   assert.equal(updateSummary(s), "Update available: MC v0.6.0 (3 changes).");
 });
 
-test("identical or behind is current; diverged and odd answers are unknown, never current", () => {
+test("identical is current; behind, diverged and odd answers are unknown, never current", () => {
   assert.equal(interpretCompare({ status: "identical" }, 1).state, "current");
-  assert.equal(interpretCompare({ status: "behind", behind_by: 2 }, 1).state, "current");
+  const behind = interpretCompare({ status: "behind", behind_by: 2 }, 1);
+  assert.equal(behind.state, "unknown", "a build newer than main is not 'up to date'");
+  assert.match(behind.reason, /newer than main/);
   assert.equal(interpretCompare({ status: "diverged" }, 1).state, "unknown");
   for (const odd of [null, {}, { status: "ahead" }, { status: "ahead", ahead_by: -1 }, { status: "ahead", ahead_by: "9" }, { status: "wat" }, []]) {
     assert.equal(interpretCompare(odd, 1).state, "unknown", JSON.stringify(odd));
@@ -104,13 +106,16 @@ test("a check finds an update, reads the new version, and sends only two fixed G
 });
 
 test("a failed version lookup does not hide the update", async () => {
+  const calls = [];
   const c = new UpdateChecker({
     info,
-    fetcher: fakeFetch({ "/compare/": [200, { status: "ahead", ahead_by: 1, commits: [merge(9, "nine")] }], "/contents/": [500, "boom"] }),
+    fetcher: fakeFetch({ "/compare/": [200, { status: "ahead", ahead_by: 1, commits: [merge(9, "nine")] }], "/contents/": [500, "boom"] }, calls),
   });
   const s = await c.check();
   assert.equal(s.state, "available");
   assert.equal(s.latestVersion, null);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.some((u) => u.includes("/contents/")), "the version lookup was attempted");
 });
 
 test("a build with no recorded commit is unknown and makes no request", async () => {
@@ -130,19 +135,23 @@ test("404 means the commit is not on GitHub: unknown. Rate limiting and network 
 
 test("a failed re-check keeps a known available update visible", async () => {
   let fail = false;
+  let attempts = 0;
   let t = 0;
   const c = new UpdateChecker({
     info,
     now: () => t,
     fetcher: async (url) => {
+      attempts += 1;
       if (fail) throw new Error("offline");
       return fakeFetch({ "/compare/": [200, { status: "ahead", ahead_by: 1, commits: [merge(1, "one")] }], "/contents/": [200, pkgAnswer] })(url);
     },
   });
   assert.equal((await c.check()).state, "available");
   fail = true;
-  t += 3_600_000;
+  const before = attempts;
+  t += CHECK_EVERY_MS;
   assert.equal((await c.check()).state, "available");
+  assert.ok(attempts > before, "the second check really went to the network and failed");
 });
 
 test("concurrent checks share one request, and manual checks are spaced out", async () => {
@@ -191,14 +200,20 @@ const EXE = "/Users/owen/P/taw/apps/chief-desktop/release/mac-arm64/Master Chief
 const avail = { state: "available", checkedAt: 1, count: 1, latestVersion: "0.6.0", changes: [] };
 function deps(over = {}) {
   const launched = [];
+  const gitRepos = new Set();
+  const readPaths = [];
   const answers = {
     "remote get-url origin": "https://github.com/owenreagan-cyber/teacher-ai-workstation.git",
     "rev-parse --abbrev-ref HEAD": "main",
     "status --porcelain --untracked-files=no": "",
     "rev-parse HEAD": SHA,
+    ...(over.answers ?? {}),
   };
+  delete over.answers;
   return {
     launched,
+    gitRepos,
+    readPaths,
     d: {
       info,
       status: avail,
@@ -207,21 +222,29 @@ function deps(over = {}) {
       pid: 4242,
       scriptDir: "/tmp/x",
       logFile: "/tmp/x/log",
-      git: async (_repo, args) => {
+      git: async (repo, args) => {
+        gitRepos.add(repo);
         const key = args.join(" ");
         if (!(key in answers)) throw new Error("unexpected git " + key);
         return answers[key];
       },
-      readText: () => JSON.stringify({ name: "chief-desktop" }),
-      launch: (script, args) => launched.push({ script, args }),
+      readText: (file) => {
+        readPaths.push(file);
+        return JSON.stringify({ name: "chief-desktop" });
+      },
+      launch: async (script, args) => {
+        launched.push({ script, args });
+      },
       ...over,
     },
   };
 }
 
 test("install starts the fixed script with the pid, project, app and log", async () => {
-  const { d, launched } = deps();
+  const { d, launched, gitRepos, readPaths } = deps();
   assert.deepEqual(await startInstall(d), { ok: true });
+  assert.deepEqual([...gitRepos], ["/Users/owen/P/taw"], "every git check ran in the project folder");
+  assert.deepEqual(readPaths, ["/Users/owen/P/taw/apps/chief-desktop/package.json"]);
   assert.equal(launched.length, 1);
   assert.equal(launched[0].script, UPDATE_SCRIPT);
   assert.deepEqual(launched[0].args, ["4242", "/Users/owen/P/taw", "/Users/owen/P/taw/apps/chief-desktop/release/mac-arm64/Master Chief.app", "/tmp/x/log"]);
@@ -234,6 +257,10 @@ for (const [name, over, fragment] of [
   ["a copy built elsewhere", { exePath: "/Applications/Master Chief.app/Contents/MacOS/Master Chief" }, "not built inside"],
   ["a different project folder", { readText: () => JSON.stringify({ name: "other" }) }, "not found"],
   ["an unreadable project folder", { git: async () => { throw new Error("x"); } }, "Could not read"],
+  ["a missing package.json", { readText: () => null }, "not found"],
+  ["a damaged package.json", { readText: () => "{not json" }, "not found"],
+  ["a start that fails", { launch: async () => { throw new Error("spawn failed"); } }, "Could not start"],
+  ["a stale check, exactly at the limit plus one", { statusAgeMs: FRESH_FOR_INSTALL_MS + 1 }, "out of date"],
 ]) {
   test(`install is refused for ${name}, and nothing is launched`, async () => {
     const { d, launched } = deps(over);
@@ -268,24 +295,47 @@ test("install is refused when the folder points at another GitHub project, is on
 
 test("the update script is fixed text with no interpolated values", () => {
   assert.ok(UPDATE_SCRIPT.startsWith("#!/bin/bash"));
-  assert.ok(!UPDATE_SCRIPT.includes("${"+"REPO") || UPDATE_SCRIPT.includes('"$REPO"'));
   assert.ok(UPDATE_SCRIPT.includes("--ff-only"));
-  assert.ok(!/reset --hard|clean -|push|rm -rf|curl|wget/.test(UPDATE_SCRIPT));
+  assert.ok(!/reset --hard|clean -|push|curl|wget|sudo|eval /.test(UPDATE_SCRIPT));
 });
 
 // ------------------------------------------------------------------ the network is pinned
 test("the update fetcher refuses every URL except the one GitHub project's API, without touching the network", async () => {
-  const { pinnedFetcher, PINNED_PREFIX } = require("../out/main/update-net.js");
+  const { pinnedFetcher, PINNED_PREFIX, isPinnedUrl } = require("../out/main/update-net.js");
+  assert.equal(PINNED_PREFIX, "https://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/");
   const signal = new AbortController().signal;
-  for (const bad of [
-    "https://example.com/",
-    "http://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/compare/x",
-    "https://api.github.com/repos/evil/teacher-ai-workstation/compare/x",
-    "https://api.github.com.evil.com/repos/owenreagan-cyber/teacher-ai-workstation/x",
-    "https://api.github.com/user",
-    "file:///etc/passwd",
-  ]) {
-    await assert.rejects(() => pinnedFetcher(bad, { signal, headers: {} }), /blocked/, bad);
+  const realFetch = globalThis.fetch;
+  let touched = 0;
+  globalThis.fetch = async () => { touched += 1; return { ok: true, status: 200, text: async () => "{}" }; };
+  try {
+    for (const bad of [
+      "https://example.com/",
+      "http://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/compare/x",
+      "https://api.github.com/repos/evil/teacher-ai-workstation/compare/x",
+      "https://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation-evil/x",
+      "https://api.github.com.evil.com/repos/owenreagan-cyber/teacher-ai-workstation/x",
+      "https://api.github.com/user",
+      "https://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/../../../evil/x",
+      "https://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/%2e%2e/%2e%2e/evil/x",
+      "https://user:pw@api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/x",
+      "file:///etc/passwd",
+      "not a url",
+    ]) {
+      assert.equal(isPinnedUrl(bad), false, bad);
+      await assert.rejects(() => pinnedFetcher(bad, { signal, headers: {} }), /blocked/, bad);
+    }
+    assert.equal(touched, 0, "nothing was fetched for any refused URL");
+
+    let seen = null;
+    globalThis.fetch = async (url, init) => { seen = { url, init }; return { ok: true, status: 200, text: async () => "{}" }; };
+    const good = PINNED_PREFIX + "compare/" + SHA + "...main";
+    await pinnedFetcher(good, { signal, headers: { Accept: "a", "User-Agent": "u", "X-GitHub-Api-Version": "v", Authorization: "Bearer secret", Cookie: "c" } });
+    assert.equal(seen.url, good);
+    assert.equal(seen.init.method, "GET");
+    assert.equal(seen.init.redirect, "error");
+    assert.equal(seen.init.credentials, "omit");
+    assert.deepEqual(Object.keys(seen.init.headers).sort(), ["Accept", "User-Agent", "X-GitHub-Api-Version"], "no Authorization or Cookie is ever forwarded");
+  } finally {
+    globalThis.fetch = realFetch;
   }
-  assert.ok(PINNED_PREFIX.startsWith("https://api.github.com/repos/owenreagan-cyber/"));
 });

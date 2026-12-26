@@ -6,7 +6,31 @@ import type { FetchResponse, Fetcher } from "./updater.js";
 
 export const PINNED_PREFIX = "https://api.github.com/repos/owenreagan-cyber/teacher-ai-workstation/";
 
+/** True only for an https api.github.com URL under the one project, after the URL has been parsed
+ *  (so "..", encoded dots and userinfo tricks cannot reach another path or host). */
+export function isPinnedUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  const pinned = new URL(PINNED_PREFIX);
+  return (
+    parsed.protocol === "https:" &&
+    parsed.host === pinned.host &&
+    parsed.username === "" &&
+    parsed.password === "" &&
+    parsed.pathname.startsWith(pinned.pathname)
+  );
+}
+
 export const pinnedFetcher: Fetcher = (url, init) => {
-  if (!url.startsWith(PINNED_PREFIX)) return Promise.reject(new Error("blocked: not the update source"));
-  return fetch(url, { method: "GET", signal: init.signal, headers: init.headers, redirect: "error", credentials: "omit" }) as Promise<FetchResponse>;
+  if (!isPinnedUrl(url)) return Promise.reject(new Error("blocked: not the update source"));
+  const safe: Record<string, string> = {};
+  for (const key of ["Accept", "User-Agent", "X-GitHub-Api-Version"]) {
+    const v = init.headers[key];
+    if (typeof v === "string") safe[key] = v;
+  }
+  return fetch(url, { method: "GET", signal: init.signal, headers: safe, redirect: "error", credentials: "omit" }) as Promise<FetchResponse>;
 };

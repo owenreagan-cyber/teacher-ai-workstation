@@ -54,7 +54,10 @@ function isMerge(message: unknown): boolean {
 export function interpretCompare(json: unknown, now: number, latestVersion: string | null = null): UpdateStatus {
   const data = obj(json);
   const status = data.status;
-  if (status === "identical" || status === "behind") return { state: "current", checkedAt: now };
+  if (status === "identical") return { state: "current", checkedAt: now };
+  if (status === "behind") {
+    return { state: "unknown", checkedAt: now, reason: "This build is newer than main (it was built from a change that is not merged), so there is nothing to install." };
+  }
   if (status === "diverged") {
     return { state: "unknown", checkedAt: now, reason: "This build has changes that are not on main, so I can't tell if it is behind." };
   }

@@ -26,6 +26,19 @@ import {
 
 const execFileP = promisify(execFile);
 
+/**
+ * The only environment the update script and the git checks get: no API keys, tokens or GIT_* overrides
+ * from whatever shell started the app. The script's login shell loads Owen's own PATH and signing setup.
+ */
+export function cleanEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const out: Record<string, string> = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin", GIT_TERMINAL_PROMPT: "0" };
+  for (const key of ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL"]) {
+    const v = source[key];
+    if (typeof v === "string" && v !== "") out[key] = v;
+  }
+  return out;
+}
+
 export const CHECK_EVERY_MS = 60 * 60 * 1000;
 export const FIRST_CHECK_DELAY_MS = 30 * 1000;
 export const MIN_MANUAL_GAP_MS = 30 * 1000;
@@ -116,22 +129,25 @@ export class UpdateChecker {
     return this.inflight;
   }
 
+  /** Record a result, unless an install has started in the meantime: "installing" is never overwritten. */
+  private settle(status: UpdateStatus): UpdateStatus {
+    if (this.current.state !== "installing") this.current = status;
+    return this.current;
+  }
+
   private async run(previous: UpdateStatus): Promise<UpdateStatus> {
     const t = this.now();
     const url = compareUrl(this.deps.info.commit);
     if (url === null) {
-      this.current = { state: "unknown", checkedAt: t, reason: "This copy does not record which commit it was built from, so I can't tell if it is behind." };
-      return this.current;
+      return this.settle({ state: "unknown", checkedAt: t, reason: "This copy does not record which commit it was built from, so I can't tell if it is behind." });
     }
     try {
       const compare = await getJson(this.deps.fetcher, url);
       if (compare.status === 404) {
-        this.current = { state: "unknown", checkedAt: t, reason: "This build is from a commit that is not on GitHub, so I can't tell if it is behind." };
-        return this.current;
+        return this.settle({ state: "unknown", checkedAt: t, reason: "This build is from a commit that is not on GitHub, so I can't tell if it is behind." });
       }
       if (compare.status !== 200) {
-        this.current = this.failed(previous, t, compare.status === 403 || compare.status === 429 ? "GitHub is limiting requests right now. I'll try again later." : "Could not check for updates.");
-        return this.current;
+        return this.settle(this.failed(previous, t, compare.status === 403 || compare.status === 429 ? "GitHub is limiting requests right now. I'll try again later." : "Could not check for updates."));
       }
       let latestVersion: string | null = null;
       const interim = interpretCompare(compare.json, t);
@@ -142,14 +158,12 @@ export class UpdateChecker {
         } catch {
           latestVersion = null; // the version number is a nicety; the update itself does not depend on it
         }
-        this.current = interpretCompare(compare.json, t, latestVersion);
-      } else {
-        this.current = interim;
+        return this.settle(interpretCompare(compare.json, t, latestVersion));
       }
+      return this.settle(interim);
     } catch {
-      this.current = this.failed(previous, t, "Could not reach GitHub to check for updates.");
+      return this.settle(this.failed(previous, t, "Could not reach GitHub to check for updates."));
     }
-    return this.current;
   }
 
   /** A failed check never erases a good earlier answer: an "available" update stays visible. */
@@ -181,17 +195,34 @@ export const UPDATE_SCRIPT = `#!/bin/bash
 # Master Chief self-update. Written by the app; runs after the app has quit.
 set -u
 PID="$1"; REPO="$2"; APP="$3"; LOG="$4"
-mkdir -p "$(dirname "$LOG")"
+mkdir -p "$(dirname "$LOG")" 2>/dev/null
+if ! : >>"$LOG" 2>/dev/null; then LOG=/dev/null; fi
 exec >>"$LOG" 2>&1
 echo
 echo "== Master Chief update $(date '+%Y-%m-%d %H:%M:%S')"
-note() { osascript -e "display notification \\"$1\\" with title \\"Master Chief\\"" >/dev/null 2>&1 || true; }
+note() {
+  osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Master Chief"' -e 'end run' "$1" >/dev/null 2>&1 || true
+}
+BACKUP="$APP.previous"
+MOVED=0
+restore() {
+  if [ "$MOVED" = "1" ]; then
+    rm -rf "$APP.failed"
+    if [ -e "$APP" ]; then mv "$APP" "$APP.failed"; fi
+    if mv "$BACKUP" "$APP"; then MOVED=0; fi
+  fi
+}
 fail() {
   echo "FAILED: $1"
+  restore
   note "Update did not finish: $1 See ~/Library/Logs/Master Chief/update.log"
   if [ -d "$APP" ]; then open "$APP" || true; fi
   exit 1
 }
+case "$APP" in
+  */apps/chief-desktop/release/mac-arm64/Master\\ Chief.app) ;;
+  *) fail "the app is not in the expected place." ;;
+esac
 i=0
 while kill -0 "$PID" 2>/dev/null; do
   i=$((i + 1))
@@ -200,7 +231,7 @@ while kill -0 "$PID" 2>/dev/null; do
 done
 cd "$REPO" || fail "the project folder was not found."
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-if [ "$BRANCH" != "main" ]; then fail "the project folder is on branch $BRANCH, not main."; fi
+if [ "$BRANCH" != "main" ]; then fail "the project folder is not on main."; fi
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then fail "the project folder has unsaved changes."; fi
 OLD="$(git rev-parse HEAD)"
 git fetch origin main || fail "could not reach GitHub."
@@ -214,12 +245,23 @@ if ! git diff --quiet "$OLD" "$NEW" -- apps/chief-desktop/package-lock.json; the
   echo "dependencies changed: npm ci"
   "$SH" -lic 'cd "$APPDIR" && npm ci' || fail "installing dependencies failed."
 fi
+rm -rf "$BACKUP" "$APP.failed"
+if [ -d "$APP" ]; then
+  if mv "$APP" "$BACKUP"; then MOVED=1; else fail "could not set the old app aside."; fi
+fi
 "$SH" -lic 'cd "$APPDIR" && npm run package' || fail "the build failed."
 if [ ! -d "$APP" ]; then fail "the new app was not built."; fi
+if [ "$MOVED" = "1" ]; then rm -rf "$BACKUP"; MOVED=0; fi
 note "Updated. Reopening Master Chief."
 open "$APP"
 echo "done"
 `;
+
+/** Exactly this project on github.com, over https or ssh, with no embedded credentials. */
+export function isOwnOrigin(origin: string): boolean {
+  const repo = UPDATE_REPO.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^(https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)${repo}(\\.git)?/?$`).test(origin);
+}
 
 export type InstallDeps = {
   info: BuildInfo;
@@ -232,8 +274,8 @@ export type InstallDeps = {
   /** Runs git (no shell) and returns trimmed stdout; throws on failure. */
   git: (repo: string, args: string[]) => Promise<string>;
   readText: (file: string) => string | null;
-  /** Writes the script (mode 0700), starts it detached, returns once started. */
-  launch: (script: string, args: string[]) => void;
+  /** Writes the script (mode 0700), starts it detached, resolves once it has really started (rejects if it could not). */
+  launch: (script: string, args: string[]) => Promise<void>;
 };
 
 /** Everything that can be checked before the app quits is checked here, so errors show in the window. */
@@ -255,7 +297,7 @@ export async function startInstall(deps: InstallDeps): Promise<UpdateInstallResu
   if (pkgName !== "chief-desktop") return { ok: false, error: "The project folder was not found where this app was built." };
   try {
     const origin = await deps.git(where.repoRoot, ["remote", "get-url", "origin"]);
-    if (!new RegExp(`${UPDATE_REPO.replace("/", "\\/")}(\\.git)?$`).test(origin)) {
+    if (!isOwnOrigin(origin)) {
       return { ok: false, error: "The project folder points at a different GitHub project, so I won't update from it." };
     }
     const branch = await deps.git(where.repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -268,7 +310,7 @@ export async function startInstall(deps: InstallDeps): Promise<UpdateInstallResu
     return { ok: false, error: "Could not read the project folder, so I did not start the update." };
   }
   try {
-    deps.launch(UPDATE_SCRIPT, [String(deps.pid), where.repoRoot, where.appBundle, deps.logFile]);
+    await deps.launch(UPDATE_SCRIPT, [String(deps.pid), where.repoRoot, where.appBundle, deps.logFile]);
   } catch {
     return { ok: false, error: "Could not start the update." };
   }
@@ -277,7 +319,7 @@ export async function startInstall(deps: InstallDeps): Promise<UpdateInstallResu
 
 /** Real dependencies for the app. */
 export const realGit = async (repo: string, args: string[]): Promise<string> => {
-  const { stdout } = await execFileP("git", ["-C", repo, ...args], { timeout: 15_000, maxBuffer: 1_000_000 });
+  const { stdout } = await execFileP("git", ["-C", repo, ...args], { timeout: 15_000, maxBuffer: 1_000_000, env: cleanEnv() });
   return stdout.trim();
 };
 

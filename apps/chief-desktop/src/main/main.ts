@@ -168,7 +168,8 @@ function loadBuildInfo(): BuildInfo {
 }
 
 async function installUpdate(): Promise<UpdateInstallResult> {
-  if (updater === null || installing) return { ok: false, error: "An update is already starting." };
+  if (updater === null) return { ok: false, error: "Updates are not ready yet. Try again in a moment." };
+  if (installing) return { ok: false, error: "An update is already starting." };
   installing = true;
   try {
     const status = updater.status();

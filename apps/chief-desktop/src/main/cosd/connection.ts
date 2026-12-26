@@ -68,7 +68,10 @@ export class CosdConnectionManager {
       this.setState("DISCONNECTED", "daemon client disabled", null);
       return this.snapshot();
     }
-    this.setState(this.state === "CONNECTED" ? "RECOVERING" : "CONNECTING", null, null);
+    // A routine poll while connected must not flash "Connecting": stay CONNECTED
+    // until a check actually fails. Only a first connect shows CONNECTING.
+    const wasConnected = this.state === "CONNECTED";
+    if (!wasConnected) this.setState("CONNECTING", null, null);
     try {
       const ep = await this.client.discover();
       if (!ep) {

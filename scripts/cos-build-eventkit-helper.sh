@@ -35,6 +35,18 @@ codesign --force --sign "${identity}" --identifier "${bundle_id}" "${app}"
 codesign --verify --strict --verbose=1 "${app}"
 
 echo "Built: ${app}"
+
+# Also install a copy under the state folder, where the packaged Master Chief app looks for it (its own bundle
+# never holds the helper). COS_STATE_DIR moves it, the same as for cos itself. The macOS grant follows the
+# bundle id and signature, not the folder, so this does not ask again.
+state="${COS_STATE_DIR:-${HOME}/Library/Application Support/ChiefOfStaff}"
+installed="${state}/helpers/ChiefOfStaffEventKitReader.app"
+mkdir -p "${state}/helpers"
+chmod 700 "${state}" "${state}/helpers"
+rm -rf "${installed}"
+cp -R "${app}" "${installed}"
+codesign --verify --strict "${installed}"
+echo "Installed: ${installed}"
 codesign --display --verbose=2 "${app}" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Signature|CDHash)=' || true
 codesign --display --requirements - "${app}" 2>&1 | grep -E 'designated' || true
 if [[ "${identity}" == "-" ]]; then

@@ -250,6 +250,29 @@ class EventKitToolTests(StateDirTest):
         self.assertNotIn(str(self.app / "Contents" / "MacOS" / "eventkit-reader"), argv)
         self.assertEqual(sorted((self.state / "eventkit").iterdir()), [], "temp output removed")
 
+    def test_packaged_app_uses_the_copy_the_build_script_installs(self):
+        # The packaged app's bundle never holds the helper; the build script installs a copy under the state folder.
+        installed = self.state / "helpers"
+        fake_helper_app(installed)
+        runner = FakeOpenRunner({("events", "--days", "1"): fixture("eventkit-events.json")})
+        ctx = make_ctx(self.config(), run=runner)  # no explicit eventkit_app, like the real app
+        self.assertEqual(calendar.helper_app(ctx), installed / "ChiefOfStaffEventKitReader.app")
+        self.assertEqual(calendar.today(ctx, {})["count"], 3)
+        argv = runner.calls[0]
+        self.assertEqual(argv[argv.index("--args") - 1], str(installed / "ChiefOfStaffEventKitReader.app"))
+
+    def test_falls_back_to_the_project_build_and_an_explicit_app_wins(self):
+        ctx = make_ctx(self.config(), run=FakeOpenRunner({}))
+        self.assertEqual(calendar.helper_app(ctx), calendar.DEFAULT_APP)  # nothing installed yet
+        fake_helper_app(self.state / "helpers")
+        self.assertEqual(calendar.helper_app(make_ctx(self.config(), eventkit_app=self.app)), self.app)
+
+    def test_nothing_installed_says_how_to_set_it_up(self):
+        ctx = make_ctx(self.config(), run=FakeOpenRunner({}))
+        out = calendar.today(ctx, {})
+        self.assertIn("cos-build-eventkit-helper.sh", out["error"])
+        self.assertEqual(ctx.run.calls if hasattr(ctx.run, "calls") else [], [], "nothing is launched when it is not set up")
+
     def test_every_launch_disables_prompting(self):
         table = {("events", "--days", "1"): fixture("eventkit-events.json"),
                  ("reminders", "--due-within-days", "1"): fixture("eventkit-reminders.json")}

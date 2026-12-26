@@ -132,7 +132,8 @@ check("site approval handler goes through approveSite with the native dialog",
 const ownerConfirmTs = read("src/main/owner-confirm.ts");
 // A destroyed window throws on any call ("Object has been destroyed"); macOS can activate the app mid-quit.
 check("main.ts reaches its window only through liveWindow()",
-  !/\bwin\?\./.test(mainTs) && !/if \(!win\)\s*return;\s*\n\s*if \(win\./.test(mainTs) && !/\bwin !== null\b/.test(mainTs) && !/\bwin \?/.test(mainTs));
+  !/\bwin\?\./.test(mainTs) && !/if \(!win\)\s*return;\s*\n\s*if \(win\./.test(mainTs) && !/\bwin !== null\b/.test(mainTs) && !/\bwin \?/.test(mainTs) &&
+  !/\bwin\.(show|hide|focus|restore|isVisible|isMinimized|isFocused|getBounds|setBounds)\(/.test(mainTs));
 check("the main window reference is cleared when it closes, and only if it is still the same window", /created\.on\("closed", \(\) => \{\s*\n\s*if \(win === created\) win = null;/.test(mainTs));
 check("liveWindow() refuses a destroyed window", /function liveWindow\(\)[^{]*\{\s*\n\s*return win && !win\.isDestroyed\(\) \? win : null;/.test(mainTs));
 check("an activate during quit never touches the window", /function showWindow\(\): void \{\s*\n\s*const w = liveWindow\(\);\s*\n\s*if \(!w \|\| quitting\) return;/.test(mainTs));

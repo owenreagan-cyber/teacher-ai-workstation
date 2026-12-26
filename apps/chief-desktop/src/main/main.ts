@@ -343,8 +343,9 @@ function createWindow(showWhenReady: boolean): void {
 }
 
 function rememberWindow(): void {
-  if (!win || win.isDestroyed()) return;
-  const b = win.getBounds();
+  const w = liveWindow();
+  if (!w) return;
+  const b = w.getBounds();
   saved = { x: b.x, y: b.y, width: b.width, height: b.height, pinned: windowState.pinned, protected: windowState.protected };
   saveWindowState(stateFile(), saved);
 }
@@ -394,7 +395,7 @@ async function home(cached: boolean): Promise<HomeResult> {
 }
 
 function sendEvent(event: ShellEvent): void {
-  if (win && !win.isDestroyed()) win.webContents.send("chief:event", event);
+  liveWindow()?.webContents.send("chief:event", event);
 }
 
 // ----------------------------------------------------------------------------- tray and hotkey
@@ -535,10 +536,11 @@ app.on("window-all-closed", () => {
 
 function trusted(event: IpcMainInvokeEvent, channel: string): boolean {
   const url = event.senderFrame?.url ?? "";
+  const main = liveWindow();
   const urlOk = url.startsWith(APP_URL.replace("index.html", "")) || (devUrl !== null && url.startsWith(new URL(devUrl).origin + "/"));
   return senderAllowed({
     channel,
-    fromMain: liveWindow() !== null && event.sender === liveWindow()?.webContents,
+    fromMain: main !== null && event.sender === main.webContents,
     fromCompanion: companionContents() !== null && event.sender === companionContents(),
     urlOk,
   });

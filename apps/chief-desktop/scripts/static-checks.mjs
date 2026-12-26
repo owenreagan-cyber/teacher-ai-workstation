@@ -133,7 +133,8 @@ const ownerConfirmTs = read("src/main/owner-confirm.ts");
 // A destroyed window throws on any call ("Object has been destroyed"); macOS can activate the app mid-quit.
 check("main.ts reaches its window only through liveWindow()",
   !/\bwin\?\./.test(mainTs) && !/if \(!win\)\s*return;\s*\n\s*if \(win\./.test(mainTs) && !/\bwin !== null\b/.test(mainTs) && !/\bwin \?/.test(mainTs));
-check("the main window reference is cleared when it closes", /created\.on\("closed",[\s\S]*?win = null/.test(mainTs));
+check("the main window reference is cleared when it closes, and only if it is still the same window", /created\.on\("closed", \(\) => \{\s*\n\s*if \(win === created\) win = null;/.test(mainTs));
+check("liveWindow() refuses a destroyed window", /function liveWindow\(\)[^{]*\{\s*\n\s*return win && !win\.isDestroyed\(\) \? win : null;/.test(mainTs));
 check("an activate during quit never touches the window", /function showWindow\(\): void \{\s*\n\s*const w = liveWindow\(\);\s*\n\s*if \(!w \|\| quitting\) return;/.test(mainTs));
 check("only one native message box is wired in main.ts", (mainTs.match(/dialog\.showMessageBox\(/g) ?? []).length === 2);
 check("owner confirmation: Allow is never the default and the wording is fixed in main",

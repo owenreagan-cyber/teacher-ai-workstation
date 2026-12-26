@@ -272,6 +272,14 @@ class EventKitToolTests(StateDirTest):
             installed_exe.unlink()  # a half-removed install falls back instead of launching it
             self.assertEqual(calendar.helper_app(ctx), project_build)
 
+    def test_reminders_use_the_installed_copy_too(self):
+        installed = fake_helper_app(self.state / "helpers")
+        runner = FakeOpenRunner({("reminders", "--due-within-days", "1"): fixture("eventkit-reminders.json")})
+        ctx = make_ctx(self.config(), run=runner)
+        reminders.due(ctx, {})
+        argv = runner.calls[0]
+        self.assertEqual(argv[argv.index("--args") - 1], str(installed))
+
     def test_falls_back_to_the_project_build_and_an_explicit_app_wins(self):
         ctx = make_ctx(self.config(), run=FakeOpenRunner({}))
         self.assertEqual(calendar.helper_app(ctx), calendar.DEFAULT_APP)  # nothing installed yet

@@ -39,14 +39,21 @@ echo "Built: ${app}"
 # Also install a copy under the state folder, where the packaged Master Chief app looks for it (its own bundle
 # never holds the helper). COS_STATE_DIR moves it, the same as for cos itself. The macOS grant follows the
 # bundle id and signature, not the folder, so this does not ask again.
+# Same default and override as cos/config.py (DEFAULT_STATE_DIR and COS_STATE_DIR), so cos finds the copy.
 state="${COS_STATE_DIR:-${HOME}/Library/Application Support/ChiefOfStaff}"
 installed="${state}/helpers/ChiefOfStaffEventKitReader.app"
-case "${state}" in /*) ;; *) echo "COS_STATE_DIR must be an absolute path (got: ${state})" >&2; exit 1 ;; esac
+case "${state}" in
+  /|*..*) echo "COS_STATE_DIR is not a usable folder (got: ${state})" >&2; exit 1 ;;
+  /*) ;;
+  *) echo "COS_STATE_DIR must be an absolute path (got: ${state})" >&2; exit 1 ;;
+esac
 (umask 077; mkdir -p "${state}/helpers")
-# Copy and verify next to the old copy, then swap, so a failed copy never leaves a broken install behind.
+# Copy and verify next to the old copy, then swap. A failed or interrupted copy leaves the old install alone
+# (the staging folder is removed on exit); only the instant between the delete and the rename has no install.
 staging="${state}/helpers/.install.$$"
+trap 'rm -rf "${staging}"' EXIT
 rm -rf "${staging}"
-cp -R "${app}" "${staging}"
+(umask 077; cp -R "${app}" "${staging}")
 if ! codesign --verify --strict "${staging}"; then
   rm -rf "${staging}"
   echo "The copy did not verify; the previous install (if any) was left as it was." >&2

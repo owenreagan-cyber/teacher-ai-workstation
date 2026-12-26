@@ -23,7 +23,7 @@ export class CosdEventStream {
     this.onEvent = onEvent;
     this.lastId = since;
     this.target = `${ep.host}:${ep.port}`;
-    this.req = http.request(
+    const req = http.request(
       {
         host: ep.host,
         port: ep.port,
@@ -33,13 +33,16 @@ export class CosdEventStream {
       },
       (res) => {
         res.setEncoding("utf8");
-        res.on("data", (chunk: string) => this.feed(chunk));
-        res.on("end", () => this.disconnect());
-        res.on("error", () => this.disconnect());
+        res.on("data", (chunk: string) => {
+          if (this.req === req) this.feed(chunk);
+        });
+        res.on("end", () => this.closeIfCurrent(req));
+        res.on("error", () => this.closeIfCurrent(req));
       },
     );
-    this.req.on("error", () => this.disconnect());
-    this.req.end();
+    this.req = req;
+    req.on("error", () => this.closeIfCurrent(req));
+    req.end();
   }
 
   private feed(chunk: string) {
@@ -59,6 +62,11 @@ export class CosdEventStream {
         }
       }
     }
+  }
+
+  /** A late callback from a request that was already replaced must not close the new stream. */
+  private closeIfCurrent(req: ClientRequest): void {
+    if (this.req === req) this.disconnect();
   }
 
   disconnect(): void {

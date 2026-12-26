@@ -29,6 +29,18 @@ test("mergeOpsPrefs ignores things that are not plain objects and never mutates 
   assert.deepEqual(base, DEFAULT_OPS_PREFS);
 });
 
+test("a late error from a replaced request does not close the new stream", async () => {
+  const stream = new CosdEventStream();
+  const ep = { host: "127.0.0.1", port: 1 };
+  stream.connect(ep, "t", () => {});
+  const first = stream.req;
+  stream.connect({ host: "127.0.0.1", port: 2 }, "t", () => {});
+  first.emit("error", new Error("late"));
+  assert.equal(stream.isConnectedTo({ host: "127.0.0.1", port: 2 }), true);
+  stream.disconnect();
+  await new Promise((r) => setTimeout(r, 50));
+});
+
 test("event stream knows when it is already connected to the same daemon", () => {
   const stream = new CosdEventStream();
   const ep = { host: "127.0.0.1", port: 1 };

@@ -12,6 +12,9 @@ from cosd.httputil import BadContentLength, content_length
 
 
 class _Headers(dict):
+    def get_all(self, key):
+        return [v for k, v in self.items() if k.lower() == key.lower()]
+
     def get(self, key, default=None):  # case-insensitive like http.client's message
         for k, v in self.items():
             if k.lower() == key.lower():
@@ -27,6 +30,17 @@ class ContentLengthParsing(unittest.TestCase):
     def test_plain_numbers_pass(self):
         self.assertEqual(content_length(_Headers({"Content-Length": "17"})), 17)
         self.assertEqual(content_length(_Headers({"Content-Length": " 17 "})), 17)
+
+    def test_two_content_length_headers_are_refused(self):
+        class Doubled:
+            def get_all(self, key):
+                return ["0", "50"]
+
+            def get(self, key, default=None):
+                return "0"
+
+        with self.assertRaises(BadContentLength):
+            content_length(Doubled())
 
     def test_bad_values_are_refused(self):
         for bad in ("-1", "abc", "1.5", "+5", "0x10", "1" * 40, "١٢٣"):
@@ -67,8 +81,7 @@ class QueueControlNeedsAdministration(DeviceStateTest):
     def test_unknown_non_get_actions_are_not_plain_reads(self):
         _, issued = self.make_device(device_profile="read_only", display_name="reader2")
         status, _ = self._call(issued.token, "/v1/tasks/" + "a" * 32 + "/mystery")
-        self.assertIn(status, (403, 404))
-        self.assertNotEqual(status, 200)
+        self.assertEqual(status, 403)
 
 
 class BadContentLengthIsRefusedFast(DeviceStateTest):
@@ -94,7 +107,7 @@ class BadContentLengthIsRefusedFast(DeviceStateTest):
             conn.close()
 
     def test_negative_and_garbage_lengths_get_400_not_a_hang(self):
-        for path in ("/v1/ask", "/v1/tasks", "/v1/devices"):
+        for path in ("/v1/ask", "/v1/ask/stream", "/v1/tasks", "/v1/devices"):
             for bad in ("-1", "abc"):
                 self.assertEqual(self._raw(path, bad), 400, f"{path} {bad}")
 

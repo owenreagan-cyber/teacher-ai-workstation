@@ -13,6 +13,10 @@ def content_length(headers, default: int = 0) -> int:
     A negative or non-numeric value is refused: reading a socket with a negative length reads until
     the peer closes, which would hang a handler thread and let a client force unbounded memory use.
     """
+    get_all = getattr(headers, "get_all", None)
+    if get_all is not None and len(get_all("Content-Length") or []) > 1:
+        # Two Content-Length headers can disagree about where the body ends; refuse rather than pick one.
+        raise BadContentLength("duplicate Content-Length")
     raw = headers.get("Content-Length")
     if raw is None or raw == "":
         return default

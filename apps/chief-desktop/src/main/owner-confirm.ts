@@ -3,6 +3,7 @@
 // itself by sending `confirm: true`. The wording is fixed here (the window supplies none of it), the
 // approving button is never the default, and Escape or closing the dialog declines.
 //
+// The line naming the device comes from cosd for an existing device, and is the validated name for a new one.
 // Actions that only take access away (disable, revoke, remove, reject, cancel, stop) keep the in-window
 // confirmation: the worst a hostile window can do with those is make Master Chief more locked down.
 import type { ShowMessageBox } from "./site-approval.js";
@@ -71,16 +72,17 @@ const PROMPTS: Record<OwnerAction, { title: string; message: string; detail: str
 export const NOT_NOW = 0;
 export const ALLOW = 1;
 
-/** One short, plain line naming what the action is about. It comes from what cosd says about the device, never
- *  from text the window supplied, and is stripped of control characters and cut short. */
+/** One short, plain line naming what the action is about. For an existing device it is what cosd records; for a
+ *  new device it is the name Owen typed (already validated), shown under a fixed label. Either way it is stripped
+ *  of control, line-break and invisible direction-changing characters and cut short. */
 export function cleanSubject(value: unknown): string {
   if (typeof value !== "string") return "";
-  return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
 /** True only when Owen chose the Allow button for this action. `subject` names the device or request. */
 export async function confirmOwner(action: OwnerAction, show: ShowMessageBox, subject = ""): Promise<boolean> {
-  const prompt = PROMPTS[action];
+  const prompt = Object.prototype.hasOwnProperty.call(PROMPTS, action) ? PROMPTS[action] : undefined;
   if (!prompt) return false;
   const who = cleanSubject(subject);
   try {

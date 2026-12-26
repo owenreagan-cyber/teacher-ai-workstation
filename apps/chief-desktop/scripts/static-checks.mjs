@@ -141,7 +141,7 @@ check("every access-granting handler asks natively",
 // Not just that the dialog exists: every line that calls an access-granting runtime method must be inside it.
 check("no access-granting runtime call outside the native confirmation",
   ["approveEnrollment", "createDevice", "deviceEnable", "bootstrapDevice", "rotateDeviceCredential", "resume"].every((call) =>
-    mainCode.split("\n").filter((line) => line.includes(`runtime.${call}(`) && !line.includes("native-menu")).every((line) => line.includes("whenOwnerConfirms("))));
+    mainCode.split("\n").filter((line) => line.includes(`runtime.${call}(`) && !(line.includes("native-menu") && line.includes('action === "stop"'))).every((line) => line.includes("whenOwnerConfirms("))));
 check("nothing else calls runtime.sitesApprove", (mainTs.match(/sitesApprove/g) ?? []).length === 0 && /runtime\.sitesApprove\(host\)/.test(siteApprovalTs));
 check("site approval confirmation: Allow is never the default", /defaultId: NOT_NOW/.test(siteApprovalTs) && /cancelId: NOT_NOW/.test(siteApprovalTs) && /export const ALLOW = 1/.test(siteApprovalTs));
 check("site approval validates the name before any dialog", /if \(!isSiteHost\(host\)\) return false;/.test(siteApprovalTs));

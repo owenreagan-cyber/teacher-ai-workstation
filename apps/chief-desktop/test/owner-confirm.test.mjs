@@ -29,6 +29,14 @@ test("the dialog never defaults to the approving button and Escape declines", as
   }
 });
 
+test("names that exist on Object are not actions", async () => {
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    let shown = false;
+    assert.equal(await confirmOwner(name, async () => { shown = true; return { response: ALLOW }; }), false, name);
+    assert.equal(shown, false, name);
+  }
+});
+
 test("an unknown action is refused without showing anything", async () => {
   let shown = false;
   assert.equal(await confirmOwner("format-the-disk", async () => { shown = true; return { response: ALLOW }; }), false);
@@ -51,6 +59,8 @@ test("the dialog names the device, from the subject main looked up, with control
   assert.match(seen.detail, /^Room 12 iPad \(school\) .*hacked\n\n/);
   assert.ok(!/[\u0000-\u001f]/.test(seen.detail.split("\n\n")[0]));
   assert.equal(cleanSubject("a".repeat(500)).length, 80);
+  // Invisible direction changers and zero-width characters cannot reorder or hide the name.
+  assert.equal(cleanSubject("Ro\u202Eom\u200B 1\u2066x\u2069"), "Ro om 1 x");
   assert.equal(cleanSubject(42), "");
 });
 
@@ -73,7 +83,7 @@ test("every call that grants access sits inside the native confirmation", () => 
   const main = fs.readFileSync(new URL("../src/main/main.ts", import.meta.url), "utf8");
   const code = main.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
   for (const call of ["approveEnrollment", "createDevice", "deviceEnable", "bootstrapDevice", "rotateDeviceCredential", "resume"]) {
-    const uses = code.split("\n").filter((line) => line.includes(`runtime.${call}(`) && !line.includes("native-menu"));
+    const uses = code.split("\n").filter((line) => line.includes(`runtime.${call}(`) && !(line.includes("native-menu") && line.includes('action === "stop"')));
     assert.ok(uses.length >= 1, call);
     for (const line of uses) assert.ok(line.includes("whenOwnerConfirms("), `${call}: ${line.trim()}`);
   }

@@ -100,6 +100,20 @@ class PublicRuntime(DeviceStateTest):
         self.assertIn(sample, make_agent(rt).system_prompt)
         self.assertNotIn(sample, make_public_responder(public_runtime(rt)).agent.system_prompt)
 
+    def test_the_gate_refuses_private_and_outbound_tools_even_if_the_model_asks(self):
+        pub = public_runtime(build_runtime())
+        for tool in ("mail.unread", "calendar.today", "reminders.due", "mac.status", "storage.measure", "commute.eta", "web.search", "web.fetch"):
+            decision = pub.gate.decide(tool, {}, subject="model")
+            self.assertFalse(decision.allowed, tool)
+
+    def test_web_and_private_questions_get_a_plain_refusal_not_an_error(self):
+        rt = build_runtime()
+        for question in ("search the web for solar panels", "look up https://example.com"):
+            code, body = run_ask(rt, question=question, public_only=True)
+            self.assertEqual(code, 0, question)
+            self.assertIn("not registered", body["text"])
+            self.assertEqual(body["tools_used"], [])
+
     def test_agent_helpers_cope_with_a_registry_that_lacks_mac_status(self):
         from cos.cli import loaded_models
 

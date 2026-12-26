@@ -28,9 +28,10 @@ from cos.sessions import (
 )
 
 
-# What a caller who is not the owner may use: tools that read only public data. Commute is left out
-# because it answers from Owen's saved home and work addresses.
-PUBLIC_TOOLS = frozenset({"time.now", "weather.today", "web.search", "web.fetch"})
+# What a caller who is not the owner may use: tools that read only public data and send nothing out about the
+# question. Web search and fetch are left out (a question could name a student and would leave the Mac), and
+# commute is left out because it answers from Owen's saved home and work addresses.
+PUBLIC_TOOLS = frozenset({"time.now", "weather.today"})
 
 
 def public_runtime(rt):

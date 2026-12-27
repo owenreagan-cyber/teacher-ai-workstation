@@ -174,7 +174,8 @@ class LinkedTests(Base):
         self.assertEqual((requests, len(held)), ([], 1))
 
     def test_a_linked_pair_bound_for_two_folders_stays(self):
-        self.assertEqual(propose.plan_moves(self.pair(key_folder="Keys"))[0], [])
+        requests, held = propose.plan_moves(self.pair(key_folder="Keys"))
+        self.assertEqual((requests, len(held)), ([], 2))
 
     def test_two_files_never_get_one_name(self):
         a, b = self.record("Alpha Page.txt"), self.record("Zebra Notes.txt")
@@ -186,7 +187,9 @@ class LinkedTests(Base):
     def test_duplicates_are_left_for_a_person(self):
         a, b = self.record("One Sheet.txt"), self.record("Another Page.txt")
         b["sha256"] = a["sha256"]
-        self.assertEqual(propose.plan_moves([a, b])[0], [])
+        requests, held = propose.plan_moves([a, b])
+        self.assertEqual(requests, [])
+        self.assertEqual(sorted(h["path"] for h in held), sorted([a["path"], b["path"]]))
 
     def test_a_folder_cannot_escape_the_root(self):
         self.assertEqual(propose.plan_moves([self.record("Page.txt", folder="../outside")])[0], [])
@@ -212,14 +215,37 @@ class CommandTests(Base):
             code = cli.main(["files", "index"])
         self.assertEqual((code, json.loads(out.getvalue())["ok"]), (1, False))
 
+    def test_the_cli_obeys_stop_for_every_action(self):
+        from cos import cli
+        import contextlib
+        import io
+        with open(os.path.join(self.state, "STOP"), "w") as f:
+            f.write("test")
+        for action in ("index", "classify", "plan", "backup", "cache"):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main(["files", action]), cli.EXIT_STOPPED, action)
+
     def test_commands_move_nothing(self):
         src = self.put("Math 4 Unit 3 Lesson 2 Fractions Worksheet.txt", WORKSHEET)
         with open(os.path.join(self.state, "files", "config.json"), "w") as f:
             json.dump({"roots": [self.root]}, f)
+
+        def snapshot():
+            out = {}
+            for folder, _dirs, names in os.walk(self.tmp):
+                for n in names:
+                    with open(os.path.join(folder, n), "rb") as f:
+                        out[os.path.join(folder, n)] = f.read()
+            return out
+        before = snapshot()
         self.assertTrue(T.classify_tool(None, {})["ok"])
         self.assertTrue(T.plan_tool(None, {})["ok"])
         self.assertTrue(os.path.isfile(src))
-        self.assertFalse(os.path.exists(os.path.join(self.state, "files", "batches")))
+        after = snapshot()
+        # the only writes are the hash cache and the protected review list; nothing else changes
+        self.assertEqual({os.path.basename(p) for p in set(after) - set(before)},
+                         {"hash-cache.json", "protected-review.json"})
+        self.assertEqual({p: after[p] for p in before}, before)
 
     def test_backup_status_leaves_out_paths_and_reasons(self):
         folder = os.path.join(self.tmp, "status")
@@ -230,7 +256,11 @@ class CommandTests(Base):
         with open(os.path.join(folder, "bad.json"), "w") as f:
             f.write("not json")
         out = T.backup_status(None, {}, status_dir=folder)
-        self.assertNotIn("/private/", json.dumps(out))
+        for seeded in ("/private/", "reason", '"log"'):
+            self.assertNotIn(seeded, json.dumps(out))
+        self.assertEqual(out["repos"][1], {"repo": "dev", "result": "SUCCESS", "attempt_at": "",
+                                           "last_success_at": "2026-12-01T00:00:00Z", "verification": "",
+                                           "missing_sources": 1})
         self.assertEqual([r["result"] for r in out["repos"]], ["unreadable", "SUCCESS"])
         self.assertFalse(T.backup_status(None, {}, status_dir=folder + "-none")["ok"])
 

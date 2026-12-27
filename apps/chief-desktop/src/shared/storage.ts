@@ -22,7 +22,9 @@ const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.ma
 
 export function parseStorage(body: Record<string, unknown>): StorageView | null {
   if (body.ok !== true || !Array.isArray(body.trend) || !Array.isArray(body.pending)) return null;
+  // Without the brake's state the screen cannot say whether files may move, so it shows nothing.
   const control = rec(body.control);
+  if (typeof control.paused !== "boolean" || typeof control.stopped !== "boolean") return null;
   const held = list(body.quarantine);
   return {
     ok: true,
@@ -30,12 +32,24 @@ export function parseStorage(body: Record<string, unknown>): StorageView | null 
       at: str(s.at), level: str(s.level) || "unknown", freeGb: num(s.disk_free_gb), freePct: num(s.disk_free_pct),
       swapGb: num(s.swap_used_gb), vmGb: num(s.vm_used_gb), memoryFreePct: num(s.memory_free_pct),
     })),
-    growth: list(body.growth).filter((g) => str(g.folder)).map((g) => ({ folder: str(g.folder), grewBytes: num(g.grew_bytes) ?? 0, sizeBytes: num(g.size_bytes) ?? 0, since: str(g.since) })),
-    quarantine: held.filter((h) => str(h.origin)).map((h) => ({ origin: str(h.origin), size: num(h.size) ?? 0, daysLeft: num(h.days_left) ?? 0 })),
-    quarantineUnreadable: held.filter((h) => str(h.problem)).length,
-    pending: list(body.pending).filter((p) => str(p.batch_id)).map((p) => ({ batchId: str(p.batch_id), kind: str(p.kind), files: num(p.files) ?? 0 })),
-    paused: control.paused === true,
-    stopped: control.stopped === true,
+    growth: list(body.growth).flatMap((g) => {
+      const grewBytes = num(g.grew_bytes);
+      const sizeBytes = num(g.size_bytes);
+      return str(g.folder) && grewBytes !== null && sizeBytes !== null ? [{ folder: str(g.folder), grewBytes, sizeBytes, since: str(g.since) }] : [];
+    }),
+    quarantine: held.flatMap((h) => {
+      const size = num(h.size);
+      const daysLeft = num(h.days_left);
+      return str(h.origin) && size !== null && daysLeft !== null ? [{ origin: str(h.origin), size, daysLeft }] : [];
+    }),
+    // a record with a problem, or without its figures, is counted as unreadable, never shown as zero
+    quarantineUnreadable: held.filter((h) => !str(h.origin) || num(h.size) === null || num(h.days_left) === null).length,
+    pending: list(body.pending).flatMap((p) => {
+      const files = num(p.files);
+      return str(p.batch_id) && files !== null ? [{ batchId: str(p.batch_id), kind: str(p.kind), files }] : [];
+    }),
+    paused: control.paused,
+    stopped: control.stopped,
     problem: str(body.problem) || str(body.config_problem),
   };
 }

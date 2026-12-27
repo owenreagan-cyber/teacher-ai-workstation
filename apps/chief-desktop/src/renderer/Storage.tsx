@@ -32,7 +32,13 @@ export function StoragePage({ bridge, initial }: { bridge: StorageBridge; initia
     setBusy(true);
     setError(null);
     try {
-      show(await bridge.filesMeasure());
+      const res = await bridge.filesMeasure();
+      show(res);
+      // Pause or Stop may have been pressed while measuring: show the brake as it is now.
+      if (res.ok) {
+        const fresh = await bridge.filesStorage();
+        if (fresh.ok) setData({ ...fresh, problem: res.problem });
+      }
     } catch {
       setError("Measuring did not work.");
     } finally {

@@ -291,6 +291,10 @@ def cmd_resume(rt: Runtime, args) -> int:
 
 def cmd_files(rt, args) -> int:
     from cos.tools import files
+    if rt.kill_switch.is_set():
+        _emit_error(True, f"stopped by kill switch ({rt.kill_switch.reason()}); run cos resume", "stopped")
+        return EXIT_STOPPED
+    rt.audit("request", mode="files", action=args.action)      # never file names
     name = {"index": "files.index", "classify": "files.classify", "plan": "files.plan",
             "backup": "backup.status", "cache": "cache.clean"}[args.action]
     out = next(t for t in files.tools(None) if t.name == name).func({})

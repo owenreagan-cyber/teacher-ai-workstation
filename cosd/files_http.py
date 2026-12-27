@@ -40,6 +40,8 @@ def _route(handler, bridge: FilesBridge, max_body: int):
             return bridge.overview()
         if path == "/v1/files/storage":
             return bridge.storage()
+        if path == "/v1/files/guardian":
+            return bridge.guardian_status()
         if match and not match.group(2):
             return bridge.show(match.group(1))
     elif method == "POST":
@@ -52,6 +54,8 @@ def _route(handler, bridge: FilesBridge, max_body: int):
         if path == "/v1/files/propose":
             _body(handler, max_body)
             return bridge.propose()
+        if path == "/v1/files/guardian":
+            return bridge.guardian_settings(_body(handler, max_body))
         if path == "/v1/files/pause":
             paused = _body(handler, max_body).get("paused")
             if not isinstance(paused, bool):
@@ -75,7 +79,7 @@ def dispatch_files_request(handler, *, bridge: FilesBridge, max_body: int, audit
     action = "unknown"
     if match and match.group(2):
         action = match.group(2)
-    elif path.endswith(("/pause", "/batches", "/propose", "/measure")):
+    elif path.endswith(("/pause", "/batches", "/propose", "/measure", "/guardian")):
         action = "plan" if path.endswith("/batches") else path.rsplit("/", 1)[1]
     batch_id = match.group(1) if match else ""
     try:

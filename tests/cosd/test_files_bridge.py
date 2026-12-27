@@ -396,5 +396,56 @@ class Bridge(CosdStateTest):
         self.assertEqual(self.call("/batches/../../etc")[0], 404)
 
 
+class GuardianProposals(Bridge):
+    def bridge(self):
+        from cosd.files_bridge import FilesBridge
+        return FilesBridge(self.server.task_registry.db, self.state, **self.server.files_options)
+
+    def test_proposals_become_one_pending_batch_and_move_nothing(self):
+        later = __import__("time").time() + 400 * 86400
+        downloads = os.path.join(self.root, "Downloads")
+        got = self.write("Sorting/Downloads/setup.dmg", "x" * 100)
+        bridge = self.bridge()
+        out = bridge.propose_cleanup(downloads, now=later, last_used=lambda p: {x: 0.0 for x in p})
+        self.assertEqual((out["batch"]["status"], out["proposed"]), ("PENDING", 4))
+        self.assertTrue(os.path.exists(got) and all(os.path.exists(f) for f in self.files))
+        again = bridge.propose_cleanup(downloads, now=later, last_used=lambda p: {x: 0.0 for x in p})
+        self.assertEqual((again["batch"], again["waiting"]), (None, True))
+
+    def test_downloads_outside_the_approved_folders_is_not_read(self):
+        later = __import__("time").time() + 400 * 86400
+        self.write("Elsewhere/setup.dmg", "x")
+        os.symlink(self.path("Elsewhere"), os.path.join(self.root, "Linked"))
+        for folder in (self.path("Elsewhere"), self.root + "/../Elsewhere", os.path.join(self.root, "Linked")):
+            out = self.bridge().propose_cleanup(folder, now=later, last_used=lambda p: {})
+            proposed = out["batch"] and [i["src"] for i in out["batch"]["items"]]
+            self.assertFalse(proposed and any("Elsewhere" in s or "Linked" in s for s in proposed), folder)
+
+
+class GuardianRoutes(Bridge):
+    def setUp(self):
+        super().setUp()
+
+        def volumes():                      # never probes the real disks
+            if self.broken:
+                raise OSError("no disk tool")
+            return []
+        self.broken = False
+        self.server.files_options["volumes"] = volumes
+
+    def test_unreadable_volumes_do_not_break_the_status(self):
+        self.broken = True
+        status, body = self.call("/guardian")
+        self.assertEqual((status, body["volumes"], body["waiting"]), (200, [], "could not read the volumes"))
+
+    def test_off_until_turned_on_and_only_the_owner(self):
+        status, body = self.call("/guardian")
+        self.assertEqual((status, body["settings"]["enabled"]), (200, False))
+        self.assertEqual(self.call("/guardian", {"at": "nope"})[0], 400)
+        status, body = self.call("/guardian", {"enabled": True, "amber": 20})
+        self.assertEqual((status, body["settings"]["enabled"], body["settings"]["amber"]), (200, True, 20))
+        self.assertEqual(self.call("/guardian", token="wrong")[0], 401)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -25,11 +25,18 @@ class NameRuleTests(unittest.TestCase):
         ext = next(e for r in base.rules if "file" in r.applies_to for e in sorted(r.extensions))
         expected = base.check_file_name("zzz" + ext)
         self.assertIsNotNone(expected)
-        for name in ("zzz" + ext + " ", "zzz" + ext + ".", "ZZZ" + ext.upper() + " . ", ext):
+        for name in ("zzz" + ext + " ", "zzz" + ext + ".", "zzz" + ext + "\t", "zzz" + ext + "\u00a0", "zzz" + ext + "\n", "ZZZ" + ext.upper() + " . ", ext):
             self.assertEqual(base.check_file_name(name), expected, repr(name))
 
     def test_rules_are_read_in_the_same_form_as_names(self):
         self.assertEqual(privacy._strings(["E\u0301LE\u0300VES. "], "x", lower=True), ["\u00e9l\u00e8ves"])
+
+
+class EmptyRuleTests(unittest.TestCase):
+    def test_a_rule_that_normalizes_to_nothing_is_refused(self):
+        for entry in (".", " . ", "..."):
+            with self.assertRaises(privacy.PrivacyConfigError, msg=repr(entry)):
+                privacy._strings([entry], "x", lower=True)
 
 
 class ProposedNameTests(unittest.TestCase):

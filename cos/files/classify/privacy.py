@@ -183,8 +183,8 @@ def _flatten(value, out: list[str]) -> None:
 
 
 def match_key(name: str) -> str:
-    """A name as rules compare it: one Unicode form, no case, no trailing dots or spaces."""
-    return unicodedata.normalize("NFC", name).casefold().rstrip(". ")
+    """A name as rules compare it: one Unicode form, no case, no trailing dots or white space of any kind."""
+    return re.sub(r"[\s.]+$", "", unicodedata.normalize("NFC", name).casefold())
 
 
 def path_key(path: str) -> str:
@@ -368,7 +368,11 @@ def _strings(v, where: str, *, lower=False) -> list[str]:
         x = x.strip()
         if not x or len(x) > 200:
             raise PrivacyConfigError(f"{where}: empty or over-long entry")
-        out.append(match_key(x) if lower else x)      # rules are compared the way names are
+        if lower:
+            x = match_key(x)                              # rules are compared the way names are
+            if not x:                                     # an empty keyword would match every name
+                raise PrivacyConfigError(f"{where}: an entry has nothing left to match")
+        out.append(x)
     return out
 
 

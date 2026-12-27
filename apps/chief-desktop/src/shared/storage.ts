@@ -1,3 +1,5 @@
+import { visibleText } from "./files.js";
+
 // The Storage screen's data, as cosd reports it. Anything missing or odd is left out, never guessed.
 export type StorageSample = { at: string; level: string; freeGb: number | null; freePct: number | null; swapGb: number | null; vmGb: number | null; memoryFreePct: number | null };
 export type StorageGrowth = { folder: string; grewBytes: number; sizeBytes: number; since: string };
@@ -15,7 +17,8 @@ export type StorageView = {
   problem: string;
 };
 
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
+// everything from the daemon is shown as text: no direction or control characters, and not endless
+const str = (v: unknown): string => (typeof v === "string" ? visibleText(v).slice(0, 1024) : "");
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.map(rec) : []);
@@ -27,6 +30,9 @@ export function parseStorage(body: Record<string, unknown>): StorageView | null 
   const control = rec(body.control);
   if (typeof control.paused !== "boolean" || typeof control.stopped !== "boolean") return null;
   const held = list(body.quarantine);
+  // a waiting batch or a growth line that cannot be read must not turn into "nothing is waiting"
+  if (list(body.pending).some((p) => !str(p.batch_id) || num(p.files) === null)) return null;
+  if (list(body.growth).some((g) => !str(g.folder) || num(g.grew_bytes) === null || num(g.size_bytes) === null)) return null;
   return {
     ok: true,
     trend: list(body.trend).filter((s) => str(s.at)).map((s) => ({

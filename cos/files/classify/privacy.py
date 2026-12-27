@@ -66,17 +66,17 @@ NUMERIC_METADATA_KEYS = frozenset({"ocr_counts", "layout", "tables", "form_contr
 def _numbers_only(v):
     if isinstance(v, bool) or isinstance(v, (int, float)):
         return v
-    if isinstance(v, dict):
-        return {str(k)[:40]: x for k, x in v.items() if isinstance(x, (bool, int, float))}
-    return None
+    return None          # a dictionary's keys can be sheet names or form labels, so none are kept
 
 
 def scrub_metadata(metadata: Optional[dict]) -> dict:
     out = {k: v for k, v in (metadata or {}).items() if k in SCRUBBED_METADATA_KEEP}
     for k in NUMERIC_METADATA_KEYS:
         v = _numbers_only((metadata or {}).get(k))
-        if k == "layout" and isinstance(v, dict):      # worksheet-structure counts describe content: pages only
-            v = {"pages": v["pages"]} if "pages" in v else None
+        if k == "layout":                      # worksheet-structure counts describe content: pages only
+            raw = (metadata or {}).get(k)
+            pages = raw.get("pages") if isinstance(raw, dict) else None
+            v = {"pages": pages} if isinstance(pages, int) else None
         if v is not None:
             out[k] = v
     return out
@@ -182,6 +182,11 @@ def _flatten(value, out: list[str]) -> None:
         out.append(str(value))
 
 
+def match_key(name: str) -> str:
+    """A name as rules compare it: one Unicode form, no case, no trailing dots or spaces."""
+    return unicodedata.normalize("NFC", name).casefold().rstrip(". ")
+
+
 def path_key(path: str) -> str:
     """Comparison key for paths: Unicode NFC + case-folded (APFS is normalisation- and
     case-insensitive by default, so both forms name the same entry)."""
@@ -238,8 +243,9 @@ class PrivacyPolicy:
     def _match_uncached(self, name: str, kind: str) -> Optional[str]:
         norm = normalise(name)
         tokens = norm.split()
-        folded = path_key(strip_invisible(name))
-        ext = os.path.splitext(folded)[1]
+        folded = match_key(strip_invisible(name))
+        # a dotfile such as ".xlsx" is all extension
+        ext = os.path.splitext(folded)[1] or (folded if folded.startswith(".") else "")
         for r in self.rules:
             if kind not in r.applies_to:
                 continue
@@ -362,7 +368,7 @@ def _strings(v, where: str, *, lower=False) -> list[str]:
         x = x.strip()
         if not x or len(x) > 200:
             raise PrivacyConfigError(f"{where}: empty or over-long entry")
-        out.append(x.lower() if lower else x)
+        out.append(match_key(x) if lower else x)      # rules are compared the way names are
     return out
 
 

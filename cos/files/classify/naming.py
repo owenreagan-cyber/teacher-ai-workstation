@@ -236,6 +236,7 @@ def proposed_filename(c: Classification, original_name: str, taxonomy: Optional[
     if c.get("academic_year"):
         suffix += f" ({c.get('academic_year')})"
     name = _fit(parts, suffix, t.max_filename_chars)
+    ext = "".join(ch for ch in unicodedata.normalize("NFC", ext) if ch.isalnum())[:12]      # letters and digits only
     tail = f".{ext}" if ext else ""
     while name and len((name + tail).encode("utf-8")) > MAX_NAME_BYTES:
         name = name[:-1].rstrip(" -.")

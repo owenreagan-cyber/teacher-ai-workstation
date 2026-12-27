@@ -419,5 +419,15 @@ class GuardianProposals(Bridge):
         self.assertEqual((out["batch"], out["proposed"]), (None, 0))
 
 
+class GuardianRoutes(Bridge):
+    def test_off_until_turned_on_and_only_the_owner(self):
+        status, body = self.call("/guardian")
+        self.assertEqual((status, body["settings"]["enabled"]), (200, False))
+        self.assertEqual(self.call("/guardian", {"at": "nope"})[0], 400)
+        status, body = self.call("/guardian", {"enabled": True, "amber": 20})
+        self.assertEqual((status, body["settings"]["enabled"], body["settings"]["amber"]), (200, True, 20))
+        self.assertEqual(self.call("/guardian", token="wrong")[0], 401)
+
+
 if __name__ == "__main__":
     unittest.main()

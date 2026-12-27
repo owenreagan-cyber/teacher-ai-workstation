@@ -153,6 +153,8 @@ export interface ChiefBridge {
   devScanReport(taskId: string): Promise<import("./devscan.js").DevScanRunResult>;
   filesStorage(): Promise<import("./storage.js").StorageView | import("./files.js").FilesError>;
   filesMeasure(): Promise<import("./storage.js").StorageView | import("./files.js").FilesError>;
+  filesGuardian(): Promise<import("./guardian.js").GuardianView | import("./files.js").FilesError>;
+  filesGuardianSettings(patch: Partial<import("./guardian.js").GuardianSettings>): Promise<import("./guardian.js").GuardianView | import("./files.js").FilesError>;
   filesPropose(): Promise<import("./files.js").FilesResult>;
   filesOverview(): Promise<import("./files.js").FilesOverview | import("./files.js").FilesError>;
   filesApprove(batchId: string, planHash: string): Promise<import("./files.js").FilesResult>;

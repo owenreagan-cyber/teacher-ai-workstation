@@ -24,8 +24,11 @@ from cos.files import journal as J
 from cos.files.guard import GuardConfig
 from cos.files import propose as P
 from cos.files import storage_view as S
+from cos.files.limits import JobControl
 from cos.files.schedule import Gate
 from cos.guardian import proposals as G
+from cos.guardian.cleaner import Cleaner
+from cos.guardian.service import Guardian, SettingsError
 from cos.files.config import load_config
 from cos.files.index import IndexRefused, save_json
 from cos.files.limits import Limits
@@ -232,6 +235,34 @@ class FilesBridge:
         if not chosen:
             return {"ok": True, "batch": None, **counts}
         return {**self.plan("quarantine", chosen), **counts}
+
+    # ---- the Storage Guardian --------------------------------------------------------------------
+    def guardian(self, audit: Optional[Callable] = None) -> Guardian:
+        control = JobControl(self.state, self.limits)
+
+        def propose() -> dict:
+            try:
+                return self.propose_cleanup(os.path.expanduser("~/Downloads"), now=self.clock().timestamp())
+            except BridgeError:          # no approved folders yet: nothing to propose
+                return {}
+
+        def waiting() -> int:
+            return sum(1 for b in self.overview().get("batches", []) if b.get("status") == "PENDING")
+
+        return Guardian(self.state, may_run=control.may_run, propose=propose, waiting_batches=waiting,
+                        cleaner=Cleaner(self.state, may_run=control.may_run, audit=audit))
+
+    def guardian_status(self) -> dict:
+        return {"ok": True, **self.guardian().status()}
+
+    def guardian_settings(self, patch) -> dict:
+        if not isinstance(patch, dict) or not patch:
+            raise BridgeError(400, "usage", "settings required")
+        try:
+            self.guardian().change(patch)
+        except SettingsError as exc:
+            raise BridgeError(400, "usage", str(exc))
+        return self.guardian_status()
 
     # ---- the owner's decisions -------------------------------------------------------------------
     def _decidable(self, engine: E.Engine, batch_id: str, plan_hash) -> tuple[dict, dict]:

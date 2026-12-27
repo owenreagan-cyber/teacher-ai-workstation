@@ -424,6 +424,11 @@
       "/v1/queue/resume",
       "/v1/workers"
     ],
+    "cosd/files_http.py": [
+      "/v1/files",
+      "/v1/files/batches",
+      "/v1/files/pause"
+    ],
     "cosd/server.py": [
       "/health",
       "/v1/ask",
@@ -437,6 +442,8 @@
       "/v1/enroll/request",
       "/v1/enroll/status/",
       "/v1/events",
+      "/v1/files",
+      "/v1/files/",
       "/v1/queue",
       "/v1/queue/",
       "/v1/runtime",

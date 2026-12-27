@@ -247,6 +247,20 @@ class Engine:
     def undo(self, batch_id: str) -> dict:
         """One click: put an applied batch back. It only reverses an approved move."""
         self.control.may_run()
+        # putting a file back is a move too: something may depend on where it is now
+        guard, blocked = Guard(self.cfg.guard), []
+        for item in self.load(batch_id)["items"]:
+            now_at, back_to = item["dst"], item["src"]
+            if not os.path.lexists(now_at):
+                continue                     # the journal refuses and says so
+            dec = guard.check("move", now_at, back_to)
+            why = list(dec.reasons) if dec.verdict != ALLOW else []
+            if self.is_open(now_at) is not False:
+                why.append("the file is open, or that cannot be told")
+            if why:
+                blocked.append({"src": now_at, "why": why})
+        if blocked:
+            raise NotApplicable(f"{len(blocked)} item(s) cannot be put back", blocked)
         return J.undo(self.cfg.journals, batch_id)
 
     # ---- quarantine ------------------------------------------------------------------------------

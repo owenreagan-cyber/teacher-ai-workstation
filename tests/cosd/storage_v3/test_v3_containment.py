@@ -46,7 +46,7 @@ ALLOWED_IMPORTERS = {
     "agents": set(),
     "missions": set(),
     "dependencies": set(),
-    "approvals_storage": set(),
+    "approvals_storage": {"files_bridge"},   # the owner's approve / not now for file batches
     "reviews": set(),
 }
 SQL_METHODS = {"execute", "executemany", "executescript", "query_one", "query_all"}

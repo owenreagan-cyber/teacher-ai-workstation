@@ -113,11 +113,11 @@ test("the rail collapses to icons below the breakpoint and in Focus", () => {
   const narrow = rail(true);
   assert.ok(text(wide).includes("Agents & builds") && text(wide).includes("Ready") && text(wide).includes("Stop Master Chief"));
   assert.ok(!text(narrow).includes("Agents & builds"), "labels hidden when collapsed");
-  for (const name of ["Today", "Chat", "Agents &amp; builds", "Mac", "Files (later)", "Settings", "Stop Master Chief"]) {
+  for (const name of ["Today", "Chat", "Agents &amp; builds", "Mac", "Files", "Settings", "Stop Master Chief"]) {
     assert.ok(narrow.includes(`aria-label="${name}"`), name);
   }
   assert.match(narrow, /data-collapsed="true"/);
-  assert.match(wide, /<button[^>]*disabled[^>]*>.*Files.*later/);
+  assert.ok(!wide.includes("later"), "no page is still marked as coming later");
 });
 
 test("Today is a bento of frosted tiles, and the dock floats", () => {
@@ -155,7 +155,7 @@ test("keyboard: ⌘1–⌘5 pages, ⌘\\ Hide, ⌘K input, Esc hides the window"
   assert.deepEqual(k("2"), { kind: "page", page: "chat" });
   assert.deepEqual(k("3"), { kind: "page", page: "agents" });
   assert.deepEqual(k("4"), { kind: "page", page: "mac" });
-  assert.equal(k("5"), null, "Files comes later");
+  assert.deepEqual(k("5"), { kind: "page", page: "files" });
   assert.deepEqual(k("\\"), { kind: "toggle-hide" });
   assert.deepEqual(k("k"), { kind: "focus-input" });
   assert.deepEqual(k("Escape", false), { kind: "hide-window" });

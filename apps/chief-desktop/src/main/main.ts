@@ -40,6 +40,7 @@ import { CosdConnectionManager } from "./cosd/connection.js";
 import { CosdEventStream, tokenForStream } from "./cosd/event-stream.js";
 import { cosdBinFromCos, cosdRestart, cosdStart, cosdStop } from "./cosd/lifecycle-control.js";
 import { whenOwnerConfirms } from "./owner-confirm.js";
+import { filesActions } from "./files-actions.js";
 import { approveSite, type ShowMessageBox } from "./site-approval.js";
 import { validateAskInput, validateCreateTask, validateOptionalState, validateTaskId } from "./ipc-cosd.js";
 import {
@@ -623,6 +624,13 @@ function registerIpc(): void {
   handle("chief:devscan-run", (includeProcesses) => devScan.run(includeProcesses));
   handle("chief:devscan-execute", (taskId) => devScan.execute(taskId));
   handle("chief:devscan-report", (taskId) => devScan.report(taskId));
+  const files = filesActions((path, body) => runtime.filesCall(path, body), showBox);
+  handle("chief:files-overview", () => files.overview());
+  handle("chief:files-approve", (id, hash) => files.approve(id, hash));
+  handle("chief:files-reject", (id, hash) => files.reject(id, hash));
+  handle("chief:files-edit", (id, hash, items) => files.edit(id, hash, items));
+  handle("chief:files-undo", (id) => files.undo(id));
+  handle("chief:files-pause", (paused) => files.pause(paused));
   handle("chief:devices-list", (filter) => runtime.listDevices(validateDeviceFilter(filter)));
   handle("chief:device-get", (deviceId) => runtime.getDevice(validateDeviceId(deviceId)));
   handle("chief:device-create", (input) => {

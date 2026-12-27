@@ -296,6 +296,13 @@ export class ChiefRuntime {
     }
   }
 
+  /** One request to the daemon's file bridge. Moving files can take minutes, so it waits. */
+  async filesCall(path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
+    const ep = this.connection.getEndpoint();
+    if (!ep) throw new Error("Files require a running cosd");
+    return this.cosd.files(ep, path, body);
+  }
+
   async listDevices(filter?: { status?: string; profile?: string }): Promise<DeviceListResult | Failure> {
     const ep = this.connection.getEndpoint();
     if (!ep) return fail("setup", "Devices require a running cosd");

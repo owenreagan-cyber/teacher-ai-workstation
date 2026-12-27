@@ -85,16 +85,28 @@ def plan_moves(records: list, *, complete: bool = True) -> tuple[list, list]:
 
 
 def run(roots, *, files_dir: Optional[str] = None, limits: Limits = Limits(max_scan_seconds=90), taxonomy: Optional[tx.Taxonomy] = None,
-        beat: Callable[[], None] = lambda: None) -> dict:
+        beat: Callable[[], None] = lambda: None, gate=None,
+        second_look: Optional[Callable] = None) -> dict:
+    """`gate` makes the classifier wait (class hours, a call, memory). `second_look(records)` may add
+    suggestions; it runs before the text is dropped."""
+    if gate:
+        gate.check()
+        beat = gate.beat
     files_dir = files_dir or str(app_dir())
     index = build_index(list(roots), limits=limits, files_dir=files_dir, beat=beat)
     taxonomy = taxonomy or classifier.load_taxonomy(files_dir)
     records = classifier.classify_index(index, limits=limits, taxonomy=taxonomy, beat=beat)
     requests, held = plan_moves(records, complete=index["complete"])
+    note = ""
+    if second_look:
+        try:
+            second_look(records)
+        except Exception as exc:  # noqa: BLE001 - suggestions are optional; the rules' result stands
+            note = "no model suggestions: " + (str(exc)[:120] or type(exc).__name__)
     protected = index["protected"] + [{"path": r["path"], "why": "content"} for r in records
                                       if r["state"] == classifier.PROTECTED]
     for rec in records:
         rec.pop("text", None)
-    return {"complete": index["complete"], "limits_reached": index["limits_reached"], "records": records,
+    return {"complete": index["complete"], "limits_reached": index["limits_reached"], "records": records, "note": note,
             "requests": requests, "held": held, "protected": protected, "skipped": index["skipped"],
             "hashed": index["hashed"], "reused": index["reused"]}

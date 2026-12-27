@@ -24,6 +24,7 @@ from cos.files import journal as J
 from cos.files.guard import GuardConfig
 from cos.files import propose as P
 from cos.files import storage_view as S
+from cos.files.schedule import Gate
 from cos.files.config import load_config
 from cos.files.index import IndexRefused, save_json
 from cos.files.limits import Limits
@@ -48,7 +49,9 @@ class BridgeError(Exception):
 class FilesBridge:
     def __init__(self, db, state_base=None, *, guard: Optional[GuardConfig] = None,
                  limits: Optional[Limits] = None, is_open: Callable = E.open_files,
-                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 gate: Callable[..., Gate] = Gate):
+        self.gate = gate
         self.state = os.path.realpath(state_base if state_base is not None else state_dir())
         self.files_dir = os.path.join(self.state, "files")
         self.approvals = ApprovalRepository(db, clock=clock)
@@ -197,7 +200,7 @@ class FilesBridge:
             raise BridgeError(409, "no_folders", problem or "no folders are approved yet")
         engine.control.may_run()
         try:
-            found = P.run(engine.cfg.roots, files_dir=self.files_dir, beat=engine.control.may_run)
+            found = P.run(engine.cfg.roots, files_dir=self.files_dir, gate=self.gate(may_run=engine.control.may_run))
         except IndexRefused as exc:
             raise BridgeError(409, "not_applicable", str(exc))
         save_json(os.path.join(self.files_dir, "protected-review.json"), found["protected"])

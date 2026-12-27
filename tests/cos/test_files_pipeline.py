@@ -33,6 +33,12 @@ class Base(unittest.TestCase):
             p = mock.patch(target, lambda: self.state)
             p.start()
             self.addCleanup(p.stop)
+        quiet = mock.patch("cos.files.schedule.Gate.reason", lambda self: "")     # never probes the real Mac
+        quiet.start()
+        self.addCleanup(quiet.stop)
+        model = mock.patch.object(T, "_second_look", lambda gate: None)             # no model in tests
+        model.start()
+        self.addCleanup(model.stop)
         override = os.path.join(self.tmp, "taxonomy.toml")
         with open(override, "w") as f:
             f.write("[academic_year]\nlibrary_year = '2026-2027'\n")

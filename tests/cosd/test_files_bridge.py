@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 from support import CosdStateTest, http_json
 
 from cos.files.guard import GuardConfig
+from cos.files.schedule import Gate
 from cosd.auth import ensure_token
 from cosd.server import CosdHTTPServer, Handler
 
@@ -39,7 +40,14 @@ class Bridge(CosdStateTest):
         self.configure({"roots": [self.root], "quarantine_root": held})
         self.token = ensure_token(self.state).token
         self.server = CosdHTTPServer(("127.0.0.1", 0), Handler, state_base=self.state)
-        self.server.files_options = {"guard": guard, "is_open": lambda p: p in self.open_paths}
+        self.waiting = ""
+        test = self
+
+        class QuietGate(Gate):            # never probes the real Mac
+            def reason(self):
+                return test.waiting
+
+        self.server.files_options = {"guard": guard, "is_open": lambda p: p in self.open_paths, "gate": QuietGate}
         self.port = self.server.server_address[1]
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         thread.start()
@@ -125,6 +133,13 @@ class Bridge(CosdStateTest):
         status, body = self.call("/propose", {})
         self.assertEqual((status, body["error_kind"]), (409, "no_folders"))
         self.assertFalse(os.path.exists(os.path.join(self.files_dir, "hash-cache.json")))
+
+    def test_propose_waits_when_the_mac_is_busy(self):
+        self.worksheet()
+        self.waiting = "class hours: sorting waits until 3:30"
+        status, body = self.call("/propose", {})
+        self.assertEqual((status, body["error"]), (409, self.waiting), body)
+        self.assertFalse(os.path.exists(os.path.join(self.files_dir, "batches")))
 
     def test_propose_obeys_the_stop_flag(self):
         self.worksheet()

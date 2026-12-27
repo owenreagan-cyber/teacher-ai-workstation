@@ -11,13 +11,16 @@ import os
 import shutil
 
 from cos.config import state_dir
-from cos.files import classifier, propose
+from cos.files import classifier, model_pass, propose
 from cos.files.config import load_config
 from cos.files.engine import Engine, EngineConfig
 from cos.files.guard import Guard, GuardConfig
 from cos.files.index import IndexRefused, build_index, save_json
+from cos.files.journal import Refused
 from cos.files.limits import JobControl
 from cos.files.reader.limits import Limits
+from cos.files.schedule import Gate
+from cos.model import ModelClient
 from cos.registry import Tool
 
 LIST_CAP = 50
@@ -42,7 +45,7 @@ def _refused(exc: Exception) -> dict:
 def index_tool(ctx, args: dict) -> dict:
     try:
         index = build_index(list(_roots()), limits=LIMITS, beat=JobControl(str(state_dir())).may_run)
-    except (ValueError, RuntimeError) as exc:
+    except (ValueError, RuntimeError, Refused) as exc:
         return _refused(exc)
     return {"ok": True, "complete": index["complete"], "limits_reached": index["limits_reached"],
             "files": len(index["files"]), "bytes": sum(f["size"] for f in index["files"]),
@@ -50,24 +53,36 @@ def index_tool(ctx, args: dict) -> dict:
             "protected": len(index["protected"])}
 
 
-def _run() -> dict:
-    result = propose.run(_roots(), limits=LIMITS, beat=JobControl(str(state_dir())).may_run)
+def _gate() -> Gate:
+    return Gate(may_run=JobControl(str(state_dir())).may_run)
+
+
+def _second_look(gate: Gate):
+    client = ModelClient("http://127.0.0.1:11434", model_pass.MODEL, fallback_model=None, timeout_s=60,
+                         keep_alive="5m")
+    files_dir = os.path.join(state_dir(), "files")
+    return lambda records: model_pass.suggest(records, client, gate, files_dir, loaded=client.loaded_models)
+
+
+def _run(*, model: bool = False) -> dict:
+    gate = _gate()
+    result = propose.run(_roots(), limits=LIMITS, gate=gate, second_look=_second_look(gate) if model else None)
     save_json(os.path.join(state_dir(), "files", "protected-review.json"), result["protected"])
     return result
 
 
 def classify_tool(ctx, args: dict) -> dict:
     try:
-        result = _run()
-    except (ValueError, RuntimeError) as exc:
+        result = _run(model=True)
+    except (ValueError, RuntimeError, Refused) as exc:
         return _refused(exc)
     counts: dict = {}
     for rec in result["records"]:
         counts[rec["state"]] = counts.get(rec["state"], 0) + 1
-    shown = [{k: r[k] for k in ("rel", "state", "folder", "proposed_name", "reason")}
+    shown = [{k: r.get(k) for k in ("rel", "state", "folder", "proposed_name", "reason", "suggestion")}
              for r in result["records"] if r["state"] not in (classifier.PROTECTED, classifier.WITHHELD)]
     return {"ok": True, "complete": result["complete"], "counts": counts, "files": shown[:LIST_CAP],
-            "truncated": len(shown) > LIST_CAP, "protected": len(result["protected"])}
+            "truncated": len(shown) > LIST_CAP, "protected": len(result["protected"]), "note": result["note"]}
 
 
 def plan_tool(ctx, args: dict) -> dict:
@@ -82,7 +97,7 @@ def plan_tool(ctx, args: dict) -> dict:
         for req in result["requests"][:LIST_CAP]:
             verdict, why = engine.preview(guard, "move", req["src"], req["dst"])
             items.append({**req, "verdict": verdict, "guard": why})
-    except (ValueError, RuntimeError) as exc:
+    except (ValueError, RuntimeError, Refused) as exc:
         return _refused(exc)
     return {"ok": True, "complete": result["complete"], "items": items, "proposed": len(result["requests"]),
             "held": len(result["held"]), "note": "nothing was changed; a move needs your approval in the app"}

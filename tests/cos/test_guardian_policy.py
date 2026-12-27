@@ -114,6 +114,13 @@ class VolumeTests(unittest.TestCase):
                 b"junk" if argv[0] == broken else self.run_with(argv))
             self.assertEqual([v.name for v in self.listed(run)], ["Macintosh HD"], broken)
 
+    def test_a_failing_diskutil_alone_leaves_external_volumes_out(self):
+        def run(argv):
+            if argv[0] == "/usr/sbin/diskutil":
+                raise OSError("failed")
+            return self.run_with(argv)
+        self.assertEqual([v.name for v in self.listed(run)], ["Macintosh HD"])
+
     def test_a_volume_that_cannot_be_told_is_left_out(self):
         def run(argv):
             if argv[0] == "/sbin/mount":

@@ -30,11 +30,11 @@ With `HOME` set to an empty temp folder: `tests/cos` 531 passed, `tests/cosd` 64
 
 1. **D-022 does not say what the brief says.** As recorded, school files are non-sensitive and cloud models may use them. The brief keeps student-identifiable records local. Phase 4 follows the brief (stricter). `docs/DECISIONS.md` should be amended by the owner if that is the intent.
 2. **"Only the owner approves" is not enforceable against a same-user process.** The `cosd` master token is a file, and its holder is the local owner. Phase 4 will: offer no approve or apply tool to any model, require a native dialog in the app's main process, and record the actor. It will not stop another program running as the owner from calling the API. A hardware-backed signature (Touch ID) over the plan hash would; that is not in Phase 4.
-3. **Guard gap.** If `lsof` exits non-zero with no output, the source guard records no warning and can still answer ALLOW. The port treats it as an incomplete scan (REVIEW).
+3. **Guard gap.** If `lsof` exits non-zero with no output, the source guard records no warning and can still answer ALLOW. The port treats it as an incomplete scan (REVIEW). Only ALLOW is ever applied: REVIEW and BLOCK both stop the move.
 4. **Guard scope.** Git worktrees are found only under `~/Projects`, two levels deep. The nested-git check inside the moved path covers part of the rest.
 5. **Guard defaults are machine-specific.** The source hard-codes private project paths. This repository is public, so the port ships generic defaults and reads extra protected paths from the state folder.
 6. **Offload (Red tier) needs a cross-volume copy**, which the engine rules forbid for moves. It is not a Phase 4 operation and needs its own design.
-7. **MFI is marked private and unlicensed.** Folding it in publishes the ported code. Its data files and the modules to port contain no owner, school or town names; test fixtures will be screened before they are added.
+7. **MFI is marked private and unlicensed.** It is the owner's own project, and the owner's Phase 4 brief directs folding it into this public repository, so the ported code becomes public. Test fixtures are synthetic. Its data files and the modules to port contain no owner, school or town names; test fixtures will be screened before they are added.
 
 ## How MFI folds in
 
@@ -71,13 +71,17 @@ Left out of Phase 4: MFI's CLI, dashboard, review server, evaluation tools and i
 
 A write command takes a batch id and plan hash, never a path.
 
+Index, classify and plan results carry file names and text. Classification runs on local models only, each tool declares a `data_class`, and student-identifiable results are P0, so they never reach a cloud model. External extractors are started from argument lists with a minimal environment, a timeout and an output cap.
+
 ## Approval path and the card
 
 1. `files.plan` builds a batch: items, guard verdicts, plan hash.
 2. `cosd` seals an approval packet (`write_action`, subject `action`, `plan_hash`).
 3. New `cosd` routes list batches and record Approve or Not now. Edit makes a new batch with a new hash; the old one is revoked.
 4. The app's main process fetches batches and passes them to the window. The pill shows a count; the card opens in the main window.
-5. Approve opens a native dialog. Apply consumes the packet with the expected hash, re-runs the guard on every item, then journals and moves.
+5. Approve opens a native dialog. Apply re-runs the guard on every item first; if any is not ALLOW, nothing moves and the approval is not spent. It then consumes the packet with the expected hash, journals, and moves, running the guard again before each item. A later failure reverses the whole batch; a crash after consumption is reversed by recovery and needs a new approval.
+
+The new routes keep the daemon's existing loopback binding and token check, and none of them accepts a filesystem path.
 
 To verify in slice (e): that an existing state database gets the approval tables without a manual migration.
 

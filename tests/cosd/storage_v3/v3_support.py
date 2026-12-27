@@ -394,6 +394,7 @@ _ROUTE_MODULES = (
     "cosd/server.py",
     "cosd/task_http.py",
     "cosd/execution_http.py",
+    "cosd/files_http.py",
     "cosd/devices/http.py",
     "cosd/devices/pairing/http.py",
 )

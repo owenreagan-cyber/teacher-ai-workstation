@@ -28,7 +28,7 @@ With `HOME` set to an empty temp folder: `tests/cos` 531 passed, `tests/cosd` 64
 
 ## Problems found with the design or the sources
 
-1. **D-022 does not say what the brief says.** As recorded, school files are non-sensitive and cloud models may use them. The brief keeps student-identifiable records local. Phase 4 follows the brief (stricter). `docs/DECISIONS.md` should be amended by the owner if that is the intent.
+1. **Cloud rule, settled by the owner on 2026-12-27.** D-022 stays exactly as recorded: cloud models may use non-student school files with no per-task approval, and no login, OAuth or MFA step is added. This replaces the brief's per-task cloud approval. Student-identifiable records still go to local models only, so Phase 4 classifies them locally.
 2. **"Only the owner approves" is not enforceable against a same-user process.** The `cosd` master token is a file, and its holder is the local owner. Phase 4 will: offer no approve or apply tool to any model, require a native dialog in the app's main process, and record the actor. It will not stop another program running as the owner from calling the API. A hardware-backed signature (Touch ID) over the plan hash would; that is not in Phase 4.
 3. **Guard gap.** If `lsof` exits non-zero with no output, the source guard records no warning and can still answer ALLOW. The port treats it as an incomplete scan (REVIEW). Only ALLOW is ever applied: REVIEW and BLOCK both stop the move.
 4. **Guard scope.** Git worktrees are found only under `~/Projects`, two levels deep. The nested-git check inside the moved path covers part of the rest.
@@ -92,3 +92,10 @@ To verify in slice (e): that an existing state database gets the approval tables
 ## Not verified on a real Mac
 
 Nothing in this report exercises file operations. Behaviour with iCloud placeholders, TCC-protected folders and a live restic manifest is untested.
+
+## Owner rules that still apply (2026-12-27)
+
+- Student-identifiable records stay on local models.
+- File moves, renames and deletions need the owner's approval, and nothing is deleted directly.
+- No real folder is worked on until the repository backups and one verified backup retry are done, or the owner says otherwise.
+- OAuth and credential rotation no longer gate Phase 5.

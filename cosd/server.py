@@ -39,6 +39,8 @@ from .event_bus import get_event_bus
 from .httputil import BadContentLength, content_length
 from .execution.engine import ExecutionEngine
 from .execution_http import dispatch_execution_request
+from .files_bridge import FilesBridge
+from .files_http import dispatch_files_request
 from .monitor import runtime_snapshot
 from .task_http import dispatch_task_request
 from .tasks import TaskRegistry
@@ -85,6 +87,7 @@ class CosdHTTPServer(ThreadingHTTPServer):
         self.device_unavailable = None
         self.pairing_service = None
         self.pairing_unavailable = None
+        self.files_options: dict = {}  # tests point the dependency guard at a synthetic home
         try:
             self.device_registry = DeviceRegistry.open(
                 state_base,
@@ -366,6 +369,22 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(status, body)
         return True
 
+    def _route_files(self) -> bool:
+        path = urlparse(self.path).path
+        if path != "/v1/files" and not path.startswith("/v1/files/"):
+            return False
+        principal = self._require_permission("runtime.manage")
+        if principal is None:
+            return True
+        # File names are private and approvals are the owner's alone: no paired device, ever.
+        if principal is not LOCAL_OWNER_PRINCIPAL:
+            self._send_json(403, {"ok": False, "error": "local owner only", "error_kind": "forbidden"})
+            return True
+        bridge = FilesBridge(self.server.task_registry.db, self.server.state_base, **self.server.files_options)
+        self._send_json(*dispatch_files_request(
+            self, bridge=bridge, max_body=MAX_BODY_BYTES, audit=self.server.audit))
+        return True
+
     def _route_tasks_and_execution(self) -> bool:
         path = urlparse(self.path).path
         if not (
@@ -481,6 +500,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self._route_devices():
             return
+        if self._route_files():
+            return
         if path == "/v1/status":
             if self._require_permission("status.read") is None:
                 return
@@ -536,6 +557,8 @@ class Handler(BaseHTTPRequestHandler):
         if self._route_devices():
             return
         if self._route_tasks_and_execution():
+            return
+        if self._route_files():
             return
         if path == "/v1/stop":
             if self._require_permission("runtime.manage") is None:

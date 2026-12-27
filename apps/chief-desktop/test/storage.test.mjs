@@ -38,6 +38,9 @@ test("a missing figure says so rather than showing zero, and a stop offers resum
 
 test("an odd answer is refused, and measure and propose post only fixed empty bodies", async () => {
   assert.equal(parseStorage({ ok: true }), null);
+  assert.equal(parseStorage(body({ control: undefined })), null, "unknown brake state is not shown as running");
+  const odd = parseStorage(body({ quarantine: [{ origin: "/o", size: 1 }] }));
+  assert.deepEqual([odd.quarantine, odd.quarantineUnreadable], [[], 1], "missing days left is not zero days");
   const calls = [];
   const actions = filesActions(async (path, sent) => {
     calls.push([path, sent]);

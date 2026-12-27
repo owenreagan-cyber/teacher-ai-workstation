@@ -265,7 +265,8 @@ for (const file of rendererFiles) {
   check("renderer shows no notifications", !/\bNotification\b/.test(text), file);
 }
 check("index.html title is the fixed name", /<title>Master Chief<\/title>/.test(html));
-check("the Files page can be opened", !/next === "files"\) return/.test(read(path.join("src", "renderer", "App.tsx"))));
+const appTsx = read(path.join("src", "renderer", "App.tsx"));
+check("the Files page can be opened", !/===\s*"files"\s*\)\s*\{?\s*return/.test(appTsx) && /page === "files"\) content = <FilesScreen/.test(appTsx));
 check("Today page renders only from App", rendererFiles.filter((f) => /<TodayPage\b/.test(read(f))).join() === path.join("src", "renderer", "App.tsx"));
 check("cos runner validates the card", /card: toHomeCard\(o\.card\)/.test(cosTs));
 

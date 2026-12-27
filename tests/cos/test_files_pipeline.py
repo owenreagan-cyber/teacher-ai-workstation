@@ -209,6 +209,16 @@ class CommandTests(Base):
             code = cli.main(["files", "index"])
         self.assertEqual((code, json.loads(out.getvalue())["ok"]), (1, False))
 
+    def test_the_cli_obeys_stop_for_every_action(self):
+        from cos import cli
+        import contextlib
+        import io
+        with open(os.path.join(self.state, "STOP"), "w") as f:
+            f.write("test")
+        for action in ("index", "classify", "plan", "backup", "cache"):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main(["files", action]), cli.EXIT_STOPPED, action)
+
     def test_commands_move_nothing(self):
         src = self.put("Math 4 Unit 3 Lesson 2 Fractions Worksheet.txt", WORKSHEET)
         with open(os.path.join(self.state, "files", "config.json"), "w") as f:

@@ -179,7 +179,7 @@ class FilesBridge:
         for req in requests:
             if not isinstance(req, dict):
                 raise BridgeError(400, "usage", "each item must be an object")
-            keys = ("src",) if kind in ("quarantine", "restore") else ("src", "dst")
+            keys = {"quarantine": ("src",), "restore": ("src",), "make_folder": ("dst",)}.get(kind, ("src", "dst"))
             for key in keys:
                 value = req.get(key)
                 if not (isinstance(value, str) and os.path.isabs(value) and os.path.normpath(value) == value):
@@ -319,7 +319,7 @@ class FilesBridge:
             old = original.pop(wanted.get("src"), None) if isinstance(wanted.get("src"), str) else None
             if old is None:
                 raise BridgeError(400, "usage", "an edit can only keep files that were in the batch, once each")
-            dst = old["dst"] if batch["kind"] in ("quarantine", "restore") else wanted.get("dst", old["dst"])
+            dst = old["dst"] if batch["kind"] in ("quarantine", "restore", "make_folder") else wanted.get("dst", old["dst"])
             requests.append({"src": old["src"], "dst": dst, "reason": old["reason"],
                              "evidence": old["evidence"], "school": old["hold_days"] == E.SCHOOL_HOLD_DAYS})
         new = self.plan(batch["kind"], requests)

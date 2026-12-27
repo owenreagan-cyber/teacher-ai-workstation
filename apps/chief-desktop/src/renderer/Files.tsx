@@ -24,7 +24,8 @@ function Batch({ batch, busy, onAct, bridge }: { batch: FileBatch; busy: boolean
   const [keep, setKeep] = useState<Record<string, boolean>>({});
   const [dst, setDst] = useState<Record<string, string>>({});
   const pending = batch.status === "PENDING";
-  const fixedDestination = batch.kind === "quarantine" || batch.kind === "restore";
+  const folders = batch.kind === "make_folder";
+  const fixedDestination = folders || batch.kind === "quarantine" || batch.kind === "restore";
 
   const save = () => {
     const items: FileEdit[] = batch.items
@@ -39,7 +40,7 @@ function Batch({ batch, busy, onAct, bridge }: { batch: FileBatch; busy: boolean
     <article aria-label={`${batch.kind} batch ${batch.batch_id}`} className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <header className="flex flex-wrap items-baseline gap-2">
         <h2 className="text-[14px] font-semibold capitalize">
-          {batch.kind} · {batch.items.length} file{batch.items.length === 1 ? "" : "s"}
+          {folders ? "new folders" : batch.kind} · {batch.items.length} {folders ? "folder" : "file"}{batch.items.length === 1 ? "" : "s"}
         </h2>
         <span className="text-[12px] text-muted">{STATUS[batch.status] ?? batch.status}</span>
       </header>
@@ -52,8 +53,8 @@ function Batch({ batch, busy, onAct, bridge }: { batch: FileBatch; busy: boolean
                 Keep in batch
               </label>
             )}
-            <p className="break-all font-mono"><span className="text-muted">From </span>{visibleText(item.src)}</p>
-            {editing && !fixedDestination ? (
+            <p className="break-all font-mono"><span className="text-muted">{folders ? "Create " : "From "}</span>{visibleText(item.src)}</p>
+            {folders ? null : editing && !fixedDestination ? (
               <input
                 aria-label={`Destination for ${item.src}`}
                 className="w-full rounded border border-line bg-bg px-2 py-1 font-mono"

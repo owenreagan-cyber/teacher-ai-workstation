@@ -439,6 +439,17 @@ class Guard:
             dns[:] = [d for d in dns if d not in (".git", "node_modules", ".venv", "target", "DerivedData")]
         return hits
 
+    def protects(self, path: str) -> list[str]:
+        """For a path that does not exist yet: why the protected list forbids it, or nothing."""
+        if not self.loaded:
+            try:
+                self.load()
+            except GuardUnavailable as e:
+                return [f"UNKNOWN_DEPENDENCY_STATE: {e}"]
+        wanted = norm(path, self.cfg.home)
+        return ["PROTECTED: the path is on the protected list" for r in self.refs
+                if r.kind == PROTECTED and relation(wanted, r.path) in ("EXACT", "DESCENDANT")][:1]
+
     def check(self, op: str, src: str, dst: Optional[str] = None) -> Decision:
         if not self.loaded:
             try:

@@ -23,7 +23,8 @@ from cos.files import journal as J
 from cos.files.guard import SECRET_NAME, Guard, GuardConfig, relation
 from cos.files.limits import JobControl, Limits
 
-KINDS = ("rename", "move", "quarantine", "restore")
+KINDS = ("rename", "move", "quarantine", "restore", "make_folder")
+MAX_NEW_FOLDERS = 20
 ALLOW, REVIEW, BLOCK = "ALLOW", "REVIEW", "BLOCK"
 QUARANTINE_FOLDER = "99 - Potential Deletion Review"
 HOLD_DAYS, SCHOOL_HOLD_DAYS = 14, 90
@@ -141,6 +142,52 @@ class Engine:
         """The verdict a batch item would get. Writes nothing."""
         return self._verdict(guard, kind, src, dst)
 
+    def _folder_refusals(self, guard: Guard, path: str, planned: set) -> list[str]:
+        """Why this folder may not be created. `planned` are folders the same batch creates."""
+        if not os.path.isabs(path) or os.path.normpath(path) != path:
+            return ["NOT_ABSOLUTE: the path must be absolute and normalised"]
+        why, roots = [], self._roots()
+        held = self.quarantine_dir() if self.cfg.quarantine_root else None
+        if not any(_inside(path, r) for r in roots) or (held and relation(path, held) in ("EXACT", "DESCENDANT")):
+            why.append("OUTSIDE_APPROVED_ROOTS: destination")
+        if os.path.lexists(path):
+            why.append("EXISTS: something is already there; nothing is overwritten")
+        parent = os.path.dirname(path)
+        above = parent
+        while not os.path.lexists(above):
+            if above not in planned:
+                why.append("NO_PARENT: the folder above does not exist and is not in this batch")
+                break
+            above = os.path.dirname(above)
+        if os.path.lexists(above) and (os.path.realpath(above) != above or not os.path.isdir(above)):
+            why.append("LINKED_PARENT: a folder above is a link or not a folder")
+        if any(SECRET_NAME.search(part) for part in path.split(os.sep)):
+            why.append("SECRET_NAMED: protected names are not created")
+        if any(f"/{c}/".casefold() in f"{path}/".casefold() for c in CLOUD_PARTS):
+            why.append("CLOUD_FOLDER: it would sync to a cloud account")
+        d = parent
+        while d != os.path.dirname(d):
+            if os.path.lexists(os.path.join(d, ".git")):
+                why.append("INSIDE_REPOSITORY: destination")
+                break
+            d = os.path.dirname(d)
+        return why + guard.protects(path)
+
+    def _plan_folders(self, batch_id: str, now: datetime, requests: list[dict]) -> list[dict]:
+        if len(requests) > MAX_NEW_FOLDERS:
+            raise NotApplicable(f"a batch creates at most {MAX_NEW_FOLDERS} folders")
+        guard, planned, items = Guard(self.cfg.guard), set(), []
+        for req in sorted(requests, key=lambda r: r["dst"].count(os.sep)):
+            path = req["dst"]
+            why = self._folder_refusals(guard, path, planned)
+            if path in planned:
+                why.append("TWICE: the folder is listed twice")
+            planned.add(path)
+            items.append({"src": path, "dst": path, "sha256": "", "size": 0, "hold_days": 0,
+                          "reason": req.get("reason", ""), "evidence": req.get("evidence", ""),
+                          "verdict": BLOCK if why else ALLOW, "guard": why})
+        return items
+
     # ---- plan ------------------------------------------------------------------------------------
     def plan(self, kind: str, requests: list[dict]) -> dict:
         """Build and store a batch. Each request: src, dst (not for quarantine), reason, evidence,
@@ -152,6 +199,8 @@ class Engine:
         self.control.check_size(len(requests), 0)      # before reading any file
         now = self.clock()
         batch_id = f"{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
+        if kind == "make_folder":
+            return self._store(batch_id, kind, now, self._plan_folders(batch_id, now, requests))
         guard = Guard(self.cfg.guard)
         items = []
         for req in requests:
@@ -175,6 +224,9 @@ class Engine:
                           "hold_days": hold, "reason": req.get("reason", ""),
                           "evidence": req.get("evidence", ""), "verdict": verdict, "guard": why})
         self.control.check_size(len(items), sum(i["size"] for i in items))
+        return self._store(batch_id, kind, now, items)
+
+    def _store(self, batch_id: str, kind: str, now: datetime, items: list) -> dict:
         batch = {"batch_id": batch_id, "kind": kind, "created_at": now.isoformat(timespec="seconds"),
                  "items": items, "plan_hash": plan_hash(kind, items)}
         os.makedirs(self.cfg.batches, mode=0o700, exist_ok=True)
@@ -200,6 +252,10 @@ class Engine:
     # ---- apply -----------------------------------------------------------------------------------
     def _check_item(self, guard: Guard, kind: str, item: dict) -> list[str]:
         """Everything that must still be true right before this item moves. Empty = go."""
+        if kind == "make_folder":
+            planned = {item["dst"]}                          # itself; parents must exist or be made first
+            why = self._folder_refusals(guard, item["dst"], planned)
+            return ["BLOCK: " + "; ".join(why)] if why else []
         verdict, why = self._verdict(guard, kind, item["src"], item["dst"])
         if verdict != ALLOW:
             return [f"{verdict}: " + "; ".join(why)]
@@ -229,7 +285,12 @@ class Engine:
         if os.path.lexists(J.journal_path(self.cfg.journals, batch_id)):
             raise NotApplicable("this batch was already applied")
         guard = Guard(self.cfg.guard)               # loaded now, not when the batch was planned
-        blocked = [{"src": i["src"], "why": why} for i in items if (why := self._check_item(guard, kind, i))]
+        if kind == "make_folder":
+            planned = {i["dst"] for i in items}
+            blocked = [{"src": i["src"], "why": why} for i in items
+                       if (why := self._folder_refusals(guard, i["dst"], planned))]
+        else:
+            blocked = [{"src": i["src"], "why": why} for i in items if (why := self._check_item(guard, kind, i))]
         if blocked:
             raise NotApplicable(f"{len(blocked)} item(s) cannot be applied", blocked)
         self.control.may_run()              # again: the checks above can take a while
@@ -240,10 +301,15 @@ class Engine:
                 if check:
                     check()
                 beat()
-                why = self._check_item(guard, kind, items[n])
+                why = self._check_item(guard, kind, by_path[dst])
                 if why:
                     raise NotApplicable(why[0])
 
+            by_path = {i["dst"]: i for i in items}
+            if kind == "make_folder":
+                return J.make_folders(self.cfg.journals, batch_id, [i["dst"] for i in items],
+                                      plan_hash=batch["plan_hash"],
+                                      at=self.clock().isoformat(timespec="seconds"), check=before_each, fault=fault)
             return J.apply(self.cfg.journals, batch_id, [(i["src"], i["dst"]) for i in items], kind=kind,
                            plan_hash=batch["plan_hash"], at=self.clock().isoformat(timespec="seconds"),
                            check=before_each, fault=fault)
@@ -251,6 +317,8 @@ class Engine:
     def undo(self, batch_id: str) -> dict:
         """One click: put an applied batch back. It only reverses an approved move."""
         self.control.may_run()
+        if self.load(batch_id)["kind"] == "make_folder":     # removes only folders that are still empty
+            return J.undo(self.cfg.journals, batch_id)
         # putting a file back is a move too: something may depend on where it is now
         guard, blocked = Guard(self.cfg.guard), []
         for item in self.load(batch_id)["items"]:

@@ -293,6 +293,77 @@ def _missing_dirs(path: str) -> list[str]:
     return out[::-1]
 
 
+def make_folders(journal_dir: str, batch_id: str, paths: Iterable[str], *, plan_hash: str = "", at: str = "",
+                 check: Optional[Callable[[int, str, str], None]] = None,
+                 fault: Optional[Callable[[str, int], None]] = None) -> dict:
+    """Create every folder or none, parents first. Never takes over a folder that already exists. Undo and
+    rollback remove a folder only while it is empty."""
+    fault = fault or (lambda point, i: None)
+    with locked(journal_dir) as jdir:
+        path = journal_path(jdir, batch_id)
+        if os.path.lexists(path):
+            raise Refused(f"batch {batch_id} was already used")
+        folders = sorted(paths, key=lambda p: p.count(os.sep))
+        if not folders or len({fold(p) for p in folders}) != len(folders):
+            raise Refused("empty batch, or a folder appears twice")
+        ops = [{"src": p, "dst": p} for p in folders]
+        _create(path, {"type": "header", "batch_id": batch_id, "plan_hash": plan_hash, "kind": "make_folder",
+                       "at": at or _now(), "ops": ops})
+        try:
+            for i, p in enumerate(folders):
+                if check:
+                    check(i, p, p)
+                _append(path, {"type": "intent", "i": i})
+                fault("before_mkdir", i)
+                try:
+                    os.mkdir(p, 0o700)
+                except OSError as e:
+                    _append(path, {"type": "not_made", "i": i})       # whatever is there is not ours
+                    raise Refused(f"could not create the folder: {type(e).__name__}")
+                fault("after_mkdir", i)
+                st = os.lstat(p)
+                _append(path, {"type": "made", "i": i, "dev": st.st_dev, "ino": st.st_ino})
+            _append(path, {"type": "end", "status": APPLIED, "at": _now()})
+        except BaseException as exc:
+            try:
+                result = _reverse(path, ROLLED_BACK)
+            except Exception as again:  # noqa: BLE001 - report it; do not hide why the batch failed
+                result = {"batch_id": batch_id, "status": STUCK, "restored": 0, "changed_since": [],
+                          "problems": [f"rollback failed: {type(again).__name__}"]}
+            if not isinstance(exc, Exception):
+                raise
+            reason = f"{type(exc).__name__}: {exc}"
+            raise BatchFailed(reason, {**result, "reason": reason}) from exc
+        return {"batch_id": batch_id, "status": APPLIED, "moved": len(folders), "problems": []}
+
+
+def _reverse_folders(path: str, outcome: str, records: list) -> dict:
+    """Remove the folders this batch made, deepest first, only while empty. One with something in it is
+    kept and listed; that is an outcome, not a failure that would block later batches."""
+    header = records[0]
+    made = {r["i"]: r for r in records if r["type"] == "made"}
+    meant = {r["i"] for r in records if r["type"] == "intent"} - {r["i"] for r in records if r["type"] == "not_made"}
+    removed, kept = 0, []
+    for i in sorted(meant, reverse=True):
+        folder = header["ops"][i]["dst"]
+        try:
+            st = os.lstat(folder)
+        except FileNotFoundError:
+            continue
+        own = made.get(i)
+        if not stat.S_ISDIR(st.st_mode) or (own and (st.st_dev, st.st_ino) != (own["dev"], own["ino"])):
+            kept.append(folder)
+            continue
+        try:
+            os.rmdir(folder)                 # refuses a folder that holds anything
+            removed += 1
+        except OSError:
+            kept.append(folder)
+    _best_effort(path, {"type": "end", "status": outcome, "at": _now(), "problems": []})
+    return {"batch_id": header["batch_id"], "status": outcome, "restored": removed, "problems": [],
+            "changed_since": [], "kept": kept}
+
+
 def apply(journal_dir: str, batch_id: str, moves: Iterable[tuple[str, str]], *, plan_hash: str = "",
           kind: str = "move", at: str = "", check: Optional[Callable[[int, str, str], None]] = None,
           fault: Optional[Callable[[str, int], None]] = None) -> dict:
@@ -354,6 +425,8 @@ def _reverse(path: str, outcome: str, fallback: Optional[list] = None) -> dict:
             raise
         records = fallback       # still in memory during apply: send the files home anyway
     header = records[0]
+    if header.get("kind") == "make_folder":
+        return _reverse_folders(path, outcome, records)
     problems, restored, changed = [], 0, []
     for i in range(len(header["ops"]) - 1, -1, -1):
         op = header["ops"][i]

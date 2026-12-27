@@ -423,6 +423,21 @@ class GuardianProposals(Bridge):
 
 
 class GuardianRoutes(Bridge):
+    def setUp(self):
+        super().setUp()
+
+        def volumes():                      # never probes the real disks
+            if self.broken:
+                raise OSError("no disk tool")
+            return []
+        self.broken = False
+        self.server.files_options["volumes"] = volumes
+
+    def test_unreadable_volumes_do_not_break_the_status(self):
+        self.broken = True
+        status, body = self.call("/guardian")
+        self.assertEqual((status, body["volumes"], body["waiting"]), (200, [], "could not read the volumes"))
+
     def test_off_until_turned_on_and_only_the_owner(self):
         status, body = self.call("/guardian")
         self.assertEqual((status, body["settings"]["enabled"]), (200, False))

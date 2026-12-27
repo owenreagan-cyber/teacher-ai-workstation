@@ -65,6 +65,15 @@ class ServiceTests(unittest.TestCase):
         self.guardian(cleaner=broken).tick()
         self.assertEqual((len(self.cleaned), len(self.proposed)), (1, 1))
 
+    def test_unreadable_volumes_mean_wait(self):
+        def broken():
+            raise OSError("x")
+        self.guardian().change({"enabled": True})
+        self.now = SATURDAY
+        self.assertEqual(self.guardian(volumes=broken).tick()["waiting"], "could not read the volumes")
+        self.assertEqual((self.cleaned, self.proposed), ([], []))
+        self.assertTrue(self.guardian().tick()["ran"])          # the sweep is still due
+
     def test_settings_are_checked(self):
         for patch in ({"amber": 5}, {"critical": 0}, {"amber": 90}, {"weekday": 7}, {"at": "25:00"},
                       {"tools": ["rm"]}, {"enabled": "yes"}, {"extra": 1}, {"red": True}):

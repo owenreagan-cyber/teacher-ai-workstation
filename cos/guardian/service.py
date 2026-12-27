@@ -108,6 +108,13 @@ class Guardian:
         ensure_private_dir(self.dir)
         save_json(os.path.join(self.dir, "state.json"), {**self._state(), **values})
 
+    def _volumes(self) -> Optional[list]:
+        """The volumes, or None when they cannot be read (a disk tool missing or failing)."""
+        try:
+            return list(self.volumes())
+        except Exception:  # noqa: BLE001 - "cannot tell" is an answer, never a crash
+            return None
+
     def tick(self) -> dict:
         s = self.settings()
         if not s["enabled"]:
@@ -119,7 +126,11 @@ class Guardian:
         except Exception as e:  # noqa: BLE001 - Stop and Pause raise; their wording is fixed
             halted = str(e)
         rules = P.Settings(True, s["amber"], s["red"], s["critical"], s["weekday"], time.fromisoformat(s["at"]))
-        decision = P.decide(self.volumes(), rules, now=now, last_sweep=_moment(state.get("last_sweep")),
+        volumes = self._volumes()
+        if volumes is None:
+            self._save_state(checked_at=now.isoformat(timespec="seconds"), waiting="could not read the volumes")
+            return {"ran": False, "waiting": "could not read the volumes"}
+        decision = P.decide(volumes, rules, now=now, last_sweep=_moment(state.get("last_sweep")),
                             last_auto=_moment(state.get("last_auto")), enabled_at=_moment(state.get("enabled_at")),
                             idle_seconds=self.idle(), gate_reason=self.gate_reason(), halted=halted)
         self._save_state(checked_at=now.isoformat(timespec="seconds"), waiting=decision.waiting)
@@ -141,8 +152,9 @@ class Guardian:
     def status(self) -> dict:
         s, state = self.settings(), self._state()
         rules = P.Settings(s["enabled"], s["amber"], s["red"], s["critical"])
+        found = self._volumes()
         volumes = [{"name": v.name, "free_bytes": v.free, "total_bytes": v.total,
-                    "level": P.level(v.free_percent, rules)} for v in self.volumes()]
+                    "level": P.level(v.free_percent, rules)} for v in found or []]
         return {"settings": s, "tools": list(TOOL_NAMES), "volumes": volumes,
-                "checked_at": state.get("checked_at", ""), "waiting": state.get("waiting", ""),
+                "checked_at": state.get("checked_at", ""), "waiting": "could not read the volumes" if found is None else state.get("waiting", ""),
                 "digest": P.digest(self.cleaner.events(), self.now(), self.waiting_batches())}

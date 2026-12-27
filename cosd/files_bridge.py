@@ -29,6 +29,7 @@ from cos.files.schedule import Gate
 from cos.guardian import proposals as G
 from cos.guardian.cleaner import Cleaner
 from cos.guardian.service import Guardian, SettingsError
+from cos.guardian.volumes import list_volumes
 from cos.files.config import load_config
 from cos.files.index import IndexRefused, save_json
 from cos.files.limits import Limits
@@ -54,8 +55,8 @@ class FilesBridge:
     def __init__(self, db, state_base=None, *, guard: Optional[GuardConfig] = None,
                  limits: Optional[Limits] = None, is_open: Callable = E.open_files,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 gate: Callable[..., Gate] = Gate):
-        self.gate = gate
+                 gate: Callable[..., Gate] = Gate, volumes: Callable[[], list] = list_volumes):
+        self.gate, self.volumes = gate, volumes
         self.state = os.path.realpath(state_base if state_base is not None else state_dir())
         self.files_dir = os.path.join(self.state, "files")
         self.approvals = ApprovalRepository(db, clock=clock)
@@ -245,13 +246,15 @@ class FilesBridge:
         def propose() -> dict:
             try:
                 return self.propose_cleanup(os.path.expanduser("~/Downloads"), now=self.clock().timestamp())
-            except BridgeError:          # no approved folders yet: nothing to propose
+            except BridgeError as exc:
+                if exc.code != "no_folders":      # anything else is a failure worth logging
+                    raise
                 return {}
 
         def waiting() -> int:
             return sum(1 for b in self.overview().get("batches", []) if b.get("status") == "PENDING")
 
-        return Guardian(self.state, may_run=control.may_run, propose=propose, waiting_batches=waiting,
+        return Guardian(self.state, volumes=self.volumes, may_run=control.may_run, propose=propose, waiting_batches=waiting,
                         cleaner=Cleaner(self.state, may_run=control.may_run, audit=audit))
 
     def guardian_status(self) -> dict:

@@ -39,6 +39,8 @@ from .event_bus import get_event_bus
 from .httputil import BadContentLength, content_length
 from .execution.engine import ExecutionEngine
 from .execution_http import dispatch_execution_request
+from cos.guardian.service import TICK_SECONDS
+
 from .files_bridge import FilesBridge
 from .files_http import dispatch_files_request
 from .monitor import runtime_snapshot
@@ -702,6 +704,16 @@ def validate_bind_host(host: str) -> str:
     raise ValueError(f"refusing to bind cosd to non-loopback host {host!r}")
 
 
+def _guardian_clock(httpd, stopping: threading.Event) -> None:
+    """The Storage Guardian's own schedule. It does nothing until Owen turns it on."""
+    while not stopping.wait(TICK_SECONDS):
+        try:
+            bridge = FilesBridge(httpd.task_registry.db, httpd.state_base, **httpd.files_options)
+            bridge.guardian(audit=httpd.audit).tick()
+        except Exception as exc:  # noqa: BLE001 - the clock must survive; the message may name a file
+            LOG.warning("storage guardian tick failed: %s", type(exc).__name__)
+
+
 def run_server(
     *,
     host: str = DEFAULT_HOST,
@@ -727,8 +739,11 @@ def run_server(
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, handle_sigterm)
         signal.signal(signal.SIGINT, handle_sigterm)
+    stopping = threading.Event()
+    threading.Thread(target=_guardian_clock, args=(httpd, stopping), daemon=True, name="guardian").start()
     try:
         httpd.serve_forever(poll_interval=0.2)
     finally:
+        stopping.set()
         httpd.server_close()
         LOG.info("cosd stopped")

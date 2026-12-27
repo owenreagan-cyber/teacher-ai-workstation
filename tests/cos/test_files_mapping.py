@@ -231,6 +231,12 @@ class CommandTests(Base):
         self.assertIn("OSError", text)
         self.assertNotIn("Jordan", text)
 
+    def test_the_map_and_guardian_commands_both_exist(self):
+        from cos import cli
+        parser = cli.parser()
+        self.assertIs(parser.parse_args(["files", "map", "nas"]).func, cli.cmd_files)
+        self.assertIs(parser.parse_args(["guardian", "dry-run"]).func, cli.cmd_guardian)
+
     def test_stop_and_pause_are_obeyed(self):
         from cos.config import load_config
         with mock.patch.dict(os.environ, {"HOME": self.home}):

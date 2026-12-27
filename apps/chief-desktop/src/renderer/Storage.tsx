@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { formatBytes } from "../shared/devscan";
+import { GuardianSection, type GuardianBridge } from "./Guardian";
 import { visibleText, type FilesError } from "../shared/files";
 import type { StorageView } from "../shared/storage";
 import type { ChiefBridge } from "../shared/types";
 
-export type StorageBridge = Pick<ChiefBridge, "filesStorage" | "filesMeasure" | "filesPause" | "stop" | "resume">;
+export type StorageBridge = Pick<ChiefBridge, "filesStorage" | "filesMeasure" | "filesPause" | "stop" | "resume"> & GuardianBridge;
 
 const BUTTON = "rounded-lg border border-line px-3 py-1 text-[13px] hover:bg-bg disabled:cursor-not-allowed disabled:opacity-50";
 const CARD = "space-y-2 rounded-xl border border-line bg-surface p-4";
@@ -76,6 +77,7 @@ export function StoragePage({ bridge, initial }: { bridge: StorageBridge; initia
       {data?.stopped && <p className="text-[13px] text-bad">The emergency stop is on.</p>}
       {data?.paused && <p className="text-[13px] text-warn">File jobs are paused.</p>}
       {data?.problem && <p className="text-[13px] text-muted">{visibleText(data.problem)}.</p>}
+      <GuardianSection bridge={bridge} />
       {data && (
         <>
           <section className={CARD} aria-label="Free space">

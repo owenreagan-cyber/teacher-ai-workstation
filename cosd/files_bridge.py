@@ -24,7 +24,12 @@ from cos.files import journal as J
 from cos.files.guard import GuardConfig
 from cos.files import propose as P
 from cos.files import storage_view as S
+from cos.files.limits import JobControl
 from cos.files.schedule import Gate
+from cos.guardian import proposals as G
+from cos.guardian.cleaner import Cleaner
+from cos.guardian.service import Guardian, SettingsError
+from cos.guardian.volumes import list_volumes
 from cos.files.config import load_config
 from cos.files.index import IndexRefused, save_json
 from cos.files.limits import Limits
@@ -50,8 +55,8 @@ class FilesBridge:
     def __init__(self, db, state_base=None, *, guard: Optional[GuardConfig] = None,
                  limits: Optional[Limits] = None, is_open: Callable = E.open_files,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 gate: Callable[..., Gate] = Gate):
-        self.gate = gate
+                 gate: Callable[..., Gate] = Gate, volumes: Callable[[], list] = list_volumes):
+        self.gate, self.volumes = gate, volumes
         self.state = os.path.realpath(state_base if state_base is not None else state_dir())
         self.files_dir = os.path.join(self.state, "files")
         self.approvals = ApprovalRepository(db, clock=clock)
@@ -211,6 +216,58 @@ class FilesBridge:
         if not requests:
             return {"ok": True, "batch": None, **counts}
         return {**self.plan("move", requests), **counts}
+
+    def propose_cleanup(self, downloads: str, *, now: float, last_used: Callable = G.spotlight_last_used) -> dict:
+        """The Guardian's proposals as one approval batch, inside the approved folders only. Nothing
+        is added while another batch is waiting."""
+        engine, problem = self.engine()
+        roots = engine._roots()
+        if not roots:
+            raise BridgeError(409, "no_folders", problem or "no folders are approved yet")
+        engine.control.may_run()
+        if any(b.get("status") == "PENDING" for b in self.overview().get("batches", [])):
+            return {"ok": True, "batch": None, "waiting": True}
+        # judged on where the folder really is: neither a link nor ".." may lead outside
+        inside = os.path.realpath(downloads) == downloads \
+            and any(downloads == r or downloads.startswith(r + os.sep) for r in roots)
+        found = G.downloads(downloads, now) if inside else []
+        old, notes = G.old_files(roots, now, last_used=last_used, skip=(downloads,))
+        found += old
+        chosen = G.fit(found, self.limits.max_items, self.limits.max_bytes)
+        counts = {**notes, "proposed": len(chosen), "left_for_later": len(found) - len(chosen)}
+        if not chosen:
+            return {"ok": True, "batch": None, **counts}
+        return {**self.plan("quarantine", chosen), **counts}
+
+    # ---- the Storage Guardian --------------------------------------------------------------------
+    def guardian(self, audit: Optional[Callable] = None) -> Guardian:
+        control = JobControl(self.state, self.limits)
+
+        def propose() -> dict:
+            try:
+                return self.propose_cleanup(os.path.expanduser("~/Downloads"), now=self.clock().timestamp())
+            except BridgeError as exc:
+                if exc.code != "no_folders":      # anything else is a failure worth logging
+                    raise
+                return {}
+
+        def waiting() -> int:
+            return sum(1 for b in self.overview().get("batches", []) if b.get("status") == "PENDING")
+
+        return Guardian(self.state, volumes=self.volumes, may_run=control.may_run, propose=propose, waiting_batches=waiting,
+                        cleaner=Cleaner(self.state, may_run=control.may_run, audit=audit))
+
+    def guardian_status(self) -> dict:
+        return {"ok": True, **self.guardian().status()}
+
+    def guardian_settings(self, patch) -> dict:
+        if not isinstance(patch, dict) or not patch:
+            raise BridgeError(400, "usage", "settings required")
+        try:
+            self.guardian().change(patch)
+        except SettingsError as exc:
+            raise BridgeError(400, "usage", str(exc))
+        return self.guardian_status()
 
     # ---- the owner's decisions -------------------------------------------------------------------
     def _decidable(self, engine: E.Engine, batch_id: str, plan_hash) -> tuple[dict, dict]:

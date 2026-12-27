@@ -21,6 +21,8 @@ import {
   type CommuteData,
   type MailData,
 } from "../shared/home";
+import type { GuardianView } from "../shared/guardian";
+import { GuardianDigest } from "./Guardian";
 import { toDevWork, type DevWork, type DevWorkRepo } from "../shared/devwork";
 import { WeatherIcon } from "./Blocks";
 import { TaskCenter } from "./Tasks";
@@ -583,6 +585,10 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
     window.addEventListener("focus", load); // coming back from a scan or another app refreshes it
     return () => { live = false; window.removeEventListener("focus", load); };
   }, []);
+  const [guardian, setGuardian] = useState<GuardianView | null>(null);
+  useEffect(() => {
+    void window.chief.filesGuardian?.().then((g) => { if (g.ok) setGuardian(g); }, () => {});
+  }, []);
   return (
     <div className="@container mx-auto max-w-[1280px] space-y-4 p-6">
       <header className="flex flex-wrap items-end gap-3">
@@ -626,6 +632,7 @@ export function TodayPage({ home, now, briefing, onBrief, onAction, onRetry }: T
       {snap && (
         <>
           <NeedsCards section={snap.needs} onAction={onAction} />
+          {guardian?.settings.enabled && <GuardianDigest view={guardian} />}
           {/* The bento: tiles of different sizes. One column when narrow, four when the window is wide. */}
           <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-4" data-bento="today">
             <div className="@5xl:col-span-2"><CalendarCard calendar={snap.calendar} reminders={snap.reminders} now={now} /></div>

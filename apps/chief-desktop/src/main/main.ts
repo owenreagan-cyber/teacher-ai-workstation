@@ -627,6 +627,8 @@ function registerIpc(): void {
   const files = filesActions((path, body) => runtime.filesCall(path, body), showBox);
   handle("chief:files-storage", () => files.storage());
   handle("chief:files-measure", () => files.measure());
+  handle("chief:files-guardian", () => files.guardian());
+  handle("chief:files-guardian-settings", (patch) => files.guardianSettings(patch));
   handle("chief:files-propose", () => files.propose());
   handle("chief:files-overview", () => files.overview());
   handle("chief:files-approve", (id, hash) => files.approve(id, hash));

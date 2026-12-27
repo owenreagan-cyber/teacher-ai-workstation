@@ -4,6 +4,7 @@
 // they decline, stop, or put back a move Owen already approved.
 import { parseBatch, parseOverview, visibleText, type FileBatch, type FileEdit, type FilesError, type FilesOverview, type FilesResult } from "../shared/files.js";
 import { parseStorage, type StorageView } from "../shared/storage.js";
+import { parseGuardian, validatePatch, type GuardianView } from "../shared/guardian.js";
 import type { ShowMessageBox } from "./site-approval.js";
 
 export type FilesCall = (path: string, body?: unknown) => Promise<{ status: number; body: Record<string, unknown> }>;
@@ -87,7 +88,31 @@ export function filesActions(call: FilesCall, show: ShowMessageBox) {
     return res.ok ? { ok: true } : res;
   };
 
+  async function guardian(body?: unknown): Promise<GuardianView | FilesError> {
+    const res = await send("/guardian", body);
+    if (!res.ok) return res;
+    return parseGuardian(res.body) ?? fail("the Storage Guardian's status could not be read");
+  }
+
   return {
+    guardian: () => guardian(),
+    // Turning it on, or letting one more tool delete its cache, is Owen's to confirm. Less is not asked.
+    guardianSettings: async (value: unknown): Promise<GuardianView | FilesError> => {
+      const patch = validatePatch(value);
+      const now = await guardian();
+      if (!now.ok) return now;
+      const added = (patch.tools ?? []).filter((t) => !now.settings.tools.includes(t));
+      const on = patch.enabled === true && !now.settings.enabled;
+      const tools = patch.tools ?? now.settings.tools;
+      if (on || added.length > 0) {
+        const detail = `It will clean these caches by itself: ${tools.join(", ") || "none"}. Cache cleanups cannot be undone.`
+          + (tools.includes("homebrew") ? " Homebrew's cleanup also removes old versions of installed programs." : "")
+          + " Everything else waits for your approval.";
+        const message = on ? "Turn on the Storage Guardian?" : `Let it also clean: ${added.join(", ")}?`;
+        if (!(await confirm(show, visibleText(message), detail, "Allow"))) return DECLINED;
+      }
+      return guardian(patch);
+    },
     async overview(): Promise<FilesOverview | FilesError> {
       const res = await send("/v1/files");
       if (!res.ok) return res;

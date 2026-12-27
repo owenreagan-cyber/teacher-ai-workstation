@@ -219,6 +219,36 @@ class Failures(Fixture):
             J.apply(self.jdir, "b1", self.moves)
         self.assertAllHome()
 
+    def test_short_writes_are_completed(self):
+        real = os.write
+        with mock.patch.object(J.os, "write", lambda fd, data: real(fd, bytes(data)[:7])):
+            J.apply(self.jdir, "b1", self.moves)
+        self.assertEqual(J.status(self.records()), J.APPLIED)
+        self.assertEqual(J.undo(self.jdir, "b1")["status"], J.UNDONE)
+        self.assertAllHome()
+
+    def test_half_written_record_is_removed_and_the_batch_reversed(self):
+        real, calls = os.write, []
+
+        def write(fd, data):
+            calls.append(1)
+            if len(calls) == 6:                      # part of a record lands, then the disk is full
+                real(fd, bytes(data)[:5])
+                return 0
+            return real(fd, data)
+        with mock.patch.object(J.os, "write", write), self.assertRaises(J.BatchFailed) as cm:
+            J.apply(self.jdir, "b1", self.moves)
+        self.assertEqual(cm.exception.result["status"], J.ROLLED_BACK)
+        self.assertEqual(J.status(self.records()), J.ROLLED_BACK)
+        self.assertAllHome()
+
+    def test_unreadable_journal_during_rollback_still_sends_files_home(self):
+        with mock.patch.object(J, "read", side_effect=OSError(errno.EIO, "gone")), \
+                self.assertRaises(J.BatchFailed):
+            J.apply(self.jdir, "b1", self.moves, fault=self.fail_at("after_move", 2))
+        for n, (src, _dst) in enumerate(self.moves):
+            self.assertEqual(self.text(src), f"file {n}")
+
     def test_symlinked_destination_folder_is_refused(self):
         elsewhere = os.path.join(self.tmp, "elsewhere")
         os.makedirs(elsewhere)
@@ -296,6 +326,8 @@ class Crashes(Fixture):
             f.write(b"0123 {\"type\":\"do")
         self.assertEqual(J.recover(self.jdir)[0]["status"], J.ROLLED_BACK)
         self.assertAllHome()
+        self.assertEqual(J.recover(self.jdir), [], "appending after a torn line must not damage the journal")
+        self.assertEqual(J.status(J.read(path)), J.ROLLED_BACK)
         with open(path, "r+b") as f:
             f.write(b"ffffffffffffffff")
         self.assertEqual(J.recover(self.jdir)[0]["status"], J.STUCK)

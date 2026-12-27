@@ -16,6 +16,7 @@ import ctypes
 import ctypes.util
 import errno
 import fcntl
+import functools
 import hashlib
 import json
 import os
@@ -53,12 +54,16 @@ class BatchFailed(Exception):
 
 # --------------------------------------------------------------------------- the one syscall that moves
 
+@functools.lru_cache(maxsize=1)
 def _load_rename():
     libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
-    if sys.platform == "darwin":
-        fn, flag = libc.renameatx_np, 0x00000004      # RENAME_EXCL
-    else:
-        fn, flag = libc.renameat2, 0x00000001         # RENAME_NOREPLACE
+    try:
+        if sys.platform == "darwin":
+            fn, flag = libc.renameatx_np, 0x00000004      # RENAME_EXCL
+        else:
+            fn, flag = libc.renameat2, 0x00000001         # RENAME_NOREPLACE
+    except AttributeError:
+        raise Refused("this system has no rename that refuses to overwrite")
     fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
     fn.restype = ctypes.c_int
     return fn, flag
@@ -112,10 +117,16 @@ def snapshot(path: str) -> dict:
         opened = os.fstat(f.fileno())
         if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino):
             raise Refused(f"file changed while being read: {path}")
+        read_bytes = 0
         for chunk in iter(lambda: f.read(1 << 20), b""):
             digest.update(chunk)
-    return {"dev": st.st_dev, "ino": st.st_ino, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
-            "mode": stat.S_IMODE(st.st_mode), "flags": flags, "sha256": digest.hexdigest()}
+            read_bytes += len(chunk)
+        after = os.fstat(f.fileno())
+    if (read_bytes != opened.st_size or after.st_size != opened.st_size
+            or after.st_mtime_ns != opened.st_mtime_ns):
+        raise Refused(f"file changed while being read: {path}")
+    return {"dev": opened.st_dev, "ino": opened.st_ino, "size": opened.st_size, "mtime_ns": opened.st_mtime_ns,
+            "mode": stat.S_IMODE(opened.st_mode), "flags": flags, "sha256": digest.hexdigest()}
 
 
 def _same_content(a: dict, b: dict) -> bool:
@@ -162,6 +173,16 @@ def _sync(fd: int) -> None:
             fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """os.write may write only part of the data without raising."""
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError(errno.ENOSPC, "journal write made no progress")
+        view = view[n:]
+
+
 def journal_path(journal_dir: str, batch_id: str) -> str:
     if not BATCH_ID.match(batch_id or ""):
         raise Refused(f"bad batch id: {batch_id!r}")
@@ -172,7 +193,7 @@ def _create(path: str, header: dict) -> None:
     tmp = path + ".new"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     try:
-        os.write(fd, _line(header))
+        _write_all(fd, _line(header))
         _sync(fd)
     finally:
         os.close(fd)
@@ -180,30 +201,32 @@ def _create(path: str, header: dict) -> None:
 
 
 def _append(path: str, record: dict) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
+    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW)
     try:
-        os.write(fd, _line(record))
+        end = os.fstat(fd).st_size
+        if end and os.pread(fd, 1, end - 1) != b"\n":       # cut off a torn record before adding one
+            end = os.pread(fd, end, 0).rfind(b"\n") + 1
+            os.ftruncate(fd, end)
+        _write_all(fd, _line(record))        # a torn one is cut off by the next append
         _sync(fd)
     finally:
         os.close(fd)
 
 
 def read(path: str) -> list[dict]:
-    """Every record. A torn LAST line (a crash mid-write) is ignored; damage anywhere else is an error."""
+    """Every record. Text after the last newline is a write that never finished and is ignored; a damaged
+    complete line is an error."""
     with open(path, "rb") as f:
         lines = f.read().split(b"\n")
+    lines.pop()                      # empty after a complete write, otherwise the torn remainder
     records = []
     for n, raw in enumerate(lines):
-        if not raw:
-            continue
         try:
             check, body = raw.decode().split(" ", 1)
             if hashlib.sha256(body.encode()).hexdigest()[:16] != check:
                 raise ValueError("checksum")
             records.append(json.loads(body))
         except (ValueError, UnicodeDecodeError):
-            if n == len(lines) - 1:      # no newline followed it: the write never finished
-                break
             raise JournalCorrupt(f"{path}: record {n + 1} is damaged")
     if not records or records[0].get("type") != "header":
         raise JournalCorrupt(f"{path}: no header")
@@ -281,8 +304,9 @@ def apply(journal_dir: str, batch_id: str, moves: Iterable[tuple[str, str]], *, 
         if os.path.lexists(path):
             raise Refused(f"batch {batch_id} was already used")
         ops = _plan(moves)
-        _create(path, {"type": "header", "batch_id": batch_id, "plan_hash": plan_hash, "kind": kind,
-                       "at": _now(), "ops": ops})
+        header = {"type": "header", "batch_id": batch_id, "plan_hash": plan_hash, "kind": kind,
+                  "at": _now(), "ops": ops}
+        _create(path, header)
         try:
             for i, op in enumerate(ops):
                 if check:
@@ -303,7 +327,12 @@ def apply(journal_dir: str, batch_id: str, moves: Iterable[tuple[str, str]], *, 
             fault("before_end", len(ops))
             _append(path, {"type": "end", "status": APPLIED, "at": _now()})
         except BaseException as exc:
-            result = _reverse(path, ROLLED_BACK)
+            try:
+                memory = [header] + [{"type": "intent", "i": i} for i in range(len(ops))]
+                result = _reverse(path, ROLLED_BACK, fallback=memory)
+            except Exception as again:  # noqa: BLE001 - report it; do not hide why the batch failed
+                result = {"batch_id": batch_id, "status": STUCK, "restored": 0, "changed_since": [],
+                          "problems": [f"rollback failed: {type(again).__name__}: {again}"]}
             reason = f"{type(exc).__name__}: {exc}"
             if not isinstance(exc, Exception):
                 raise
@@ -317,8 +346,13 @@ def _best_effort(path: str, record: dict) -> None:
         _append(path, record)
 
 
-def _reverse(path: str, outcome: str) -> dict:
-    records = read(path)
+def _reverse(path: str, outcome: str, fallback: Optional[list] = None) -> dict:
+    try:
+        records = read(path)
+    except (OSError, JournalCorrupt):
+        if fallback is None:
+            raise
+        records = fallback       # still in memory during apply: send the files home anyway
     header = records[0]
     problems, restored, changed = [], 0, []
     for i in range(len(header["ops"]) - 1, -1, -1):
@@ -378,7 +412,7 @@ def recover(journal_dir: str) -> list[dict]:
                 records = read(path)
                 if status(records) in (None, STUCK):
                     results.append(_reverse(path, ROLLED_BACK))
-            except (JournalCorrupt, OSError) as e:
+            except Exception as e:  # noqa: BLE001 - one bad journal must not block the others
                 results.append({"batch_id": name[:-len(".journal")], "status": STUCK, "restored": 0,
                                 "problems": [str(e)], "changed_since": []})
     return results

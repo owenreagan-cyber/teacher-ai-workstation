@@ -21,7 +21,8 @@ const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.map(rec) : []);
 
 export function parseStorage(body: Record<string, unknown>): StorageView | null {
-  if (body.ok !== true || !Array.isArray(body.trend) || !Array.isArray(body.pending)) return null;
+  // every section the screen shows as complete must have arrived, or "nothing held" would be a guess
+  if (body.ok !== true || ![body.trend, body.growth, body.quarantine, body.pending].every(Array.isArray)) return null;
   // Without the brake's state the screen cannot say whether files may move, so it shows nothing.
   const control = rec(body.control);
   if (typeof control.paused !== "boolean" || typeof control.stopped !== "boolean") return null;
@@ -40,10 +41,10 @@ export function parseStorage(body: Record<string, unknown>): StorageView | null 
     quarantine: held.flatMap((h) => {
       const size = num(h.size);
       const daysLeft = num(h.days_left);
-      return str(h.origin) && size !== null && daysLeft !== null ? [{ origin: str(h.origin), size, daysLeft }] : [];
+      return !str(h.problem) && str(h.origin) && size !== null && daysLeft !== null ? [{ origin: str(h.origin), size, daysLeft }] : [];
     }),
     // a record with a problem, or without its figures, is counted as unreadable, never shown as zero
-    quarantineUnreadable: held.filter((h) => !str(h.origin) || num(h.size) === null || num(h.days_left) === null).length,
+    quarantineUnreadable: held.filter((h) => !!str(h.problem) || !str(h.origin) || num(h.size) === null || num(h.days_left) === null).length,
     pending: list(body.pending).flatMap((p) => {
       const files = num(p.files);
       return str(p.batch_id) && files !== null ? [{ batchId: str(p.batch_id), kind: str(p.kind), files }] : [];

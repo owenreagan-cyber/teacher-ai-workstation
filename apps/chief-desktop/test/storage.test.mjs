@@ -39,6 +39,9 @@ test("a missing figure says so rather than showing zero, and a stop offers resum
 test("an odd answer is refused, and measure and propose post only fixed empty bodies", async () => {
   assert.equal(parseStorage({ ok: true }), null);
   assert.equal(parseStorage(body({ control: undefined })), null, "unknown brake state is not shown as running");
+  assert.equal(parseStorage(body({ quarantine: undefined })), null, "a missing section is not an empty one");
+  const flagged = parseStorage(body({ quarantine: [{ origin: "/o", size: 1, days_left: 2, problem: "x" }] }));
+  assert.deepEqual([flagged.quarantine, flagged.quarantineUnreadable], [[], 1]);
   const odd = parseStorage(body({ quarantine: [{ origin: "/o", size: 1 }] }));
   assert.deepEqual([odd.quarantine, odd.quarantineUnreadable], [[], 1], "missing days left is not zero days");
   const calls = [];

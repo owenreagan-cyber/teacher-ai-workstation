@@ -14,8 +14,7 @@ than the screening limit makes the inspection PARTIAL.
 """
 from __future__ import annotations
 
-from cos.files.reader.base import (EMPTY, FAILED, INSPECTION_COMPLETE, INSPECTION_PARTIAL, OK, Extractor, bound_text,
-                                 module_available)
+from cos.files.reader.base import (EMPTY, FAILED, INSPECTION_COMPLETE, INSPECTION_PARTIAL, OK, Extractor, bound_text)
 from cos.files.reader.ooxml import NS, OoxmlError, OoxmlPackage, text_of
 
 P = "{%s}" % NS["p"]
@@ -32,16 +31,13 @@ class PptxExtractor(Extractor):
     extensions = (".pptx", ".pptm", ".potx")
 
     def availability(self):
-        return True, "python-pptx" if module_available("pptx") else "stdlib-ooxml"
+        return True, "stdlib-ooxml"    # the optional libraries are never used: they skip privacy screening
 
     def extract(self, path, limits, expect=None):
         backend = self.availability()[1]
         side, complete, pics, pic_counts = "", False, None, []
         try:
-            if backend == "stdlib-ooxml":
-                core, slides, side, complete, pics, pic_counts = self._stdlib(path, limits, expect)
-            else:  # pragma: no cover
-                core, slides = self._lib(path)
+            core, slides, side, complete, pics, pic_counts = self._stdlib(path, limits, expect)
         except OoxmlError as e:
             return self.result(FAILED, error=str(e), metadata={"backend": backend})
         by_slide = (pics or {}).get("by_unit", {})
@@ -131,15 +127,3 @@ class PptxExtractor(Extractor):
         if pics and (pics["counts"].get("images_not_run") or 0):
             complete = False      # 0.2.4 review H2: pictures on text-thin slides were selected but never read
         return core, slides, side, complete, pics, pic_counts
-
-    def _lib(self, path):  # pragma: no cover - python-pptx is not installed in MFI 0.1
-        import pptx
-        from cos.files.reader.safety import open_user_file_readonly
-        with open_user_file_readonly(path) as f:
-            prs = pptx.Presentation(f)
-        slides = []
-        for s in prs.slides:
-            title = s.shapes.title.text if s.shapes.title is not None else None
-            texts = [sh.text_frame.text for sh in s.shapes if sh.has_text_frame and sh != s.shapes.title]
-            slides.append((title, "\n".join(texts)))
-        return prs.core_properties.title or None, slides

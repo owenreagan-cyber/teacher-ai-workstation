@@ -11,6 +11,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Optional
@@ -46,8 +47,8 @@ def _load_cache(path: str) -> dict:
 
 def save_json(path: str, value) -> None:
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    # a new owner-only file with a random name, so nothing planted at a fixed name is followed
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(value, f)
     os.replace(tmp, path)
@@ -81,6 +82,7 @@ def build_index(roots: list, *, limits: Limits = Limits(), files_dir: Optional[s
             protected.append({"path": path, "why": category})
 
     scanner.on_restricted = restricted
+    scanner.on_entry = beat                     # Stop and Pause apply during the walk too
     result = scanner.scan()
     cache_path = os.path.join(files_dir, "hash-cache.json")
     old, new, hashed, reused = _load_cache(cache_path), {}, 0, 0

@@ -16,8 +16,7 @@ from __future__ import annotations
 import io
 import xml.etree.ElementTree as ET
 
-from cos.files.reader.base import (EMPTY, FAILED, INSPECTION_COMPLETE, INSPECTION_PARTIAL, OK, Extractor, bound_text,
-                                 module_available)
+from cos.files.reader.base import (EMPTY, FAILED, INSPECTION_COMPLETE, INSPECTION_PARTIAL, OK, Extractor, bound_text)
 from cos.files.reader.ooxml import NS, OoxmlError, OoxmlPackage
 
 S = "{%s}" % NS["s"]
@@ -32,16 +31,13 @@ class XlsxExtractor(Extractor):
     extensions = (".xlsx", ".xlsm", ".xltx")
 
     def availability(self):
-        return True, "openpyxl" if module_available("openpyxl") else "stdlib-ooxml"
+        return True, "stdlib-ooxml"    # the optional libraries are never used: they skip privacy screening
 
     def extract(self, path, limits, expect=None):
         backend = self.availability()[1]
         complete, side = False, ""
         try:
-            if backend == "stdlib-ooxml":
-                sheets, side, complete = self._stdlib(path, limits, expect)
-            else:  # pragma: no cover
-                sheets = self._lib(path, limits)
+            sheets, side, complete = self._stdlib(path, limits, expect)
         except (OoxmlError, ET.ParseError) as e:
             return self.result(FAILED, error=str(e) if isinstance(e, OoxmlError) else "malformed XML in package",
                                metadata={"backend": backend})
@@ -122,17 +118,3 @@ class XlsxExtractor(Extractor):
             if len(rows) >= max_rows:
                 break
         return rows
-
-    def _lib(self, path, limits):  # pragma: no cover - openpyxl is not installed in MFI 0.1
-        import openpyxl
-        from cos.files.reader.safety import open_user_file_readonly
-        with open_user_file_readonly(path) as f:
-            wb = openpyxl.load_workbook(f, read_only=True, data_only=True)
-            out = []
-            for ws in wb.worksheets:
-                rows = []
-                for row in ws.iter_rows(max_row=limits.sample_rows + 1, max_col=MAX_COLS, values_only=True):
-                    rows.append(["" if v is None else str(v)[:100] for v in row])
-                out.append((ws.title, rows))
-            wb.close()
-        return out

@@ -14,8 +14,7 @@ inspection PARTIAL.
 """
 from __future__ import annotations
 
-from cos.files.reader.base import (EMPTY, FAILED, INSPECTION_COMPLETE, INSPECTION_PARTIAL, OK, Extractor, bound_text,
-                                 module_available)
+from cos.files.reader.base import (EMPTY, FAILED, INSPECTION_COMPLETE, INSPECTION_PARTIAL, OK, Extractor, bound_text)
 from cos.files.reader.ooxml import NS, OoxmlError, OoxmlPackage, paragraph_texts
 
 W = "{%s}" % NS["w"]
@@ -32,16 +31,13 @@ class DocxExtractor(Extractor):
     extensions = (".docx", ".docm", ".dotx")
 
     def availability(self):
-        return True, "python-docx" if module_available("docx") else "stdlib-ooxml"
+        return True, "stdlib-ooxml"    # the optional libraries are never used: they skip privacy screening
 
     def extract(self, path, limits, expect=None):
         backend = self.availability()[1]
         side, complete, extra = "", False, {}
         try:
-            if backend == "python-docx":  # pragma: no cover - not installed in MFI 0.1
-                title, headings, paras = self._python_docx(path)
-            else:
-                title, headings, paras, side, complete, extra = self._stdlib(path, limits, expect)
+            title, headings, paras, side, complete, extra = self._stdlib(path, limits, expect)
         except OoxmlError as e:
             return self.result(FAILED, error=str(e), metadata={"backend": backend})
         if not headings:
@@ -131,13 +127,3 @@ class DocxExtractor(Extractor):
             complete = False      # 0.2.4 review H2: picture-carried content was selected but never read
         title = core or style_title or (headings[0] if headings else None)
         return title, headings, paras, side, complete, extra
-
-    def _python_docx(self, path):  # pragma: no cover
-        import docx
-        from cos.files.reader.safety import open_user_file_readonly
-        with open_user_file_readonly(path) as f:
-            d = docx.Document(f)
-        headings = [p.text for p in d.paragraphs if p.style.name.lower().startswith("heading") and p.text.strip()]
-        paras = [p.text for p in d.paragraphs if p.text.strip()]
-        title = d.core_properties.title or next((p.text for p in d.paragraphs if p.style.name == "Title"), None)
-        return title or (headings[0] if headings else None), headings, paras

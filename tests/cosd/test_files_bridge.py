@@ -88,6 +88,34 @@ class Bridge(CosdStateTest):
         for n, p in enumerate(self.files):
             self.assertEqual(Path(p).read_text(), f"doc {n}")
 
+    # ---- looking through the approved folders only asks ----
+    def worksheet(self):
+        sheet = self.write("Sorting/Math 4 Unit 3 Lesson 2 Fractions Worksheet.txt",
+                           "Math 4 Unit 3 Lesson 2\nFractions Worksheet\nAdd the fractions.\n")
+        override = Path(self.files_dir, "taxonomy.toml")
+        override.write_text("[academic_year]\nlibrary_year = '2026-2027'\n")
+        os.chmod(override, 0o600)
+        return sheet
+
+    def test_propose_makes_a_pending_batch_and_moves_nothing(self):
+        sheet = self.worksheet()
+        status, body = self.call("/propose", {})
+        self.assertEqual(status, 200, body)
+        self.assertEqual([i["src"] for i in body["batch"]["items"]], [sheet], body)
+        self.assertEqual(body["batch"]["status"], "PENDING")
+        self.assertTrue(os.path.isfile(sheet))
+
+    def test_propose_without_approved_folders_reads_nothing(self):
+        os.remove(os.path.join(self.files_dir, "config.json"))
+        status, body = self.call("/propose", {})
+        self.assertEqual((status, body["error_kind"]), (409, "no_folders"))
+        self.assertFalse(os.path.exists(os.path.join(self.files_dir, "hash-cache.json")))
+
+    def test_propose_obeys_the_stop_flag(self):
+        self.worksheet()
+        Path(os.path.realpath(self.state), "STOP").write_text("")
+        self.assertEqual(self.call("/propose", {})[0], 409)
+
     # ---- the normal path --------------------------------------------------------------------------
     def test_plan_moves_nothing_then_approve_applies_once_and_undo_reverses(self):
         batch = self.plan()

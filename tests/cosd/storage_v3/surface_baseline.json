@@ -427,7 +427,8 @@
     "cosd/files_http.py": [
       "/v1/files",
       "/v1/files/batches",
-      "/v1/files/pause"
+      "/v1/files/pause",
+      "/v1/files/propose"
     ],
     "cosd/server.py": [
       "/health",

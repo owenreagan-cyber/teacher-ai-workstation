@@ -44,6 +44,9 @@ def _route(handler, bridge: FilesBridge, max_body: int):
         if path == "/v1/files/batches":
             body = _body(handler, max_body)
             return bridge.plan(body.get("kind"), body.get("items"))
+        if path == "/v1/files/propose":
+            _body(handler, max_body)
+            return bridge.propose()
         if path == "/v1/files/pause":
             paused = _body(handler, max_body).get("paused")
             if not isinstance(paused, bool):
@@ -67,8 +70,8 @@ def dispatch_files_request(handler, *, bridge: FilesBridge, max_body: int, audit
     action = "unknown"
     if match and match.group(2):
         action = match.group(2)
-    elif path.endswith(("/pause", "/batches")):
-        action = "pause" if path.endswith("/pause") else "plan"
+    elif path.endswith(("/pause", "/batches", "/propose")):
+        action = "plan" if path.endswith("/batches") else path.rsplit("/", 1)[1]
     batch_id = match.group(1) if match else ""
     try:
         status, body = 200, _route(handler, bridge, max_body)
@@ -90,7 +93,7 @@ def dispatch_files_request(handler, *, bridge: FilesBridge, max_body: int, audit
         status, body = 500, {"ok": False, "error": "the file request failed", "error_kind": "internal"}
     if handler.command == "POST":     # never file names in the audit log
         try:
-            audit("files." + action, batch_id=batch_id or body.get("batch", {}).get("batch_id", ""),
+            audit("files." + action, batch_id=batch_id or (body.get("batch") or {}).get("batch_id", ""),
                   result="ok" if status == 200 else body.get("error_kind", "failed"))
         except Exception:  # noqa: BLE001 - the decision already happened; losing the line must not hide it
             LOG.error("could not audit a file decision")

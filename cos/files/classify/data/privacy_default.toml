@@ -1,0 +1,101 @@
+# Ported from Mac File Intelligence 0.2.6 (commit 2cf51e6): src/mfi/data/privacy_default.toml
+# Changes: imports rewritten; curriculum names made generic; see cos/files/reader/__init__.py.
+# MFI default privacy policy (committed, generic examples only).
+#
+# Restricted items are excluded BEFORE their names or paths are recorded anywhere:
+#   * a restricted DIRECTORY is never listed or traversed;
+#   * a restricted FILE is never indexed, classified, searched or reported.
+# Only an aggregate count per category is kept for each scan.
+#
+# Owner additions go in <MFI application directory>/privacy.toml using the same schema.
+# Owner rules are ADDED to these defaults; defaults cannot be removed by configuration.
+#
+# Matching: `keywords` are whole-word phrases matched against a normalised name
+# (case-insensitive, punctuation and underscores treated as spaces, "unit3" -> "unit 3").
+# `globs` are shell-style patterns matched against the whole, case-folded name.
+# `extensions` match the final extension of files only.
+# A keyword list cannot recognise every sensitive document: user-configured exclusion
+# paths are the stronger boundary. See docs/PRIVACY_AND_DATA_BOUNDARIES.md.
+
+schema_version = 1
+
+[exclusions]
+# Absolute paths (~ allowed) that are never scanned. A root inside one is refused;
+# a root containing one skips it. Committed defaults are generic credential locations.
+paths = ["~/.ssh", "~/.gnupg", "~/.aws", "~/.kube", "~/.docker", "~/.password-store", "~/.config/gh"]
+
+[[rules]]
+category = "student_records"
+applies_to = ["directory", "file"]
+keywords = ["student record", "student records", "student file", "student files", "student info",
+            "student information", "student data", "student roster", "class roster", "roster", "rosters",
+            "class list", "class lists", "cumulative file", "cum file", "cum folder", "enrollment",
+            "enrolment", "transcript", "transcripts", "student id", "student ids", "student number",
+            "attendance record", "attendance records", "discipline", "incident report", "behavior plan",
+            "behaviour plan", "behavior log", "behaviour log", "behavior report", "student records request",
+            "student names", "student name list", "student list", "student lists", "attendance",
+            "seating chart", "seating charts", "conference notes", "parent conference", "parent conferences",
+            "student conference", "anecdotal notes", "anecdotal records"]
+
+[[rules]]
+category = "gradebooks"
+applies_to = ["directory", "file"]
+keywords = ["gradebook", "gradebooks", "grade book", "grade books", "grade sheet", "grade sheets",
+            "grade export", "grades export", "student grades", "final grades", "report card", "report cards",
+            "progress report", "progress reports", "markbook", "mark book", "student scores", "test scores",
+            "score report", "score reports", "grades", "semester grades", "quarter grades", "term grades",
+            "grade report", "grade reports", "grading period"]
+
+[[rules]]
+category = "special_education"
+applies_to = ["directory", "file"]
+keywords = ["iep", "ieps", "504", "504 plan", "504 plans", "section 504", "individualized education",
+            "individualised education", "special education", "sped", "evaluation report",
+            "psychoeducational", "accommodation plan", "accommodations plan", "behavior intervention plan",
+            "behaviour intervention plan", "bip", "fba", "eligibility report"]
+
+[[rules]]
+category = "medical"
+applies_to = ["directory", "file"]
+keywords = ["medical", "health record", "health records", "health form", "health forms", "nurse",
+            "immunization", "immunizations", "immunisation", "vaccination", "vaccinations", "allergy",
+            "allergies", "medication", "medications", "diagnosis", "doctors note", "health plan",
+            "seizure plan", "asthma plan", "care plan"]
+
+[[rules]]
+category = "family_contact"
+applies_to = ["directory", "file"]
+keywords = ["parent contact", "parent contacts", "family contact", "family contacts", "emergency contact",
+            "emergency contacts", "contact list", "contact info", "contact information", "parent emails",
+            "parent email list", "parent phone", "phone list", "home address", "home addresses",
+            "custody", "phone tree", "home contact", "home contacts", "family directory", "parent directory"]
+
+[[rules]]
+category = "personnel"
+applies_to = ["directory", "file"]
+keywords = ["personnel", "human resources", "payroll", "pay stub", "paystub", "pay stubs", "salary",
+            "w 2", "1099", "i 9", "tax return", "tax returns", "background check", "performance review",
+            "teacher evaluation", "employment contract", "offer letter", "benefits enrollment"]
+
+[[rules]]
+category = "identity_documents"
+applies_to = ["directory", "file"]
+keywords = ["ssn", "social security", "passport", "drivers license", "driver license", "birth certificate",
+            "date of birth", "dob", "birthdate", "birthdates"]
+
+[[rules]]
+category = "credentials"
+applies_to = ["directory", "file"]
+keywords = ["password", "passwords", "passcode", "passcodes", "credential", "credentials", "secrets",
+            "secret key", "client secret", "api key", "api keys", "apikey", "auth token", "access token",
+            "api token", "private key", "recovery code", "recovery codes", "backup codes", "2fa codes",
+            "logins", "login info", "login information", "keychain"]
+globs = [".ssh", ".gnupg", ".aws", ".password-store", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+         ".env", ".env.*", ".netrc", ".npmrc", ".pypirc", "credentials*.json", "token*.json",
+         "client_secret*.json", "service-account*.json", "*.keychain", "*.keychain-db"]
+
+[[rules]]
+category = "private_certificates"
+applies_to = ["file"]
+extensions = [".pem", ".p12", ".pfx", ".p8", ".kdbx", ".ovpn", ".gpg", ".asc", ".cer", ".crt", ".der",
+              ".jks", ".keystore", ".mobileprovision", ".ppk", ".pkcs12"]

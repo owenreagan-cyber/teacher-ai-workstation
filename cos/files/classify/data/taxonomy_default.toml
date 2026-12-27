@@ -1,0 +1,451 @@
+# Ported from Mac File Intelligence 0.2.6 (commit 2cf51e6): src/mfi/data/taxonomy_default.toml
+# Changes: imports rewritten; curriculum names made generic; see cos/files/reader/__init__.py.
+# MFI default teaching-resource taxonomy (committed).
+#
+# Owner overrides go in <MFI application directory>/taxonomy.toml (never in Git), using
+# the same schema. In an override:
+#   * keys in [library] and [academic_year] replace the defaults individually;
+#   * a [[subjects]] / [[courses]] / [[resource_categories]] / [[resource_types]] /
+#     [[topics]] / [[publishers]] entry whose `name` matches a default REPLACES it;
+#     a new name is ADDED; `remove = true` removes the default of that name;
+#   * unknown keys, duplicate names and conflicting keywords are errors (nothing is guessed).
+#
+# Keywords are whole-word phrases matched against normalised text (case-insensitive,
+# punctuation/underscores as spaces, "unit3" -> "unit 3"). Matching produces EVIDENCE and
+# a heuristic score; the score is not a calibrated probability. No rule can produce an
+# APPROVED state: approval is a separate, human action that MFI 0.1.1 does not offer.
+
+schema_version = 1
+
+[library]
+# Proposed destinations are relative paths inside the owner's school library. Nothing is
+# created on disk by MFI 0.1.1.
+classroom_resources_folder = "Classroom Resources"
+previous_years_folder = "Previous School Years"
+deletion_review_folder = "Potential Deletion Review"   # reserved: never proposed automatically in 0.1.1
+max_filename_chars = 120
+
+[academic_year]
+# The academic year being ORGANISED (the library's top folder, e.g. "2026-2027").
+# Empty means "not set": proposals then omit the year folder and stay NEEDS_REVIEW.
+# This is never inferred from file dates. A document's OWN academic year comes only from
+# explicit text such as "2024-2025" or "SY24-25" in its name, title or folder.
+library_year = ""
+accept_short_form = true      # accept "SY24-25" / "2024-25"
+earliest_year = 1990
+latest_year = 2100
+
+[[subjects]]
+name = "Grammar"
+keywords = ["grammar", "parts of speech", "sentence pattern", "sentence patterns", "noun",
+            "nouns", "verb", "verbs", "adjective", "adjectives", "preposition", "prepositions",
+            "subject and predicate"]
+subsumes = ["Writing"]
+
+[[subjects]]
+name = "Writing"
+keywords = ["writing", "essay", "narrative writing", "opinion writing", "informative writing", "writing prompt",
+            "writers workshop", "paragraph writing", "persuasive", "rubric writing",
+            # 0.2.4: writing-process vocabulary
+            "personal narrative", "friendly letter", "six traits", "revising and editing", "proofreading",
+            "thesis statement", "writing conference",
+            "topic sentence", "topic sentences", "concluding sentence", "closing sentence", "rough draft",
+            "brainstorm", "brainstorming", "graphic organizer", "prewriting", "writing process", "five paragraph",
+            "three point paragraph", "transition words", "expository", "descriptive writing", "creative writing",
+            "journal prompt", "writing checklist", "editing checklist"]
+
+[[subjects]]
+name = "Math"
+keywords = ["math", "maths", "mathematics", "fraction", "fractions", "multiplication", "division", "decimal",
+            "decimals", "geometry", "place value", "long division", "algebra", "ratio", "ratios",
+            "times tables", "math facts", "multiplying", "dividing",
+            # 0.2.4: Lesson structure and elementary math vocabulary (body evidence needs 3 distinct)
+            "power up", "written practice", "lesson practice", "mental math", "mixed practice", "facts practice",
+            "problem solving", "number line", "perimeter", "fact family", "fact families", "word problems",
+            "rounding", "estimation", "addition", "subtraction", "denominator", "numerator", "factors",
+            "multiples", "percent", "percents", "integers", "equations", "expressions", "variables", "mean median",
+            # 0.2.6: specific multi-word math vocabulary
+            "elapsed time", "telling time", "skip counting", "number sense", "order of operations", "prime numbers",
+            "composite numbers", "greatest common factor", "least common multiple", "customary units", "metric units",
+            "line plot", "bar graph", "mixed numbers", "improper fractions", "coordinate plane", "negative numbers",
+            "area and perimeter", "equivalent fractions"]
+
+[[subjects]]
+name = "Spelling"
+keywords = ["spelling", "spelling list", "spelling test", "phonics", "word study", "spelling words",
+            "spelling practice", "word sort", "word sorts", "spelling pattern", "spelling patterns", "vowel teams",
+            "prefixes and suffixes", "syllables", "dictation"]
+
+[[subjects]]
+name = "Science"
+keywords = ["science", "ecosystem", "ecosystems", "energy transfer", "experiment", "lab report",
+            "photosynthesis", "magnets", "circuits", "water cycle", "rocks and minerals", "food chain", "food web",
+            "life cycle", "scientific method",
+            # 0.2.2: elementary physical / earth / life science vocabulary
+            "energy", "kinetic energy", "potential energy", "thermal energy", "energy transformation",
+            "energy transformations", "friction", "gravity", "simple machines", "forces and motion",
+            "force and motion", "states of matter", "solar system", "habitats", "adaptations", "inertia",
+            # 0.2.4
+            "matter", "atoms", "molecules", "cells", "organisms", "plants", "photosynthesis", "weathering",
+            "erosion", "volcano", "volcanoes", "earthquake", "earthquakes", "planets", "moon phases",
+            "electricity", "sound waves", "light waves", "heat energy", "hypothesis", "variable", "observation",
+            "classification of animals", "vertebrates", "invertebrates", "biome", "biomes",
+            # 0.2.6
+            "weather and climate", "layers of the earth", "plate tectonics", "natural resources", "renewable energy",
+            "properties of matter", "chemical reaction", "chemical reactions", "physical change", "chemical change",
+            "periodic table", "human body", "digestive system", "circulatory system", "skeletal system",
+            "nervous system", "constellations", "animal adaptations", "fossils"]
+
+[[subjects]]
+name = "History"
+keywords = ["history", "social studies", "colonial", "american revolution", "civil war", "ancient", "explorers",
+            "constitution", "geography", "civilization", "civilizations", "historical", "map skills",
+            "13 colonies", "thirteen colonies", "states and capitals", "us regions", "regions of the united states",
+            "continents and oceans", "world map", "us map", "timeline", "primary source",
+            # 0.2.2: geography / map-skills vocabulary
+            "latitude", "longitude", "compass rose", "hemisphere", "hemispheres", "equator", "continents",
+            "landforms", "state capitals",
+            # 0.2.4: civics, US and world history, geography
+            "social studies", "native americans", "pilgrims", "colonies", "colonists", "revolutionary war",
+            "declaration of independence", "branches of government", "government", "citizenship", "westward expansion",
+            "lewis and clark", "louisiana purchase", "economics", "communities", "culture", "map key", "map legend",
+            "cardinal directions", "physical features", "regions", "early explorers", "presidents", "us history",
+            "world history", "ancient egypt", "ancient greece", "ancient rome", "mesopotamia",
+            # 0.2.6
+            "primary sources", "oregon trail", "gold rush", "industrial revolution", "great depression",
+            "world war", "cold war", "bill of rights", "founding fathers", "ancient china", "middle ages",
+            "renaissance", "silk road", "state history", "three branches"]
+
+# 0.2.6: Some textbook series carry COMBINED levels ("Math 5/4"). A combined level is never read as the single
+# course "Math 5" or "Math 4". If you want a combined level filed under one course, list it in that
+# course's own `combined_levels` in your taxonomy.toml override (an owner decision, e.g.
+# combined_levels = ["math 5/4"]); the default mapping is intentionally empty.
+[[courses]]
+name = "Math 4"
+subject = "Math"
+keywords = ["math 4", "4th grade math", "grade 4 math", "fourth grade math", "intermediate 4",
+            ]
+
+[[courses]]
+name = "Math 5"
+subject = "Math"
+keywords = ["math 5", "5th grade math", "grade 5 math", "fifth grade math", "intermediate 5",
+            ]
+
+[[courses]]
+name = "Course 1"
+subject = "Math"
+keywords = ["course 1", "math course 1", ]
+# "Course 1" is also a generic phrase ("History Course 1 overview"): when ANOTHER subject has
+# evidence in the name, title, headings or folder and Math has none, the course is ignored.
+generic_name = true
+
+[[resource_categories]]
+name = "Decor"
+# 0.2.6: a purpose outranks the generic format word ("Morning Work Template" is Morning Work)
+subsumes = ["Printables & Templates"]
+keywords = ["decor", "banner", "classroom poster", "door decor", "name tags", "labels", "pennant", "classroom decor",
+            "classroom decoration", "classroom decorations"]
+
+[[resource_categories]]
+name = "Handwriting"
+# 0.2.6: a purpose outranks the generic format word ("Morning Work Template" is Morning Work)
+subsumes = ["Printables & Templates"]
+keywords = ["handwriting", "cursive", "letter formation", "print practice", "penmanship",
+            # 0.2.6
+            "letter tracing", "tracing letters", "dotted letters", "manuscript practice"]
+
+[[resource_categories]]
+name = "Morning Work"
+# 0.2.6: a purpose outranks the generic format word ("Morning Work Template" is Morning Work)
+subsumes = ["Printables & Templates"]
+keywords = ["morning work", "bell ringer", "bell ringers", "bell work", "do now",
+            # 0.2.6
+            "morning message", "daily warm up", "daily warm ups", "morning tub"]
+
+[[resource_categories]]
+name = "Holidays & Seasonal"
+# A seasonal theme outranks a format: "Halloween Door Decor" belongs with the holidays.
+subsumes = ["Decor", "Printables & Templates", "Bulletin Boards & Displays"]
+keywords = ["halloween", "thanksgiving", "christmas", "valentine", "valentines", "easter", "st patricks",
+            "winter", "spring", "fall", "autumn", "back to school", "holiday", "holidays", "seasonal", "100th day"]
+
+[[resource_categories]]
+name = "Classroom Management"
+# 0.2.6: a purpose outranks the generic format word ("Morning Work Template" is Morning Work)
+subsumes = ["Printables & Templates"]
+keywords = ["classroom management", "seating chart", "class jobs", "classroom jobs", "procedures", "class rules",
+            "classroom rules", "clip chart", "reward chart", "sticker chart", "behavior chart", "behaviour chart",
+            # 0.2.6
+            "behavior contract", "hall pass", "lunch count", "attendance chart", "job chart", "classroom economy",
+            "table points", "pick a stick"]
+
+[[resource_categories]]
+name = "Review Games & Activities"
+# 0.2.6: a purpose outranks the generic format word ("Morning Work Template" is Morning Work)
+subsumes = ["Printables & Templates"]
+keywords = ["review game", "jeopardy", "bingo", "scavenger hunt", "kahoot", "escape room", "trashketball", "game",
+            # 0.2.6
+            "board game", "matching game", "memory game", "game board", "scoot", "i have who has", "review activity"]
+
+[[resource_categories]]
+name = "Printables & Templates"
+keywords = ["printable", "printables", "template", "templates", "blank"]
+
+[[resource_categories]]
+name = "Bulletin Boards & Displays"
+keywords = ["bulletin board", "bulletin boards", "word wall", "hallway display", "display board", "classroom display",
+            # 0.2.6
+            "bulletin board border", "door display", "wall display set"]
+
+[[resource_categories]]
+name = "Planning & Reference"
+# Not a classroom resource: proposed at the top of the academic-year folder.
+folder = "Planning & Reference"
+keywords = ["pacing guide", "scope and sequence", "curriculum map", "curriculum guide", "year at a glance",
+            "lesson planner", "unit plan", "unit plans",
+            "planning guide", "teacher guide", "teachers guide", "standards reference"]
+
+# Resource types: among the types that reach the threshold, the one named by the STRONGEST source
+# wins (file name > title > folder > heading); within that source the MOST SPECIFIC (longest)
+# keyword wins ("practice test" beats "test"); ties keep this order, so list the most specific
+# types first. A file name ending in "Key" is also answer-key evidence.
+[[resource_types]]
+name = "Answer Key"
+keywords = ["answer key", "answer keys", "answers", "answerkey", "ans key", "teacher key", "key answers",
+            "solutions", "solution key"]
+
+[[resource_types]]
+name = "Lesson Plan"
+keywords = ["lesson plan", "lesson plans"]
+
+[[resource_types]]
+name = "Rubric"
+keywords = ["rubric", "rubrics"]
+
+[[resource_types]]
+name = "Study Guide"
+keywords = ["study guide", "review sheet"]
+
+[[resource_types]]
+name = "Exit Ticket"
+keywords = ["exit ticket", "exit tickets"]
+
+[[resource_types]]
+name = "Anchor Chart"
+keywords = ["anchor chart", "anchor charts"]
+
+[[resource_types]]
+name = "Task Cards"
+keywords = ["task cards"]
+
+[[resource_types]]
+name = "Flashcards"
+keywords = ["flashcards", "flash cards"]
+
+[[resource_types]]
+name = "Word List"
+keywords = ["spelling list", "word list", "vocabulary list", "spelling words", "word lists"]
+
+[[resource_types]]
+name = "Map"
+keywords = ["map", "maps", "blank map"]
+
+[[resource_types]]
+name = "Quiz"
+keywords = ["quiz", "quizzes"]
+
+[[resource_types]]
+name = "Test"
+keywords = ["test", "unit test", "chapter test"]
+
+[[resource_types]]
+name = "Assessment"
+keywords = ["assessment", "benchmark", "unit assessment", "formative assessment", "summative assessment",
+            "checkpoint", "written assessment", "cumulative assessment", "evaluation"]
+
+[[resource_types]]
+name = "Homework"
+keywords = ["homework", "hw"]
+
+[[resource_types]]
+name = "Worksheet"
+keywords = ["worksheet", "worksheets", "practice sheet", "practice", "practice test", "practice quiz",
+            "mixed practice", "practice page", "practice pages", "skills practice"]
+
+[[resource_types]]
+name = "Guided Notes"
+# 0.2.5: guided notes ARE notes; "notes" evidence for the same file is not a rival type
+subsumes = ["Notes"]
+# 0.2.4: student note pages with blanks to fill in. Layout evidence (blanks on a notes page) corroborates.
+keywords = ["guided notes", "fill in notes", "cloze notes", "skeleton notes", "interactive notes", "notes page"]
+
+[[resource_types]]
+name = "Notes"
+keywords = ["notes"]
+
+[[resource_types]]
+name = "Project"
+keywords = ["project"]
+
+[[resource_types]]
+name = "Assignment"
+keywords = ["assignment", "assignments", "writing assignment"]
+
+[[resource_types]]
+name = "Slides"
+# Presentations (any slide deck) are this type; the name "Slides" is kept for compatibility.
+keywords = ["slides", "presentation", "slideshow", "powerpoint", "slide deck", "keynote"]
+extensions = [".pptx", ".pptm", ".key"]
+
+[[resource_types]]
+name = "Classroom Display"
+# 0.2.4: posters and displays meant for the wall. Layout evidence (few words, poster-sized type) corroborates.
+keywords = ["poster", "posters", "classroom display", "display", "wall display", "word wall cards", "bulletin board set"]
+
+[[resource_types]]
+name = "Reference"
+# 0.2.6: a sheet the student consults rather than completes
+keywords = ["reference sheet", "reference chart", "reference guide", "cheat sheet", "quick reference",
+            "formula sheet", "fact sheet", "vocabulary reference"]
+
+[[resource_types]]
+name = "Template"
+keywords = ["template"]
+
+[[topics]]
+name = "Fractions"
+keywords = ["fraction", "fractions", "equivalent fractions"]
+
+[[topics]]
+name = "Decimals"
+keywords = ["decimal", "decimals"]
+
+[[topics]]
+name = "Multiplication"
+keywords = ["multiplication", "multiplying", "times tables"]
+
+[[topics]]
+name = "Division"
+keywords = ["division", "long division", "dividing"]
+
+[[topics]]
+name = "Place Value"
+keywords = ["place value"]
+
+[[topics]]
+name = "Geometry"
+keywords = ["geometry", "angles", "area and perimeter"]
+
+[[topics]]
+name = "Ratios"
+keywords = ["ratio", "ratios"]
+
+[[topics]]
+name = "Energy"
+keywords = ["energy", "energy transfer", "kinetic energy", "potential energy", "thermal energy",
+            "energy transformation", "energy transformations"]
+
+[[topics]]
+name = "Forces and Motion"
+keywords = ["forces and motion", "force and motion", "friction", "gravity", "inertia", "simple machines"]
+
+[[topics]]
+name = "Ecosystems"
+keywords = ["ecosystem", "ecosystems", "food chain", "food web"]
+
+[[topics]]
+name = "Water Cycle"
+keywords = ["water cycle"]
+
+[[topics]]
+name = "Weather"
+keywords = ["weather"]
+
+[[topics]]
+name = "Magnets"
+keywords = ["magnets", "magnetism"]
+
+[[topics]]
+name = "Circuits"
+keywords = ["circuits", "electricity"]
+
+[[topics]]
+name = "Rocks and Minerals"
+keywords = ["rocks and minerals"]
+
+[[topics]]
+name = "Colonial America"
+keywords = ["colonial", "thirteen colonies", "13 colonies"]
+
+[[topics]]
+name = "American Revolution"
+keywords = ["american revolution", "revolutionary war"]
+
+[[topics]]
+name = "Civil War"
+keywords = ["civil war"]
+
+[[topics]]
+name = "Ancient Civilizations"
+keywords = ["ancient", "civilization", "civilizations"]
+
+[[topics]]
+name = "Explorers"
+keywords = ["explorers"]
+
+[[topics]]
+name = "Constitution"
+keywords = ["constitution"]
+
+[[topics]]
+name = "Map Skills"
+keywords = ["map skills", "latitude", "longitude", "compass rose", "hemisphere", "hemispheres", "equator"]
+
+[[topics]]
+name = "Nouns"
+keywords = ["nouns", "noun"]
+
+[[topics]]
+name = "Verbs"
+keywords = ["verbs", "verb"]
+
+[[topics]]
+name = "Adjectives"
+keywords = ["adjectives"]
+
+[[topics]]
+name = "Adverbs"
+keywords = ["adverbs"]
+
+[[topics]]
+name = "Prepositions"
+keywords = ["prepositions", "preposition"]
+
+[[topics]]
+name = "Pronouns"
+keywords = ["pronouns"]
+
+[[topics]]
+name = "Jingles"
+keywords = ["jingle", "jingles"]
+exclude = ["jingle bell", "jingle bells", "jingle all the way", "jingle bell rock", "holiday jingle",
+           "holiday jingles", "christmas jingle", "christmas jingles", "jingle jangle"]
+
+[[topics]]
+name = "Narrative"
+keywords = ["narrative writing", "narrative"]
+
+[[topics]]
+name = "Opinion"
+keywords = ["opinion writing"]
+
+[[topics]]
+name = "Informative"
+keywords = ["informative writing"]
+
+[[topics]]
+name = "Cursive"
+keywords = ["cursive"]
+
+# Publisher identifiers preserved in proposed filenames when present in the original name.

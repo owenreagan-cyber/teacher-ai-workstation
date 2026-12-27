@@ -88,6 +88,21 @@ class Bridge(CosdStateTest):
         for n, p in enumerate(self.files):
             self.assertEqual(Path(p).read_text(), f"doc {n}")
 
+    def test_storage_screen_shows_pending_batches_and_measuring_moves_nothing(self):
+        batch = self.plan()
+        status, body = self.call("/storage")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["pending"], [{"batch_id": batch["batch_id"], "kind": "move", "files": 3}])
+        status, body = self.call("/measure", {})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(len(body["trend"]), 1)
+        self.assertUntouched()
+
+    def test_measuring_obeys_the_stop_flag(self):
+        os.remove(os.path.join(self.files_dir, "config.json"))      # no folder walk to stop it instead
+        Path(os.path.realpath(self.state), "STOP").write_text("")
+        self.assertEqual(self.call("/measure", {})[0], 409)
+
     # ---- looking through the approved folders only asks ----
     def worksheet(self):
         sheet = self.write("Sorting/Math 4 Unit 3 Lesson 2 Fractions Worksheet.txt",

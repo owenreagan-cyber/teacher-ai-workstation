@@ -23,6 +23,7 @@ from cos.files import engine as E
 from cos.files import journal as J
 from cos.files.guard import GuardConfig
 from cos.files import propose as P
+from cos.files import storage_view as S
 from cos.files.config import load_config
 from cos.files.index import IndexRefused, save_json
 from cos.files.limits import Limits
@@ -133,6 +134,21 @@ class FilesBridge:
         return {"ok": True, "batches": batches, "unreadable": unreadable, "quarantine": held,
                 "control": engine.control.status(), "roots": list(engine.cfg.roots),
                 "config_problem": problem}
+
+    # ---- the Storage screen ----------------------------------------------------------------------
+    def storage(self) -> dict:
+        overview = self.overview()
+        return {"ok": True, **S.summary(self.files_dir), "quarantine": overview["quarantine"],
+                "pending": [{"batch_id": b["batch_id"], "kind": b["kind"], "files": len(b["items"])}
+                            for b in overview["batches"] if b["status"] == "PENDING"],
+                "unreadable": len(overview["unreadable"]), "control": overview["control"],
+                "config_problem": overview["config_problem"]}
+
+    def measure(self) -> dict:
+        engine, _ = self.engine()
+        engine.control.may_run()
+        taken = S.measure(list(engine.cfg.roots), self.files_dir, beat=engine.control.may_run)
+        return {**self.storage(), "problem": taken["problem"]}
 
     # ---- planning --------------------------------------------------------------------------------
     def _request_approval(self, batch: dict) -> None:

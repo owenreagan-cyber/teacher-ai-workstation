@@ -151,6 +151,9 @@ export interface ChiefBridge {
   devScanRun(includeProcesses: boolean): Promise<import("./devscan.js").DevScanRunResult>;
   devScanExecute(taskId: string): Promise<import("./devscan.js").DevScanRunResult>;
   devScanReport(taskId: string): Promise<import("./devscan.js").DevScanRunResult>;
+  filesStorage(): Promise<import("./storage.js").StorageView | import("./files.js").FilesError>;
+  filesMeasure(): Promise<import("./storage.js").StorageView | import("./files.js").FilesError>;
+  filesPropose(): Promise<import("./files.js").FilesResult>;
   filesOverview(): Promise<import("./files.js").FilesOverview | import("./files.js").FilesError>;
   filesApprove(batchId: string, planHash: string): Promise<import("./files.js").FilesResult>;
   filesReject(batchId: string, planHash: string): Promise<import("./files.js").FilesResult>;

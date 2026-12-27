@@ -38,12 +38,17 @@ def _route(handler, bridge: FilesBridge, max_body: int):
     if method == "GET":
         if path == "/v1/files":
             return bridge.overview()
+        if path == "/v1/files/storage":
+            return bridge.storage()
         if match and not match.group(2):
             return bridge.show(match.group(1))
     elif method == "POST":
         if path == "/v1/files/batches":
             body = _body(handler, max_body)
             return bridge.plan(body.get("kind"), body.get("items"))
+        if path == "/v1/files/measure":
+            _body(handler, max_body)
+            return bridge.measure()
         if path == "/v1/files/propose":
             _body(handler, max_body)
             return bridge.propose()
@@ -70,7 +75,7 @@ def dispatch_files_request(handler, *, bridge: FilesBridge, max_body: int, audit
     action = "unknown"
     if match and match.group(2):
         action = match.group(2)
-    elif path.endswith(("/pause", "/batches", "/propose")):
+    elif path.endswith(("/pause", "/batches", "/propose", "/measure")):
         action = "plan" if path.endswith("/batches") else path.rsplit("/", 1)[1]
     batch_id = match.group(1) if match else ""
     try:

@@ -625,6 +625,9 @@ function registerIpc(): void {
   handle("chief:devscan-execute", (taskId) => devScan.execute(taskId));
   handle("chief:devscan-report", (taskId) => devScan.report(taskId));
   const files = filesActions((path, body) => runtime.filesCall(path, body), showBox);
+  handle("chief:files-storage", () => files.storage());
+  handle("chief:files-measure", () => files.measure());
+  handle("chief:files-propose", () => files.propose());
   handle("chief:files-overview", () => files.overview());
   handle("chief:files-approve", (id, hash) => files.approve(id, hash));
   handle("chief:files-reject", (id, hash) => files.reject(id, hash));

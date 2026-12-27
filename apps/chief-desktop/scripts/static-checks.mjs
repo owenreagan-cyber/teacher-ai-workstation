@@ -107,7 +107,7 @@ const ALLOWED = [
   "ask", "cancelAsk", "history", "openLink", "brief", "home", "configGet", "configSet", "sitesList", "sitesApprove", "sitesRevoke", "status",
   "cosdConnection", "cosdReconnect", "listTasks", "getTask", "createTask", "cancelTask", "retryTask",
   "taskHistory", "queueSnapshot", "buildInfo", "updateStatus", "updateCheck", "updateInstall", "zipLookup", "devScanLast", "devScanRoots", "devScanAddRoot", "devScanRemoveRoot", "devScanRun", "devScanExecute",
-  "devScanReport", "filesOverview", "filesApprove", "filesReject", "filesEdit", "filesUndo", "filesPause", "listDevices", "getDevice", "createDevice", "updateDevice",
+  "devScanReport", "filesStorage", "filesMeasure", "filesPropose", "filesOverview", "filesApprove", "filesReject", "filesEdit", "filesUndo", "filesPause", "listDevices", "getDevice", "createDevice", "updateDevice",
   "disableDevice", "enableDevice", "revokeDevice", "removeDevice", "bootstrapDevice", "deviceCredentials",
   "rotateDeviceCredential", "revokeDeviceCredential", "createEnrollmentInvitation", "listPendingEnrollments",
   "getEnrollment", "approveEnrollment", "rejectEnrollment", "cancelEnrollment", "cosdStart", "cosdStop", "cosdRestart", "runtimeSnapshot", "opsPrefsGet", "opsPrefsSet", "themeGet", "themeSet", "companionSet", "companionOpenMain",
@@ -265,6 +265,7 @@ for (const file of rendererFiles) {
   check("renderer shows no notifications", !/\bNotification\b/.test(text), file);
 }
 check("index.html title is the fixed name", /<title>Master Chief<\/title>/.test(html));
+check("the Files page can be opened", !/next === "files"\) return/.test(read(path.join("src", "renderer", "App.tsx"))));
 check("Today page renders only from App", rendererFiles.filter((f) => /<TodayPage\b/.test(read(f))).join() === path.join("src", "renderer", "App.tsx"));
 check("cos runner validates the card", /card: toHomeCard\(o\.card\)/.test(cosTs));
 

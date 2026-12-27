@@ -21,6 +21,7 @@ from typing import Callable, Optional
 
 from cos.files import journal as J
 from cos.files.guard import SECRET_NAME, Guard, GuardConfig, relation
+from cos.files.limits import JobControl, Limits
 
 KINDS = ("rename", "move", "quarantine", "restore")
 ALLOW, REVIEW, BLOCK = "ALLOW", "REVIEW", "BLOCK"
@@ -44,6 +45,7 @@ class EngineConfig:
     roots: tuple = ()                    # folders whose files may be moved; none = nothing may
     quarantine_root: str = ""            # where the quarantine folder is made
     guard: GuardConfig = dataclasses.field(default_factory=GuardConfig)
+    limits: Limits = dataclasses.field(default_factory=Limits)
 
     @property
     def batches(self) -> str:
@@ -84,6 +86,7 @@ class Engine:
     def __init__(self, cfg: EngineConfig, *, is_open: Callable[[str], Optional[bool]] = open_files,
                  clock: Callable[[], datetime] = _now):
         self.cfg, self.is_open, self.clock = cfg, is_open, clock
+        self.control = JobControl(cfg.state_dir, cfg.limits)
 
     # ---- where things may be -------------------------------------------------------------------
     def _roots(self) -> list[str]:
@@ -142,6 +145,7 @@ class Engine:
             raise NotApplicable(f"unknown operation: {kind}")
         if not requests:
             raise NotApplicable("empty batch")
+        self.control.check_size(len(requests), 0)      # before reading any file
         now = self.clock()
         batch_id = f"{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
         guard = Guard(self.cfg.guard)
@@ -166,6 +170,7 @@ class Engine:
             items.append({"src": src, "dst": dst, "sha256": before["sha256"], "size": before["size"],
                           "hold_days": hold, "reason": req.get("reason", ""),
                           "evidence": req.get("evidence", ""), "verdict": verdict, "guard": why})
+        self.control.check_size(len(items), sum(i["size"] for i in items))
         batch = {"batch_id": batch_id, "kind": kind, "created_at": now.isoformat(timespec="seconds"),
                  "items": items, "plan_hash": plan_hash(kind, items)}
         os.makedirs(self.cfg.batches, mode=0o700, exist_ok=True)
@@ -215,6 +220,8 @@ class Engine:
         if stuck:
             raise NotApplicable(f"an earlier batch needs attention first: {stuck[0]['batch_id']}")
         kind, items = batch["kind"], batch["items"]
+        self.control.may_run()
+        self.control.check_size(len(items), sum(i["size"] for i in items))
         if os.path.lexists(J.journal_path(self.cfg.journals, batch_id)):
             raise NotApplicable("this batch was already applied")
         guard = Guard(self.cfg.guard)               # loaded now, not when the batch was planned
@@ -223,19 +230,22 @@ class Engine:
             raise NotApplicable(f"{len(blocked)} item(s) cannot be applied", blocked)
         consume(batch["plan_hash"])
 
-        def before_each(n, src, dst):
-            if check:
-                check()
-            why = self._check_item(guard, kind, items[n])
-            if why:
-                raise NotApplicable(why[0])
+        with self.control.job(batch_id, len(items)) as beat:
+            def before_each(n, src, dst):
+                if check:
+                    check()
+                beat()
+                why = self._check_item(guard, kind, items[n])
+                if why:
+                    raise NotApplicable(why[0])
 
-        return J.apply(self.cfg.journals, batch_id, [(i["src"], i["dst"]) for i in items], kind=kind,
-                       plan_hash=batch["plan_hash"], at=self.clock().isoformat(timespec="seconds"),
-                       check=before_each, fault=fault)
+            return J.apply(self.cfg.journals, batch_id, [(i["src"], i["dst"]) for i in items], kind=kind,
+                           plan_hash=batch["plan_hash"], at=self.clock().isoformat(timespec="seconds"),
+                           check=before_each, fault=fault)
 
     def undo(self, batch_id: str) -> dict:
         """One click: put an applied batch back. It only reverses an approved move."""
+        self.control.may_run()
         return J.undo(self.cfg.journals, batch_id)
 
     # ---- quarantine ------------------------------------------------------------------------------

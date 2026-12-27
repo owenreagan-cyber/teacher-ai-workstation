@@ -101,6 +101,45 @@ class IndexTests(Base):
             build_index([self.root], beat=stop)
 
 
+class ReaderSafetyTests(Base):
+    def test_office_files_are_read_only_by_the_screening_reader(self):
+        from cos.files.reader import docx, pptx, xlsx
+        with mock.patch("importlib.util.find_spec", return_value=object()):     # as if all were installed
+            for ex in (docx.DocxExtractor(), pptx.PptxExtractor(), xlsx.XlsxExtractor()):
+                self.assertEqual(ex.availability()[1], "stdlib-ooxml", type(ex).__name__)
+
+    def test_a_screening_fault_drops_the_text(self):
+        from cos.files.reader import extract
+        self.put("Math 4 Unit 3 Fractions Worksheet.txt", WORKSHEET)
+        with mock.patch.object(extract, "screen", side_effect=AttributeError("x")):
+            result = self.run_all()
+        self.assertEqual(result["records"][0]["state"], classifier.UNREAD)
+        self.assertEqual(result["requests"], [])
+
+    def test_stop_applies_during_the_walk(self):
+        for i in range(3):
+            self.put(f"f{i}.txt")
+        seen = []
+
+        def stop():
+            seen.append(1)
+            raise RuntimeError("stopped")
+        with self.assertRaises(RuntimeError), mock.patch("cos.files.index._sha256", side_effect=AssertionError):
+            build_index([self.root], beat=stop)
+        self.assertEqual(len(seen), 1)
+
+    def test_a_link_inside_the_folder_cannot_lead_a_move_outside(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        os.symlink(outside, os.path.join(self.root, "Math"))
+        record = {"root": self.root, "path": os.path.join(self.root, "Page.txt"), "name": "Page.txt",
+                  "sha256": "a", "state": classifier.PROPOSED, "folder": "Math", "proposed_name": "Page.txt",
+                  "reason": "", "evidence": "", "fields": {}, "text": ""}
+        self.assertEqual(propose.plan_moves([record])[0], [])
+        record.update(folder="Other", proposed_name="../../escape.txt")
+        self.assertEqual(propose.plan_moves([record])[0], [])
+
+
 class ClassifyTests(Base):
     def test_a_clear_worksheet_is_proposed_inside_its_folder(self):
         src = self.put("Math 4 Unit 3 Lesson 2 Fractions Worksheet.txt", WORKSHEET)
@@ -265,7 +304,10 @@ class CommandTests(Base):
         self.assertFalse(T.backup_status(None, {}, status_dir=folder + "-none")["ok"])
 
     def test_cache_clean_runs_nothing(self):
-        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("ran a command")), \
+        ran = AssertionError("ran a command")
+        with mock.patch.object(subprocess, "Popen", side_effect=ran), \
+                mock.patch.object(os, "system", side_effect=ran), mock.patch.object(os, "popen", side_effect=ran), \
+                mock.patch.object(os, "posix_spawn", side_effect=ran), \
                 mock.patch.object(T.shutil, "which", return_value="/usr/bin/true"):
             out = T.cache_clean(None, {})
         self.assertFalse(out["ran"])

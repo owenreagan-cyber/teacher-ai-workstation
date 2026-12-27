@@ -186,6 +186,7 @@ class _Stop(Exception):
 
 class Scanner:
     on_restricted: Optional[Callable[[str, str], None]] = None   # Master Chief addition
+    on_entry: Optional[Callable[[], None]] = None                # Master Chief: may raise to stop
 
     def __init__(self, allowlist: Allowlist, limits: Limits, *, hash_files: bool = False,
                  policy: Optional[PrivacyPolicy] = None, budget: Optional[ScanBudget] = None,
@@ -314,6 +315,8 @@ class Scanner:
     def _visit(self, res: ScanResult, dfd: int, name: str, path: str, root: str,
                depth: int) -> Optional[tuple[str, int, tuple[int, int]]]:
         """Record one entry; return (dir path, depth, identity) to descend into, or None."""
+        if self.on_entry:
+            self.on_entry()
         try:
             st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
         except OSError as e:

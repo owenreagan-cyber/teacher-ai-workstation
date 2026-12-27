@@ -58,6 +58,13 @@ class StorageTests(unittest.TestCase):
         self.assertIn("could not verify", taken["problem"])
         self.assertNotIn("folders", taken["sample"])
 
+    def test_many_skipped_entries_do_not_make_the_walk_unverifiable(self):
+        for i in range(3):
+            os.symlink("a", os.path.join(self.root, f"link{i}"))
+        taken = self.take(1, limits=Limits(max_skipped_records=1))
+        self.assertEqual(taken["problem"], "")
+        self.assertIn("folders", taken["sample"])
+
     def test_without_folders_only_the_disk_is_read(self):
         taken = S.measure([], self.state, run=fake_run)
         self.assertEqual(taken["problem"], "")

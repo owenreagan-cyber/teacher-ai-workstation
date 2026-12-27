@@ -44,7 +44,9 @@ def folder_sizes(roots: list, files_dir: str, *, limits: Limits = LIMITS,
         checked = [paths.validate_root(r, allow_broad=True, policy=policy) for r in roots]
     except paths.RootRefused as exc:
         raise IndexRefused(str(exc)) from None
-    result = Scanner(paths.Allowlist(checked), limits, policy=policy, read_content=False).scan()
+    scanner = Scanner(paths.Allowlist(checked), limits, policy=policy, read_content=False)
+    scanner.on_entry = beat
+    result = scanner.scan()
     sizes: dict = {}
     for entry in result.entries:
         beat()
@@ -54,7 +56,8 @@ def folder_sizes(roots: list, files_dir: str, *, limits: Limits = LIMITS,
         for depth in range(len(parts) + 1):
             folder = os.path.join(entry.root, *parts[:depth])
             sizes[folder] = sizes.get(folder, 0) + entry.meta.size
-    complete = not (result.limits_reached or result.interrupted or result.coverage_gaps)
+    # the scanner's own definition: a full list of skip notes is not a cut-short walk
+    complete = result.completeness == "COMPLETE"
     return sizes, complete
 
 

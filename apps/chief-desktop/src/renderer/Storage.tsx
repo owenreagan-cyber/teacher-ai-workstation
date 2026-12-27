@@ -37,7 +37,8 @@ export function StoragePage({ bridge, initial }: { bridge: StorageBridge; initia
       // Pause or Stop may have been pressed while measuring: show the brake as it is now.
       if (res.ok) {
         const fresh = await bridge.filesStorage();
-        if (fresh.ok) setData({ ...fresh, problem: res.problem });
+        if (fresh.ok) setData({ ...fresh, problem: res.problem || fresh.problem });
+        else setError("Measured, but the current pause and stop state could not be read.");
       }
     } catch {
       setError("Measuring did not work.");

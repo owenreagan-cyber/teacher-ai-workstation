@@ -39,8 +39,10 @@ def plan_moves(records: list, *, complete: bool = True) -> tuple[list, list]:
     for n, rec in enumerate(records):
         if rec["state"] == classifier.PROPOSED and rec["folder"] and rec["proposed_name"]:
             folder = os.path.normpath(os.path.join(rec["root"], rec["folder"]))
-            dst = os.path.join(folder, rec["proposed_name"])
-            if dst.startswith(rec["root"] + os.sep) and dst != rec["path"]:
+            dst = os.path.normpath(os.path.join(folder, rec["proposed_name"]))
+            # inside the root by name AND after following any link among the folders that exist
+            inside = os.path.realpath(dst).startswith(os.path.realpath(rec["root"]) + os.sep)
+            if os.path.dirname(dst) == folder and dst.startswith(rec["root"] + os.sep) and inside and dst != rec["path"]:
                 wanted[n] = (folder, rec["proposed_name"])
     existing = {n: (os.path.dirname(r["path"]), r["name"]) for n, r in enumerate(records)}
     clashing = collisions.find(wanted, existing)

@@ -92,7 +92,10 @@ def extract(meta, limits: Limits) -> ExtractionResult:
         return ExtractionResult(ex.name, ex.version, FAILED, error=_safe_error(e))
     except Exception as e:  # noqa: BLE001 - recorded explicitly, never silent
         return ExtractionResult(ex.name, ex.version, FAILED, error=f"unexpected {type(e).__name__}")
-    return screen(r)
+    try:
+        return screen(r)
+    except Exception as e:  # noqa: BLE001 - a screening fault must not let the text through
+        return ExtractionResult(ex.name, ex.version, FAILED, error=f"screening {type(e).__name__}")
 
 
 def screen(r: ExtractionResult) -> ExtractionResult:

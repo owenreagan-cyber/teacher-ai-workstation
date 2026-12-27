@@ -415,8 +415,11 @@ class GuardianProposals(Bridge):
     def test_downloads_outside_the_approved_folders_is_not_read(self):
         later = __import__("time").time() + 400 * 86400
         self.write("Elsewhere/setup.dmg", "x")
-        out = self.bridge().propose_cleanup(self.path("Elsewhere"), now=later, last_used=lambda p: {})
-        self.assertEqual((out["batch"], out["proposed"]), (None, 0))
+        os.symlink(self.path("Elsewhere"), os.path.join(self.root, "Linked"))
+        for folder in (self.path("Elsewhere"), self.root + "/../Elsewhere", os.path.join(self.root, "Linked")):
+            out = self.bridge().propose_cleanup(folder, now=later, last_used=lambda p: {})
+            proposed = out["batch"] and [i["src"] for i in out["batch"]["items"]]
+            self.assertFalse(proposed and any("Elsewhere" in s or "Linked" in s for s in proposed), folder)
 
 
 if __name__ == "__main__":

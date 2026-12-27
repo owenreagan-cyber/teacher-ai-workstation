@@ -17,7 +17,6 @@ import hashlib
 import ipaddress
 import json
 import os
-import socket
 import stat
 import subprocess
 import sys
@@ -25,6 +24,8 @@ import tempfile
 import time
 import urllib.parse
 from typing import Callable
+
+from cos.egress import local_address
 
 SF_DATALESS = 0x40000000
 SCHOOL_DOMAINS = ("thalesacademy.org",)
@@ -244,12 +245,12 @@ def _run_text(argv: list[str]) -> str:
 
 
 def on_home_network(host: str, run: Callable[[list[str]], str] = _run_text,
-                    resolve=socket.getaddrinfo) -> bool:
+                    resolve: Callable[[str], str] = local_address) -> bool:
     """True only for a private-network address reached directly over Ethernet or Wi-Fi (not a VPN)."""
     if "._" in host:                                    # "NAS._smb._tcp.local" -> "NAS.local"
         host = host.split("._", 1)[0] + ".local"
     try:
-        address = resolve(host, None)[0][4][0].split("%")[0]
+        address = resolve(host)
         ip = ipaddress.ip_address(address)
         if not any(ip in net for net in LAN):
             return False

@@ -191,7 +191,7 @@ class NasTests(Base):
         self.assertEqual(points, ["/Volumes/Media", "/Volumes/vol"])
 
     def test_a_vpn_or_public_address_is_not_home(self):
-        resolve = lambda ip: (lambda host, port: [(0, 0, 0, "", (ip, 0))])
+        resolve = lambda ip: (lambda host: ip)
         wifi = lambda argv: "  interface: en0\n"
         self.assertTrue(M.on_home_network("nas", wifi, resolve("192.168.1.9")))
         self.assertFalse(M.on_home_network("nas", lambda argv: "  interface: utun4\n", resolve("192.168.1.9")))

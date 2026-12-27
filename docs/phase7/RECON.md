@@ -32,12 +32,25 @@ Every run sets `HOMEBREW_NO_AUTO_UPDATE=1`. Freed space is the free-space differ
 before and a reading after, never the estimate. `ollama rm`, `xcrun simctl delete` and `docker prune`
 remove things someone chose to keep, so they are not on the automatic list.
 
+### Rules for the automatic cleanup
+
+- **Not journaled, not undoable.** It deletes outside the engine, so no journal entry, guard check or
+  restore applies. That is why only regenerable caches are on the list.
+- **Cache location is checked.** Each tool reports its cache folder; it must resolve to a folder under
+  `~/Library/Caches`, `~/.cache` or `~/.npm` that is not a link and not inside a cloud or school folder.
+  Anything else means the tool is skipped.
+- **Fixed programs.** Each tool is run from an absolute path, as an argument list, with no shell, a minimal
+  environment, a time limit, and offline settings where the tool has them.
+- **Unknown size means no automatic run.** The estimate used for the byte cap is measured by walking the
+  checked cache folder (bounded), not parsed from tool output. A cut-short walk counts as unknown.
+
 ## Design
 
 - **Policy core (pure):** volumes, thresholds (amber under 15% free, red under 8%, critical under 2%),
   what each level asks for, weekly sweep due or not, quiet time, digest.
-- **Volumes:** every mounted local, writable volume, each on its own. Network shares, disk images,
-  Time Machine and system volumes are left out.
+- **Volumes:** the Mac's data volume (`/System/Volumes/Data`, shown once; the sealed `/` is skipped) and
+  each writable local volume under `/Volumes`. Network shares, disk images, Time Machine targets and other
+  system volumes are left out.
 - **Quiet time:** not Monday to Friday 7:30 to 15:30, at least 10 minutes without keyboard or mouse
   (`ioreg`), no call, normal memory pressure. Anything that cannot be told means wait. A missed sweep
   stays due and runs at the next quiet moment.

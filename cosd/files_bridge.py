@@ -209,8 +209,12 @@ class FilesBridge:
             if applying_hash != plan_hash:
                 raise BridgeError(409, "plan_changed", "the batch changed while it was being approved")
             self._checked(self.approvals.record_event(approval_id, "approved", ACTOR, actor_kind="local_owner"))
-            self._checked(self.approvals.consume(
-                approval_id, "action", batch_id, ACTOR, expected_hash=record["canonical_hash"]))
+            try:
+                self._checked(self.approvals.consume(
+                    approval_id, "action", batch_id, ACTOR, expected_hash=record["canonical_hash"]))
+            except BridgeError:      # never leave a live "approved" record that nothing used
+                self.approvals.record_event(approval_id, "revoked", ACTOR, actor_kind="local_owner")
+                raise
 
         result = engine.apply(batch_id, consume)
         return {"ok": True, "result": result, "batch": self._view(engine, batch)}

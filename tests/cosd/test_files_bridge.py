@@ -106,6 +106,21 @@ class Bridge(CosdStateTest):
         self.assertEqual(self.decide(batch, "approve")[0], 409)      # undone is not approvable again
         self.assertUntouched()
 
+    def test_undo_is_refused_while_a_moved_file_is_protected_or_open(self):
+        batch = self.plan()
+        self.decide(batch, "approve")
+        moved = batch["items"][0]["dst"]
+        listed = Path(self.files_dir, "protected-paths.txt")
+        for block, unblock in ((lambda: listed.write_text(moved + "\n"), listed.unlink),
+                               (lambda: self.open_paths.add(moved), self.open_paths.clear)):
+            block()
+            status, body = self.call(f"/batches/{batch['batch_id']}/undo", {})
+            self.assertEqual((status, body["error_kind"]), (409, "not_applicable"), body)
+            self.assertTrue(os.path.exists(moved))
+            unblock()
+        self.assertEqual(self.call(f"/batches/{batch['batch_id']}/undo", {})[0], 200)
+        self.assertUntouched()
+
     def test_overview_lists_batches_without_approving_anything(self):
         batch = self.plan()
         status, body = self.call("")
@@ -172,6 +187,7 @@ class Bridge(CosdStateTest):
         self.addCleanup(setattr, ApprovalRepository, "consume", real)
         status, body = self.decide(batch, "approve")
         self.assertEqual((status, body["error_kind"]), (409, "approval_not_consumable"))
+        self.assertEqual(self.events(batch), ["created", "approved", "revoked"])
         self.assertUntouched()
 
     def test_an_approval_request_for_another_batch_is_not_accepted(self):

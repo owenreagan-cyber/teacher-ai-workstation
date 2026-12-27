@@ -1,5 +1,17 @@
 # Phase 7: Storage Guardian, recon and design
 
+## Status on 2026-12-27
+
+Written before the build. The policy core, cache cleaner, Downloads and unused-file proposals, offload
+planner and executor, settings, scheduler and digest are now merged (#561 to #565). Still open:
+
+- Trash emptying and Xcode build folders are not built (problem 2, and the engine has no delete).
+- The NAS offload has no command or screen (problem 4).
+- Quarantined files still free no space (problem 1).
+- Nothing has run on the real Mac.
+
+"What exists" below describes `main` as it was before those changes.
+
 ## What exists
 
 | Piece | Where | Use in Phase 7 |

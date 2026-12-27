@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -294,12 +295,34 @@ def cmd_files(rt, args) -> int:
     if rt.kill_switch.is_set():
         _emit_error(True, f"stopped by kill switch ({rt.kill_switch.reason()}); run cos resume", "stopped")
         return EXIT_STOPPED
+    if args.action == "map":
+        return _files_map(rt, args)
+    if args.place or args.account:
+        _emit_error(True, "a place and --account belong to 'files map' only", "usage")
+        return EXIT_USAGE
     rt.audit("request", mode="files", action=args.action)      # never file names
     name = {"index": "files.index", "classify": "files.classify", "plan": "files.plan",
             "backup": "backup.status", "cache": "cache.clean"}[args.action]
     out = next(t for t in files.tools(None) if t.name == name).func({})
     print(json.dumps(out, indent=2))
     return 0 if out.get("ok") else 1
+
+
+def _files_map(rt, args) -> int:
+    """Read-only map of one place. Prints counts and sizes; names go only to ~/ChiefReports."""
+    from cos.files import mapping
+    from cos.files.limits import Halted, JobControl
+    place = args.place if args.place in mapping.PLACES else "unknown"
+    rt.audit("request", mode="files", action="map", place=place)
+    control = JobControl(str(rt.config.state_dir))
+    try:
+        out = mapping.run(place, home=os.path.expanduser("~"), beat=control.may_run, account=args.account)
+    except (mapping.MapError, Halted) as e:
+        out = {"ok": False, "error": str(e)}
+    except Exception as e:  # noqa: BLE001 - a traceback could print file names
+        out = {"ok": False, "error": f"the map failed ({type(e).__name__}); nothing was changed"}
+    print(json.dumps(out, indent=2))
+    return 0 if out["ok"] else 1
 
 
 def cmd_tools(rt: Runtime, args) -> int:
@@ -571,7 +594,9 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("resume", help="clear the kill switch").set_defaults(func=cmd_resume)
     sub.add_parser("tools", help="list registered tools").set_defaults(func=cmd_tools)
     files_p = sub.add_parser("files", help="read-only file commands on the approved folders")
-    files_p.add_argument("action", choices=("index", "classify", "plan", "backup", "cache"))
+    files_p.add_argument("action", choices=("index", "classify", "plan", "backup", "cache", "map"))
+    files_p.add_argument("place", nargs="?", help="for map: icloud, gdrive or nas")
+    files_p.add_argument("--account", help="for map gdrive: which Google Drive mount is the personal one")
     files_p.set_defaults(func=cmd_files)
     audit = sub.add_parser("audit", help="audit log commands")
     audit.add_argument("action", choices=["verify"])

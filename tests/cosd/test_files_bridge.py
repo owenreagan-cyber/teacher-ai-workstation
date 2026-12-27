@@ -396,5 +396,28 @@ class Bridge(CosdStateTest):
         self.assertEqual(self.call("/batches/../../etc")[0], 404)
 
 
+class GuardianProposals(Bridge):
+    def bridge(self):
+        from cosd.files_bridge import FilesBridge
+        return FilesBridge(self.server.task_registry.db, self.state, **self.server.files_options)
+
+    def test_proposals_become_one_pending_batch_and_move_nothing(self):
+        later = __import__("time").time() + 400 * 86400
+        downloads = os.path.join(self.root, "Downloads")
+        got = self.write("Sorting/Downloads/setup.dmg", "x" * 100)
+        bridge = self.bridge()
+        out = bridge.propose_cleanup(downloads, now=later, last_used=lambda p: {x: 0.0 for x in p})
+        self.assertEqual((out["batch"]["status"], out["proposed"]), ("PENDING", 4))
+        self.assertTrue(os.path.exists(got) and all(os.path.exists(f) for f in self.files))
+        again = bridge.propose_cleanup(downloads, now=later, last_used=lambda p: {x: 0.0 for x in p})
+        self.assertEqual((again["batch"], again["waiting"]), (None, True))
+
+    def test_downloads_outside_the_approved_folders_is_not_read(self):
+        later = __import__("time").time() + 400 * 86400
+        self.write("Elsewhere/setup.dmg", "x")
+        out = self.bridge().propose_cleanup(self.path("Elsewhere"), now=later, last_used=lambda p: {})
+        self.assertEqual((out["batch"], out["proposed"]), (None, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

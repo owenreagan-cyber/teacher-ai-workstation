@@ -25,6 +25,7 @@ from cos.files.guard import GuardConfig
 from cos.files import propose as P
 from cos.files import storage_view as S
 from cos.files.schedule import Gate
+from cos.guardian import proposals as G
 from cos.files.config import load_config
 from cos.files.index import IndexRefused, save_json
 from cos.files.limits import Limits
@@ -211,6 +212,26 @@ class FilesBridge:
         if not requests:
             return {"ok": True, "batch": None, **counts}
         return {**self.plan("move", requests), **counts}
+
+    def propose_cleanup(self, downloads: str, *, now: float, last_used: Callable = G.spotlight_last_used) -> dict:
+        """The Guardian's proposals as one approval batch, inside the approved folders only. Nothing
+        is added while another batch is waiting."""
+        engine, problem = self.engine()
+        roots = engine._roots()
+        if not roots:
+            raise BridgeError(409, "no_folders", problem or "no folders are approved yet")
+        engine.control.may_run()
+        if any(b.get("status") == "PENDING" for b in self.overview().get("batches", [])):
+            return {"ok": True, "batch": None, "waiting": True}
+        inside = any(downloads == r or downloads.startswith(r + os.sep) for r in roots)
+        found = G.downloads(downloads, now) if inside else []
+        old, notes = G.old_files(roots, now, last_used=last_used, skip=(downloads,))
+        found += old
+        chosen = G.fit(found, self.limits.max_items, self.limits.max_bytes)
+        counts = {**notes, "proposed": len(chosen), "left_for_later": len(found) - len(chosen)}
+        if not chosen:
+            return {"ok": True, "batch": None, **counts}
+        return {**self.plan("quarantine", chosen), **counts}
 
     # ---- the owner's decisions -------------------------------------------------------------------
     def _decidable(self, engine: E.Engine, batch_id: str, plan_hash) -> tuple[dict, dict]:

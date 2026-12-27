@@ -9,7 +9,9 @@ import dataclasses
 import os
 import plistlib
 import subprocess
-from typing import Callable
+from typing import Callable, Optional
+
+from cos.tools import run_cmd
 
 DATA_VOLUME = "/System/Volumes/Data"
 LOCAL_TYPES = {"apfs", "hfs", "exfat", "msdos", "ntfs"}
@@ -29,7 +31,10 @@ class Volume:
 
 
 def _run(argv: list[str]) -> bytes:
-    return subprocess.run(argv, capture_output=True, timeout=20, check=True).stdout
+    result = run_cmd(argv, timeout=20)          # no shell, minimal environment, capped output
+    if result.returncode != 0:
+        raise OSError(f"{os.path.basename(argv[0])} failed")
+    return result.stdout.encode()
 
 
 def candidates(mount_output: str) -> list[str]:
@@ -54,17 +59,30 @@ def is_disk_image(point: str, run: Callable[[list[str]], bytes]) -> bool:
     """True for a disk image, and when it cannot be told."""
     try:
         info = plistlib.loads(run(["/usr/sbin/diskutil", "info", "-plist", point]))
-        return str(info.get("BusProtocol", "")) == "Disk Image"
-    except (OSError, ValueError, subprocess.SubprocessError, plistlib.InvalidFileException):
+        protocol = info.get("BusProtocol")
+        return not protocol or str(protocol) == "Disk Image"
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError, plistlib.InvalidFileException):
         return True
+
+
+def backup_targets(run: Callable[[list[str]], bytes]) -> Optional[set]:
+    """Mount points Time Machine backs up to, or None when that cannot be told."""
+    try:
+        info = plistlib.loads(run(["/usr/bin/tmutil", "destinationinfo", "-X"]))
+        return {d["MountPoint"] for d in info.get("Destinations", []) if "MountPoint" in d}
+    except (OSError, ValueError, AttributeError, TypeError, subprocess.SubprocessError,
+            plistlib.InvalidFileException):
+        return None
 
 
 def list_volumes(run: Callable[[list[str]], bytes] = _run, statvfs: Callable = os.statvfs,
                  exists: Callable[[str], bool] = os.path.exists) -> list[Volume]:
     out = []
+    targets = backup_targets(run)
     for point in candidates(run(["/sbin/mount"]).decode("utf-8", "replace")):
         data = point == DATA_VOLUME
-        if not data and (exists(os.path.join(point, "Backups.backupdb")) or is_disk_image(point, run)):
+        if not data and (targets is None or point in targets
+                         or exists(os.path.join(point, "Backups.backupdb")) or is_disk_image(point, run)):
             continue
         try:
             v = statvfs(point)

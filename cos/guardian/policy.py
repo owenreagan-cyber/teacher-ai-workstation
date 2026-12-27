@@ -76,6 +76,7 @@ def decide(volumes: Iterable, settings: Settings, *, now: datetime, last_sweep: 
            gate_reason: str, halted: str = "") -> Decision:
     if not settings.enabled or enabled_at is None:
         return Decision((), False, False, "the Storage Guardian is off")
+    volumes = tuple(volumes)                    # read twice below
     cards = tuple((v.name, level(v.free_percent, settings), level(v.free_percent, settings) in ("red", "critical"))
                   for v in volumes if level(v.free_percent, settings) != "ok")
     sweep = sweep_due(now, last_sweep, enabled_at, settings)
@@ -101,7 +102,12 @@ def digest(events: Iterable[dict], now: datetime, waiting_batches: int) -> dict:
     runs = []
     for e in events:
         try:
-            if datetime.fromisoformat(e["at"]) >= since:
+            at = datetime.fromisoformat(e["at"])
+            if at.tzinfo and not now.tzinfo:                # compare like with like
+                at = at.astimezone().replace(tzinfo=None)
+            elif now.tzinfo and not at.tzinfo:
+                at = at.replace(tzinfo=now.tzinfo)
+            if at >= since:
                 runs.append(e)
         except (KeyError, TypeError, ValueError):
             continue

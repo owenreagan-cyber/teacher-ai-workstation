@@ -1,6 +1,6 @@
 import plistlib
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from cos.guardian import policy as P
@@ -56,6 +56,14 @@ class PolicyTests(unittest.TestCase):
             self.assertFalse(d.sweep or d.clean_caches, kw)
             self.assertTrue(d.waiting and d.cards, kw)      # the card still shows
 
+    def test_volumes_given_once_still_trigger_the_cleanup(self):
+        d = decide(iter([vol(10)]), last_sweep=SAT - timedelta(minutes=30))
+        self.assertTrue(d.clean_caches)
+
+    def test_digest_keeps_runs_stamped_with_an_offset(self):
+        events = [{"at": SAT.replace(tzinfo=timezone.utc).isoformat(), "freed": 1}]
+        self.assertEqual(len(P.digest(events, SAT, 0)["runs"]), 1)
+
     def test_freed_space_needs_two_readings(self):
         self.assertIsNone(P.freed_bytes(None, 5))
         self.assertIsNone(P.freed_bytes(5, None))
@@ -79,6 +87,7 @@ MOUNT = b"""/dev/disk3s1 on / (apfs, sealed, local, read-only, journaled)
 /dev/disk6s1 on /Volumes/Image (apfs, local, nodev)
 /dev/disk7s1 on /Volumes/OldTM (apfs, local)
 //u@nas.local/share on /Volumes/share (smbfs, nodev)
+/dev/disk8s1 on /Volumes/TM Disk (apfs, local)
 """
 
 
@@ -86,6 +95,8 @@ class VolumeTests(unittest.TestCase):
     def run_with(self, argv):
         if argv[0] == "/sbin/mount":
             return MOUNT
+        if argv[0] == "/usr/bin/tmutil":
+            return plistlib.dumps({"Destinations": [{"MountPoint": "/Volumes/TM Disk"}, {"URL": "smb://x"}]})
         return plistlib.dumps({"BusProtocol": "Disk Image" if argv[-1].endswith("Image") else "USB"})
 
     def listed(self, run):
@@ -96,6 +107,12 @@ class VolumeTests(unittest.TestCase):
         found = self.listed(self.run_with)
         self.assertEqual([(v.name, v.internal) for v in found], [("Macintosh HD", True), ("Ext Drive", False)])
         self.assertEqual(found[0].free_percent, 25.0)
+
+    def test_unknown_device_or_backup_list_leaves_external_volumes_out(self):
+        for broken in ("/usr/sbin/diskutil", "/usr/bin/tmutil"):
+            run = lambda argv: plistlib.dumps({}) if argv[0] == broken == "/usr/sbin/diskutil" else (
+                b"junk" if argv[0] == broken else self.run_with(argv))
+            self.assertEqual([v.name for v in self.listed(run)], ["Macintosh HD"], broken)
 
     def test_a_volume_that_cannot_be_told_is_left_out(self):
         def run(argv):

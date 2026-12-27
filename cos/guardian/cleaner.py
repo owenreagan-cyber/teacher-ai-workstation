@@ -21,6 +21,7 @@ from typing import Callable, Iterable, Optional
 from cos.config import ensure_private_dir, open_private
 from cos.files.index import save_json
 from cos.guardian.policy import freed_bytes
+from cos.tools import run_cmd
 
 MAX_ENTRIES = 300_000
 MAX_WALK_SECONDS = 60.0
@@ -121,8 +122,7 @@ def checkpoint(statvfs: Callable = os.statvfs) -> dict:
         return (v.f_blocks - v.f_bfree if used else v.f_bavail) * v.f_frsize
     swap = None
     with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError, IndexError):
-        text = subprocess.run(["/usr/sbin/sysctl", "-n", "vm.swapusage"], capture_output=True, text=True,
-                              timeout=5, check=True).stdout
+        text = run_cmd(["/usr/sbin/sysctl", "-n", "vm.swapusage"], timeout=5).stdout      # minimal environment
         swap = int(float(text.split("used =")[1].split("M")[0]) * 1024 ** 2)
     return {"data_free": read("/System/Volumes/Data"), "container_free": read("/"),
             "vm_used": read("/System/Volumes/VM", used=True), "swap_used": swap}

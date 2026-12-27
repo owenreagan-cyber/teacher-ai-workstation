@@ -294,7 +294,7 @@ def _missing_dirs(path: str) -> list[str]:
 
 
 def apply(journal_dir: str, batch_id: str, moves: Iterable[tuple[str, str]], *, plan_hash: str = "",
-          kind: str = "move", check: Optional[Callable[[int, str, str], None]] = None,
+          kind: str = "move", at: str = "", check: Optional[Callable[[int, str, str], None]] = None,
           fault: Optional[Callable[[str, int], None]] = None) -> dict:
     """Move every file or none. `check(i, src, dst)` runs immediately before each move and stops the
     batch by raising. `fault(point, i)` exists so tests can fail or kill the process at exact points."""
@@ -305,7 +305,7 @@ def apply(journal_dir: str, batch_id: str, moves: Iterable[tuple[str, str]], *, 
             raise Refused(f"batch {batch_id} was already used")
         ops = _plan(moves)
         header = {"type": "header", "batch_id": batch_id, "plan_hash": plan_hash, "kind": kind,
-                  "at": _now(), "ops": ops}
+                  "at": at or _now(), "ops": ops}
         _create(path, header)
         try:
             for i, op in enumerate(ops):

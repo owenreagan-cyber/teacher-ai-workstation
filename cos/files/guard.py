@@ -530,4 +530,3 @@ class Guard:
     def validate_manifests_exist(self) -> List[str]:
         """Backup source paths that do not exist right now (post-batch check)."""
         return [r.path + f" ({r.origin})" for r in self.refs if r.kind == BACKUP_SOURCE and not os.path.isdir(r.path)]
-

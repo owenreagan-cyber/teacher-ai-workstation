@@ -287,6 +287,10 @@ export class CosdClient {
     return device;
   }
 
+  async files(ep: DaemonEndpoint, path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
+    return this.authed(ep, body === undefined ? "GET" : "POST", path, body, body === undefined ? 30_000 : 620_000);
+  }
+
   async listDevices(
     ep: DaemonEndpoint,
     query: { status?: string; profile?: string; limit?: number; offset?: number } = {},

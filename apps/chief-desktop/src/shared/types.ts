@@ -151,6 +151,12 @@ export interface ChiefBridge {
   devScanRun(includeProcesses: boolean): Promise<import("./devscan.js").DevScanRunResult>;
   devScanExecute(taskId: string): Promise<import("./devscan.js").DevScanRunResult>;
   devScanReport(taskId: string): Promise<import("./devscan.js").DevScanRunResult>;
+  filesOverview(): Promise<import("./files.js").FilesOverview | import("./files.js").FilesError>;
+  filesApprove(batchId: string, planHash: string): Promise<import("./files.js").FilesResult>;
+  filesReject(batchId: string, planHash: string): Promise<import("./files.js").FilesResult>;
+  filesEdit(batchId: string, planHash: string, items: import("./files.js").FileEdit[]): Promise<import("./files.js").FilesResult>;
+  filesUndo(batchId: string): Promise<import("./files.js").FilesResult>;
+  filesPause(paused: boolean): Promise<import("./files.js").FilesResult>;
   listDevices(filter?: { status?: string; profile?: string }): Promise<import("./devices.js").DeviceListResult>;
   getDevice(deviceId: string): Promise<import("./devices.js").DeviceDetailResult>;
   createDevice(input: import("./devices.js").DeviceCreateInput): Promise<import("./devices.js").DeviceDetailResult>;

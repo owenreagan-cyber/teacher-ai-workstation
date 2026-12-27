@@ -5,13 +5,13 @@ export const RAIL_BREAKPOINT_PX = 1100; // below this the rail shows icons only
 export const FOCUS_COLUMN_PX = 780;
 
 export type Page = "today" | "chat" | "agents" | "mac" | "files" | "devices" | "settings";
-// ⌘1 … ⌘5, in rail order. Files is shown as "later" and stays disabled.
+// ⌘1 … ⌘5, in rail order.
 export const RAIL_PAGES: { page: Page; label: string; enabled: boolean }[] = [
   { page: "today", label: "Today", enabled: true },
   { page: "chat", label: "Chat", enabled: true },
   { page: "agents", label: "Agents & builds", enabled: true },
   { page: "mac", label: "Mac", enabled: true },
-  { page: "files", label: "Files", enabled: false },
+  { page: "files", label: "Files", enabled: true },
 ];
 
 export type ChatMode = "split" | "focus" | "hide";
@@ -64,7 +64,7 @@ export type Shortcut =
   | { kind: "hide-window" }
   | null;
 
-/** The app shortcut for a key press, or null. ⌘1–⌘5 rail pages (Files does nothing yet), ⌘6
+/** The app shortcut for a key press, or null. ⌘1–⌘5 rail pages, ⌘6
  * Devices, ⌘\ toggles Hide, ⌘K focuses the chat input, Esc hides the window. */
 export function shortcutFor(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): Shortcut {
   if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey) return { kind: "hide-window" };

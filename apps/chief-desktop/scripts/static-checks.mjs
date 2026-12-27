@@ -107,7 +107,7 @@ const ALLOWED = [
   "ask", "cancelAsk", "history", "openLink", "brief", "home", "configGet", "configSet", "sitesList", "sitesApprove", "sitesRevoke", "status",
   "cosdConnection", "cosdReconnect", "listTasks", "getTask", "createTask", "cancelTask", "retryTask",
   "taskHistory", "queueSnapshot", "buildInfo", "updateStatus", "updateCheck", "updateInstall", "zipLookup", "devScanLast", "devScanRoots", "devScanAddRoot", "devScanRemoveRoot", "devScanRun", "devScanExecute",
-  "devScanReport", "listDevices", "getDevice", "createDevice", "updateDevice",
+  "devScanReport", "filesOverview", "filesApprove", "filesReject", "filesEdit", "filesUndo", "filesPause", "listDevices", "getDevice", "createDevice", "updateDevice",
   "disableDevice", "enableDevice", "revokeDevice", "removeDevice", "bootstrapDevice", "deviceCredentials",
   "rotateDeviceCredential", "revokeDeviceCredential", "createEnrollmentInvitation", "listPendingEnrollments",
   "getEnrollment", "approveEnrollment", "rejectEnrollment", "cancelEnrollment", "cosdStart", "cosdStop", "cosdRestart", "runtimeSnapshot", "opsPrefsGet", "opsPrefsSet", "themeGet", "themeSet", "companionSet", "companionOpenMain",

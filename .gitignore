@@ -73,6 +73,8 @@ apps/chief-desktop/dist/
 apps/chief-desktop/out/
 apps/chief-desktop/out-test/
 apps/chief-desktop/release/
+# Staged copy of cos/ and cosd/ made by `npm run package` (stage-runtime.mjs); regenerated every build
+apps/chief-desktop/build/runtime/
 
 # Chief certification harness outputs (E1); never commit run results.
 evals/results/

@@ -113,10 +113,12 @@ class ApplyAndUndo(Fixture):
 
 class Refusals(Fixture):
     def refuse(self, moves, needle):
+        contents = [self.text(src) for src, _ in self.moves]
         with self.assertRaises(J.Refused) as cm:
             J.apply(self.jdir, "b1", moves)
         self.assertIn(needle, str(cm.exception))
         self.assertFalse(os.path.lexists(J.journal_path(self.jdir, "b1")))
+        self.assertEqual([self.text(src) for src, _ in self.moves], contents, "sources are untouched")
 
     def test_existing_destination(self):
         os.makedirs(os.path.dirname(self.moves[0][1]))
@@ -246,8 +248,9 @@ class Failures(Fixture):
         with mock.patch.object(J, "read", side_effect=OSError(errno.EIO, "gone")), \
                 self.assertRaises(J.BatchFailed):
             J.apply(self.jdir, "b1", self.moves, fault=self.fail_at("after_move", 2))
-        for n, (src, _dst) in enumerate(self.moves):
+        for n, (src, dst) in enumerate(self.moves):
             self.assertEqual(self.text(src), f"file {n}")
+            self.assertFalse(os.path.lexists(dst))
 
     def test_symlinked_destination_folder_is_refused(self):
         elsewhere = os.path.join(self.tmp, "elsewhere")
@@ -256,6 +259,7 @@ class Failures(Fixture):
         with self.assertRaises(J.BatchFailed):
             J.apply(self.jdir, "b1", [(self.moves[0][0], os.path.join(self.out, "g"))])
         self.assertEqual(os.listdir(elsewhere), [])
+        self.assertEqual(self.text(self.moves[0][0]), "file 0")
 
 
 class Tampering(Fixture):

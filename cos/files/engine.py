@@ -228,6 +228,7 @@ class Engine:
         blocked = [{"src": i["src"], "why": why} for i in items if (why := self._check_item(guard, kind, i))]
         if blocked:
             raise NotApplicable(f"{len(blocked)} item(s) cannot be applied", blocked)
+        self.control.may_run()              # again: the checks above can take a while
         consume(batch["plan_hash"])
 
         with self.control.job(batch_id, len(items)) as beat:
@@ -264,7 +265,7 @@ class Engine:
                     continue
                 batch = self.load(header["batch_id"])
                 since = datetime.fromisoformat(header["at"])
-            except (J.JournalCorrupt, NotApplicable, OSError, KeyError, ValueError):
+            except (J.JournalCorrupt, NotApplicable, OSError, KeyError, ValueError, TypeError):
                 out.append({"batch_id": name[:-len(".journal")], "problem": "cannot be read"})
                 continue
             for item in batch["items"]:

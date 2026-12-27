@@ -33,6 +33,11 @@ class Control(Fixture):
         self.engine.control.unpause()
         self.engine.apply(batch["batch_id"], self.approve(batch))
 
+    def test_stop_pressed_during_the_checks_does_not_spend_the_approval(self):
+        batch = self.batch()
+        self.engine.is_open = lambda p: self.engine.control.pause() or False
+        self.assertHaltsBeforeApproval(batch, "paused")
+
     def test_stop_in_the_middle_reverses_the_batch(self):
         for flag in (lambda: self.engine.control.kill.stop("now"), self.engine.control.pause):
             batch = self.batch()

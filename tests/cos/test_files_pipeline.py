@@ -107,7 +107,8 @@ class ClassifyTests(Base):
         self.assertNotIn("text", result["records"][0])
 
     def test_a_key_inside_a_file_protects_it_before_filing(self):
-        self.put("Math 4 Unit 3 Fractions Worksheet.txt", WORKSHEET + "-----BEGIN RSA PRIVATE KEY-----\n")
+        self.put("Math 4 Unit 3 Fractions Worksheet.txt", WORKSHEET + "-----BEGIN RSA " + "PRIVATE KEY-----\n")   # fake header, built here
+
         result = self.run_all()
         self.assertEqual(result["records"][0]["state"], classifier.PROTECTED)
         self.assertEqual(result["records"][0]["fields"], {})

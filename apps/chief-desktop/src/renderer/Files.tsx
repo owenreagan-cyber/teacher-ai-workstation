@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 
 import { visibleText, type FileBatch, type FileEdit, type FilesError, type FilesOverview, type FilesResult } from "../shared/files";
 import type { ChiefBridge } from "../shared/types";
+import { StoragePage, type StorageBridge } from "./Storage";
 
-type Bridge = Pick<ChiefBridge, "filesOverview" | "filesApprove" | "filesReject" | "filesEdit" | "filesUndo" | "filesPause">;
+type Bridge = Pick<ChiefBridge, "filesOverview" | "filesApprove" | "filesReject" | "filesEdit" | "filesUndo" | "filesPause" | "filesPropose">;
 
 const STATUS: Record<string, string> = {
   PENDING: "Waiting for you",
@@ -94,6 +95,20 @@ function Batch({ batch, busy, onAct, bridge }: { batch: FileBatch; busy: boolean
   );
 }
 
+export function FilesScreen({ bridge }: { bridge: Bridge & StorageBridge }) {
+  const [tab, setTab] = useState<"batches" | "storage">("batches");
+  const style = (on: boolean) => `${BUTTON}${on ? " bg-surface font-semibold" : ""}`;
+  return (
+    <div className="space-y-4">
+      <nav aria-label="Files sections" className="flex gap-2">
+        <button type="button" className={style(tab === "batches")} aria-pressed={tab === "batches"} onClick={() => setTab("batches")}>Batches</button>
+        <button type="button" className={style(tab === "storage")} aria-pressed={tab === "storage"} onClick={() => setTab("storage")}>Storage</button>
+      </nav>
+      {tab === "batches" ? <FilesPage bridge={bridge} /> : <StoragePage bridge={bridge} />}
+    </div>
+  );
+}
+
 export function FilesPage({ bridge, initial, initialBusy = false }: { bridge: Bridge; initial?: FilesOverview; initialBusy?: boolean }) {
   const [data, setData] = useState<FilesOverview | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +145,7 @@ export function FilesPage({ bridge, initial, initialBusy = false }: { bridge: Br
       setError("Pausing did not work.");
     }
   };
+  const look = () => void act(() => bridge.filesPropose());
   const refresh = () => {
     setError(null);
     load().catch(() => setError("Could not reload."));
@@ -143,6 +159,7 @@ export function FilesPage({ bridge, initial, initialBusy = false }: { bridge: Br
           <p className="text-[12px] text-muted">Nothing moves until you approve the exact batch. Nothing is deleted.</p>
         </div>
         <div className="flex gap-2">
+          <button type="button" className={BUTTON} disabled={busy} onClick={look}>Look for things to file</button>
           <button type="button" className={BUTTON} onClick={refresh}>Refresh</button>
           {data && (
             <button type="button" className={BUTTON} onClick={() => void pause(!data.paused)}>

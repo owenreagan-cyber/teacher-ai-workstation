@@ -3,6 +3,7 @@
 // window cannot show one thing and have another approved. "Not now", pause and undo need no dialog:
 // they decline, stop, or put back a move Owen already approved.
 import { parseBatch, parseOverview, visibleText, type FileBatch, type FileEdit, type FilesError, type FilesOverview, type FilesResult } from "../shared/files.js";
+import { parseStorage, type StorageView } from "../shared/storage.js";
 import type { ShowMessageBox } from "./site-approval.js";
 
 export type FilesCall = (path: string, body?: unknown) => Promise<{ status: number; body: Record<string, unknown> }>;
@@ -92,6 +93,20 @@ export function filesActions(call: FilesCall, show: ShowMessageBox) {
       if (!res.ok) return res;
       return parseOverview(res.body) ?? fail("Master Chief returned an unexpected response.");
     },
+
+    async storage(): Promise<StorageView | FilesError> {
+      const res = await send("/v1/files/storage");
+      if (!res.ok) return res;
+      return parseStorage(res.body) ?? fail("Master Chief returned an unexpected response.");
+    },
+    /** Reads disk figures and folder sizes. Nothing is changed. */
+    async measure(): Promise<StorageView | FilesError> {
+      const res = await send("/v1/files/measure", {});
+      if (!res.ok) return res;
+      return parseStorage(res.body) ?? fail("Master Chief returned an unexpected response.");
+    },
+    /** Looks through the approved folders and at most adds a batch for Owen to decide on. */
+    propose: () => act("/v1/files/propose", {}),
 
     async approve(rawId: unknown, rawHash: unknown): Promise<FilesResult> {
       const id = batchId(rawId);

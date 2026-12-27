@@ -5,7 +5,7 @@ import { type ChatMode, loadChatMode, type Page, railCollapsed, saveChatMode, sh
 import type { ErrorKind, StatusResult, Turn, WindowState } from "../shared/types";
 import { type Card, type CardBody, ChatPanel, copyText, ModeControl } from "./Chat";
 import { DevicesPage } from "./Devices";
-import { FilesPage } from "./Files";
+import { FilesScreen } from "./Files";
 import { errorMessage, statusDot } from "./messages";
 import { Rail } from "./Rail";
 import { SettingsPage } from "./Settings";
@@ -142,7 +142,6 @@ export function App() {
 
   const goTo = useCallback(
     (next: Page) => {
-      if (next === "files") return; // later
       if (next === "chat") {
         setMode("focus");
         return;
@@ -290,7 +289,7 @@ export function App() {
   if (mode === "focus") content = chat;
   else if (page === "mac") content = <MacPage home={home} now={now} />;
   else if (page === "agents") content = <AgentsPage home={home} now={now} />;
-  else if (page === "files") content = <FilesPage bridge={window.chief} />;
+  else if (page === "files") content = <FilesScreen bridge={window.chief} />;
   else if (page === "devices") content = <DevicesPage bridge={window.chief} />;
   else if (page === "settings") content = <SettingsPage windowState={windowState} onWindowState={setWindowState} />;
   else {

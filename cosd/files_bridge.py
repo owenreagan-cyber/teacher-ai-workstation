@@ -22,6 +22,11 @@ from cos.config import state_dir
 from cos.files import engine as E
 from cos.files import journal as J
 from cos.files.guard import GuardConfig
+from cos.files import propose as P
+from cos.files import storage_view as S
+from cos.files.schedule import Gate
+from cos.files.config import load_config
+from cos.files.index import IndexRefused, save_json
 from cos.files.limits import Limits
 
 from .approvals_storage import ApprovalRepository
@@ -41,28 +46,12 @@ class BridgeError(Exception):
         return {"ok": False, "error": self.message, "error_kind": self.code, **self.extra}
 
 
-def load_config(files_dir: str) -> tuple[tuple, str, str]:
-    """(approved roots, quarantine root, problem). Any problem means no roots at all."""
-    path = os.path.join(files_dir, "config.json")
-    if not os.path.lexists(path):
-        return (), "", "no folders are approved yet"
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        roots, held = data.get("roots", []), data.get("quarantine_root", "")
-        if not (isinstance(roots, list) and all(isinstance(r, str) and os.path.isabs(r) for r in roots)):
-            raise ValueError("roots")
-        if not (isinstance(held, str) and (not held or os.path.isabs(held))):
-            raise ValueError("quarantine_root")
-    except (OSError, ValueError, AttributeError) as exc:
-        return (), "", f"config.json cannot be read: {type(exc).__name__}"
-    return tuple(roots), held, ""
-
-
 class FilesBridge:
     def __init__(self, db, state_base=None, *, guard: Optional[GuardConfig] = None,
                  limits: Optional[Limits] = None, is_open: Callable = E.open_files,
-                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 gate: Callable[..., Gate] = Gate):
+        self.gate = gate
         self.state = os.path.realpath(state_base if state_base is not None else state_dir())
         self.files_dir = os.path.join(self.state, "files")
         self.approvals = ApprovalRepository(db, clock=clock)
@@ -149,6 +138,21 @@ class FilesBridge:
                 "control": engine.control.status(), "roots": list(engine.cfg.roots),
                 "config_problem": problem}
 
+    # ---- the Storage screen ----------------------------------------------------------------------
+    def storage(self) -> dict:
+        overview = self.overview()
+        return {"ok": True, **S.summary(self.files_dir), "quarantine": overview["quarantine"],
+                "pending": [{"batch_id": b["batch_id"], "kind": b["kind"], "files": len(b["items"])}
+                            for b in overview["batches"] if b["status"] == "PENDING"],
+                "unreadable": len(overview["unreadable"]), "control": overview["control"],
+                "config_problem": overview["config_problem"]}
+
+    def measure(self) -> dict:
+        engine, _ = self.engine()
+        engine.control.may_run()
+        taken = S.measure(list(engine.cfg.roots), self.files_dir, beat=engine.control.may_run)
+        return {**self.storage(), "problem": taken["problem"]}
+
     # ---- planning --------------------------------------------------------------------------------
     def _request_approval(self, batch: dict) -> None:
         expires = (self.clock() + timedelta(hours=APPROVAL_HOURS)).isoformat(timespec="seconds")
@@ -187,6 +191,26 @@ class FilesBridge:
             batch = engine.plan(kind, clean)
         self._request_approval(batch)
         return {"ok": True, "batch": self._view(engine, batch)}
+
+    def propose(self) -> dict:
+        """Look through the approved folders and ask for approval of what could be filed. One
+        batch at most; nothing moves until it is approved."""
+        engine, problem = self.engine()
+        if not engine.cfg.roots:
+            raise BridgeError(409, "no_folders", problem or "no folders are approved yet")
+        engine.control.may_run()
+        try:
+            found = P.run(engine.cfg.roots, files_dir=self.files_dir, gate=self.gate(may_run=engine.control.may_run))
+        except IndexRefused as exc:
+            raise BridgeError(409, "not_applicable", str(exc))
+        save_json(os.path.join(self.files_dir, "protected-review.json"), found["protected"])
+        requests = found["requests"][:self.limits.max_items]
+        counts = {"complete": found["complete"], "proposed": len(requests),
+                  "left_for_later": len(found["requests"]) - len(requests), "held": len(found["held"]),
+                  "protected": len(found["protected"])}
+        if not requests:
+            return {"ok": True, "batch": None, **counts}
+        return {**self.plan("move", requests), **counts}
 
     # ---- the owner's decisions -------------------------------------------------------------------
     def _decidable(self, engine: E.Engine, batch_id: str, plan_hash) -> tuple[dict, dict]:

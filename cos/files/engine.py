@@ -137,6 +137,10 @@ class Engine:
         verdict = BLOCK if refusals else dec.verdict
         return verdict, refusals + list(dec.reasons)
 
+    def preview(self, guard: Guard, kind: str, src: str, dst: str) -> tuple[str, list[str]]:
+        """The verdict a batch item would get. Writes nothing."""
+        return self._verdict(guard, kind, src, dst)
+
     # ---- plan ------------------------------------------------------------------------------------
     def plan(self, kind: str, requests: list[dict]) -> dict:
         """Build and store a batch. Each request: src, dst (not for quarantine), reason, evidence,

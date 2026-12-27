@@ -289,6 +289,19 @@ def cmd_resume(rt: Runtime, args) -> int:
     return EXIT_OK
 
 
+def cmd_files(rt, args) -> int:
+    from cos.tools import files
+    if rt.kill_switch.is_set():
+        _emit_error(True, f"stopped by kill switch ({rt.kill_switch.reason()}); run cos resume", "stopped")
+        return EXIT_STOPPED
+    rt.audit("request", mode="files", action=args.action)      # never file names
+    name = {"index": "files.index", "classify": "files.classify", "plan": "files.plan",
+            "backup": "backup.status", "cache": "cache.clean"}[args.action]
+    out = next(t for t in files.tools(None) if t.name == name).func({})
+    print(json.dumps(out, indent=2))
+    return 0 if out.get("ok") else 1
+
+
 def cmd_tools(rt: Runtime, args) -> int:
     for t in rt.registry.all():
         print(f"{t.name:<20} side_effect={t.side_effect:<5} data_class={t.data_class} "
@@ -557,6 +570,9 @@ def parser() -> argparse.ArgumentParser:
     stop.set_defaults(func=cmd_stop)
     sub.add_parser("resume", help="clear the kill switch").set_defaults(func=cmd_resume)
     sub.add_parser("tools", help="list registered tools").set_defaults(func=cmd_tools)
+    files_p = sub.add_parser("files", help="read-only file commands on the approved folders")
+    files_p.add_argument("action", choices=("index", "classify", "plan", "backup", "cache"))
+    files_p.set_defaults(func=cmd_files)
     audit = sub.add_parser("audit", help="audit log commands")
     audit.add_argument("action", choices=["verify"])
     audit.set_defaults(func=cmd_audit)

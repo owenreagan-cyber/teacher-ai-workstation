@@ -226,7 +226,9 @@ class FilesBridge:
         engine.control.may_run()
         if any(b.get("status") == "PENDING" for b in self.overview().get("batches", [])):
             return {"ok": True, "batch": None, "waiting": True}
-        inside = any(downloads == r or downloads.startswith(r + os.sep) for r in roots)
+        # judged on where the folder really is: neither a link nor ".." may lead outside
+        inside = os.path.realpath(downloads) == downloads \
+            and any(downloads == r or downloads.startswith(r + os.sep) for r in roots)
         found = G.downloads(downloads, now) if inside else []
         old, notes = G.old_files(roots, now, last_used=last_used, skip=(downloads,))
         found += old

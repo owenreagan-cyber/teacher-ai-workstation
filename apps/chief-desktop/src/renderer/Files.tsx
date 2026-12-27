@@ -2,7 +2,7 @@
 // hash, with Approve, Not now and Edit. Approving opens a native confirmation before anything moves.
 import { useCallback, useEffect, useState } from "react";
 
-import type { FileBatch, FileEdit, FilesError, FilesOverview, FilesResult } from "../shared/files";
+import { visibleText, type FileBatch, type FileEdit, type FilesError, type FilesOverview, type FilesResult } from "../shared/files";
 import type { ChiefBridge } from "../shared/types";
 
 type Bridge = Pick<ChiefBridge, "filesOverview" | "filesApprove" | "filesReject" | "filesEdit" | "filesUndo" | "filesPause">;
@@ -51,7 +51,7 @@ function Batch({ batch, busy, onAct, bridge }: { batch: FileBatch; busy: boolean
                 Keep in batch
               </label>
             )}
-            <p className="break-all font-mono"><span className="text-muted">From </span>{item.src}</p>
+            <p className="break-all font-mono"><span className="text-muted">From </span>{visibleText(item.src)}</p>
             {editing && !fixedDestination ? (
               <input
                 aria-label={`Destination for ${item.src}`}
@@ -60,13 +60,13 @@ function Batch({ batch, busy, onAct, bridge }: { batch: FileBatch; busy: boolean
                 onChange={(e) => setDst({ ...dst, [item.src]: e.target.value })}
               />
             ) : (
-              <p className="break-all font-mono"><span className="text-muted">To </span>{item.dst}</p>
+              <p className="break-all font-mono"><span className="text-muted">To </span>{visibleText(item.dst)}</p>
             )}
-            {item.reason && <p><span className="text-muted">Reason: </span>{item.reason}</p>}
-            {item.evidence && <p><span className="text-muted">Evidence: </span>{item.evidence}</p>}
+            {item.reason && <p><span className="text-muted">Reason: </span>{visibleText(item.reason)}</p>}
+            {item.evidence && <p><span className="text-muted">Evidence: </span>{visibleText(item.evidence)}</p>}
             <p className={item.verdict === "ALLOW" ? "text-good" : "text-bad"}>
               Guard: {item.verdict}
-              {item.guard.length > 0 && ` — ${item.guard.join("; ")}`}
+              {item.guard.length > 0 && ` — ${visibleText(item.guard.join("; "))}`}
             </p>
           </li>
         ))}
@@ -94,10 +94,10 @@ function Batch({ batch, busy, onAct, bridge }: { batch: FileBatch; busy: boolean
   );
 }
 
-export function FilesPage({ bridge, initial }: { bridge: Bridge; initial?: FilesOverview }) {
+export function FilesPage({ bridge, initial, initialBusy = false }: { bridge: Bridge; initial?: FilesOverview; initialBusy?: boolean }) {
   const [data, setData] = useState<FilesOverview | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(initialBusy);
 
   const load = useCallback(async () => {
     const res: FilesOverview | FilesError = await bridge.filesOverview();
@@ -112,11 +112,27 @@ export function FilesPage({ bridge, initial }: { bridge: Bridge; initial?: Files
     try {
       const res = await run();
       if (!res.ok) setError(res.error);
+      await load();
     } catch {
-      setError("That did not work. Nothing more was changed.");
+      setError("That did not work. Use Refresh to see where things stand.");
+    } finally {
+      setBusy(false);
     }
-    await load();
-    setBusy(false);
+  };
+
+  // The brake and Refresh never wait for a running job: that is when they are needed.
+  const pause = async (paused: boolean) => {
+    try {
+      const res = await bridge.filesPause(paused);
+      if (!res.ok) setError(res.error);
+      await load();
+    } catch {
+      setError("Pausing did not work.");
+    }
+  };
+  const refresh = () => {
+    setError(null);
+    load().catch(() => setError("Could not reload."));
   };
 
   return (
@@ -127,9 +143,9 @@ export function FilesPage({ bridge, initial }: { bridge: Bridge; initial?: Files
           <p className="text-[12px] text-muted">Nothing moves until you approve the exact batch. Nothing is deleted.</p>
         </div>
         <div className="flex gap-2">
-          <button type="button" className={BUTTON} disabled={busy} onClick={() => { setError(null); void load(); }}>Refresh</button>
+          <button type="button" className={BUTTON} onClick={refresh}>Refresh</button>
           {data && (
-            <button type="button" className={BUTTON} disabled={busy} onClick={() => void act(() => bridge.filesPause(!data.paused))}>
+            <button type="button" className={BUTTON} onClick={() => void pause(!data.paused)}>
               {data.paused ? "Resume file jobs" : "Pause file jobs"}
             </button>
           )}

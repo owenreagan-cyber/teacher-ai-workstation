@@ -78,6 +78,22 @@ test("the dialog cannot be disguised by characters in a file name, and says how 
   assert.match(detail, /end0\.txt/, "the file name survives shortening");
 });
 
+test("the dialog names every destination folder, and a batch with too many is not offered", async () => {
+  const hidden = Array.from({ length: 12 }, (_, n) => item({ src: `/s/${n}.txt`, dst: n === 11 ? "/elsewhere/11.txt" : `/s/done/${n}.txt` }));
+  assert.match(dialogDetail(batch({ items: hidden })), /1 × \/s {2}→ {2}\/elsewhere/);
+  const scattered = Array.from({ length: 13 }, (_, n) => item({ src: `/s/${n}.txt`, dst: `/d${n}/${n}.txt` }));
+  const s = setup({ shown: batch({ items: scattered }) });
+  assert.equal((await s.actions.approve(ID, HASH)).ok, false);
+  assert.deepEqual([s.dialogs.length, s.posts().length], [0, 0]);
+});
+
+test("while a job is running, pause and refresh stay usable and the card shows disguised names plainly", () => {
+  const html = render({ batches: [batch({ items: [item({ src: "/s/a\u202Egnp.exe" })] })] }, { initialBusy: true });
+  assert.match(html, /disabled=""[^>]*>Approve/);
+  assert.doesNotMatch(html, /disabled=""[^>]*>(Pause file jobs|Refresh)/);
+  assert.ok(!html.includes("\u202E") && html.includes("/s/a\uFFFDgnp.exe"));
+});
+
 test("resuming asks first; pausing, declining and undoing do not", async () => {
   const no = setup({ choose: 0 });
   assert.equal((await no.actions.pause(false)).declined, true);
@@ -104,7 +120,7 @@ test("ids, hashes and paths from the window are checked before anything is reque
 });
 
 const bridge = {};
-const render = (data) => renderToStaticMarkup(React.createElement(FilesPage, { bridge, initial: { ok: true, batches: [], paused: false, stopped: false, problem: "", ...data } }));
+const render = (data, props = {}) => renderToStaticMarkup(React.createElement(FilesPage, { bridge, initial: { ok: true, batches: [], paused: false, stopped: false, problem: "", ...data }, ...props }));
 const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&gt;/g, ">").replace(/\s+/g, " ");
 
 test("the card shows source, destination, reason, evidence, plan hash and the guard result", () => {

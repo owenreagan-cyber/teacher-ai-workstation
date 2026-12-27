@@ -2,7 +2,7 @@
 // (resume file jobs) is confirmed in a native dialog that lists what cosd says will happen, so the
 // window cannot show one thing and have another approved. "Not now", pause and undo need no dialog:
 // they decline, stop, or put back a move Owen already approved.
-import { parseBatch, parseOverview, type FileBatch, type FileEdit, type FilesError, type FilesOverview, type FilesResult } from "../shared/files.js";
+import { parseBatch, parseOverview, visibleText, type FileBatch, type FileEdit, type FilesError, type FilesOverview, type FilesResult } from "../shared/files.js";
 import type { ShowMessageBox } from "./site-approval.js";
 
 export type FilesCall = (path: string, body?: unknown) => Promise<{ status: number; body: Record<string, unknown> }>;
@@ -10,6 +10,7 @@ export type FilesCall = (path: string, body?: unknown) => Promise<{ status: numb
 const BATCH_ID = /^\d{14}-[0-9a-f]{8}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const SHOWN = 8;
+const MAX_FOLDER_PAIRS = 12; // more than this cannot be confirmed honestly in one dialog
 
 const fail = (error: string, error_kind = "internal"): FilesError => ({ ok: false, error, error_kind });
 const DECLINED: FilesError = { ok: false, declined: true, error: "Not confirmed on this Mac. Nothing was changed.", error_kind: "usage" };
@@ -36,14 +37,26 @@ export function validateEdits(value: unknown): FileEdit[] {
 
 /** One dialog line: no control or direction-changing characters; long paths keep both ends. */
 export function dialogPath(path: string): string {
-  const clean = path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "\uFFFD");
+  const clean = visibleText(path);
   return clean.length <= 90 ? clean : `${clean.slice(0, 35)}…${clean.slice(-54)}`;
+}
+
+/** Every source folder → destination folder in the batch, with counts, so that no file can be headed
+ *  somewhere the dialog does not name. */
+export function folderPairs(batch: FileBatch): string[] {
+  const folder = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
+  const counts = new Map<string, number>();
+  for (const i of batch.items) {
+    const pair = `${dialogPath(folder(i.src))}  →  ${dialogPath(folder(i.dst))}`;
+    counts.set(pair, (counts.get(pair) ?? 0) + 1);
+  }
+  return [...counts].map(([pair, n]) => `${n} × ${pair}`);
 }
 
 export function dialogDetail(batch: FileBatch): string {
   const lines = batch.items.slice(0, SHOWN).map((i) => `From  ${dialogPath(i.src)}\nTo      ${dialogPath(i.dst)}`);
   if (batch.items.length > SHOWN) lines.push(`…and ${batch.items.length - SHOWN} more, listed in the window.`);
-  return `${lines.join("\n\n")}\n\nPlan ${batch.plan_hash.slice(0, 12)}. You can undo this afterwards. Nothing is deleted.`;
+  return `Folders:\n${folderPairs(batch).join("\n")}\n\n${lines.join("\n\n")}\n\nPlan ${batch.plan_hash.slice(0, 12)}. You can undo this afterwards. Nothing is deleted.`;
 }
 
 async function confirm(show: ShowMessageBox, message: string, detail: string, allow: string): Promise<boolean> {
@@ -90,6 +103,9 @@ export function filesActions(call: FilesCall, show: ShowMessageBox) {
         return fail("This batch changed since it was shown. Nothing was moved.", "plan_changed");
       }
       if (!batch.can_approve) return fail("This batch cannot be approved as it stands.", "not_applicable");
+      if (folderPairs(batch).length > MAX_FOLDER_PAIRS) {
+        return fail("This batch spans too many folders to confirm at once. Use Edit to keep fewer files.", "not_applicable");
+      }
       const n = batch.items.length;
       if (!(await confirm(show, `${batch.kind[0].toUpperCase()}${batch.kind.slice(1)} ${n} file${n === 1 ? "" : "s"}?`, dialogDetail(batch), "Approve"))) return DECLINED;
       return act(`/v1/files/batches/${id}/approve`, { plan_hash: hash });

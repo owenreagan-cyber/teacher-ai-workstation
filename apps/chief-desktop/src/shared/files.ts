@@ -33,6 +33,11 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const rec = (v: unknown): Record<string, unknown> | null =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
+/** A file name as it can safely be shown: no control or direction-changing characters. */
+export function visibleText(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "\uFFFD");
+}
+
 /** Null for anything that is not a whole batch: a half-read batch must never look approvable. */
 export function parseBatch(raw: unknown): FileBatch | null {
   const o = rec(raw);

@@ -64,7 +64,11 @@ def _route(handler, bridge: FilesBridge, max_body: int):
 def dispatch_files_request(handler, *, bridge: FilesBridge, max_body: int, audit) -> tuple[int, dict]:
     path = urlparse(handler.path).path
     match = _BATCH.match(path)
-    action = (match.group(2) if match else "") or ("pause" if path.endswith("/pause") else "plan")
+    action = "unknown"
+    if match and match.group(2):
+        action = match.group(2)
+    elif path.endswith(("/pause", "/batches")):
+        action = "pause" if path.endswith("/pause") else "plan"
     batch_id = match.group(1) if match else ""
     try:
         status, body = 200, _route(handler, bridge, max_body)
@@ -81,6 +85,9 @@ def dispatch_files_request(handler, *, bridge: FilesBridge, max_body: int, audit
     except OSError as e:
         LOG.warning("file request failed: %s", type(e).__name__)
         status, body = 500, {"ok": False, "error": type(e).__name__, "error_kind": "internal"}
+    except Exception as e:          # noqa: BLE001 - always answer, and still audit the request
+        LOG.error("file request failed: %s", type(e).__name__)       # never the message: it may name a file
+        status, body = 500, {"ok": False, "error": "the file request failed", "error_kind": "internal"}
     if handler.command == "POST":     # never file names in the audit log
         try:
             audit("files." + action, batch_id=batch_id or body.get("batch", {}).get("batch_id", ""),

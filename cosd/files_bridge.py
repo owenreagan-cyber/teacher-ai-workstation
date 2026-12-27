@@ -238,7 +238,11 @@ class FilesBridge:
             requests.append({"src": old["src"], "dst": dst, "reason": old["reason"],
                              "evidence": old["evidence"], "school": old["hold_days"] == E.SCHOOL_HOLD_DAYS})
         new = self.plan(batch["kind"], requests)
-        self.reject(batch_id, plan_hash)
+        try:
+            self.reject(batch_id, plan_hash)
+        except BridgeError:          # decided meanwhile: the replacement must not be left waiting
+            self.reject(new["batch"]["batch_id"], new["batch"]["plan_hash"])
+            raise
         return new
 
     def undo(self, batch_id: str) -> dict:

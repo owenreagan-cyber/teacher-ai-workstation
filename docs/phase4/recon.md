@@ -81,7 +81,7 @@ Index, classify and plan results carry file names and text. Classification runs 
 4. The app's main process fetches batches and passes them to the window. The pill shows a count; the card opens in the main window.
 5. Approve opens a native dialog. Apply re-runs the guard on every item first; if any is not ALLOW, nothing moves and the approval is not spent. It then consumes the packet with the expected hash, journals, and moves, running the guard again before each item. A later failure reverses the whole batch; a crash after consumption is reversed by recovery and needs a new approval.
 
-The new routes keep the daemon's existing loopback binding and token check, and none of them accepts a filesystem path.
+The new routes keep the daemon's existing loopback binding and token check. Paths are accepted only as batch items; they must be absolute and normalised, and can be moved only inside a folder the owner listed by hand.
 
 To verify in slice (e): that an existing state database gets the approval tables without a manual migration.
 

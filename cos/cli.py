@@ -302,6 +302,22 @@ def cmd_files(rt, args) -> int:
     return 0 if out.get("ok") else 1
 
 
+def cmd_guardian(rt: Runtime, args) -> int:
+    """What a cache cleanup would touch. Runs no cleanup."""
+    from cos.files.limits import Halted, JobControl
+    from cos.guardian.cleaner import Cleaner
+    control = JobControl(str(rt.config.state_dir))
+    rt.audit("request", mode="guardian", action=args.action)
+    try:
+        control.may_run()
+        print(json.dumps({"ok": True, "caches": Cleaner(str(rt.config.state_dir), may_run=control.may_run).dry_run()},
+                         indent=2))
+    except Halted as e:
+        _emit_error(True, str(e), "stopped")
+        return EXIT_STOPPED
+    return 0
+
+
 def cmd_tools(rt: Runtime, args) -> int:
     for t in rt.registry.all():
         print(f"{t.name:<20} side_effect={t.side_effect:<5} data_class={t.data_class} "
@@ -573,6 +589,10 @@ def parser() -> argparse.ArgumentParser:
     files_p = sub.add_parser("files", help="read-only file commands on the approved folders")
     files_p.add_argument("action", choices=("index", "classify", "plan", "backup", "cache"))
     files_p.set_defaults(func=cmd_files)
+    guardian_p = sub.add_parser("guardian", help="Storage Guardian")
+    guardian_p.add_argument("action", choices=("dry-run",))
+    guardian_p.set_defaults(func=cmd_guardian)
+
     audit = sub.add_parser("audit", help="audit log commands")
     audit.add_argument("action", choices=["verify"])
     audit.set_defaults(func=cmd_audit)

@@ -235,6 +235,46 @@ class Bridge(CosdStateTest):
         self.assertEqual(self.status_of(batch), "REJECTED")
         self.assertUntouched()
 
+    def test_a_quarantine_batch_can_be_edited(self):
+        batch = self.plan([{"src": p, "reason": "old", "school": True} for p in self.files], kind="quarantine")
+        status, body = self.decide(batch, "edit", items=[{"src": self.files[1], "dst": "/ignored"}])
+        self.assertEqual(status, 200, body)
+        item = body["batch"]["items"][0]
+        self.assertEqual((item["src"], item["hold_days"]), (self.files[1], 90))
+        self.assertIn("99 - Potential Deletion Review", item["dst"])
+        self.assertUntouched()
+
+    def test_an_edit_that_loses_a_race_leaves_no_new_request_waiting(self):
+        from cosd.files_bridge import BridgeError, FilesBridge
+        batch = self.plan()
+        real = FilesBridge.reject
+
+        def decided_meanwhile(bridge, batch_id, plan_hash):
+            if batch_id == batch["batch_id"]:
+                raise BridgeError(409, "not_pending", "decided meanwhile")
+            return real(bridge, batch_id, plan_hash)
+
+        FilesBridge.reject = decided_meanwhile
+        self.addCleanup(setattr, FilesBridge, "reject", real)
+        self.assertEqual(self.decide(batch, "edit", items=[{"src": self.files[0]}])[0], 409)
+        others = [b for b in self.call("")[1]["batches"] if b["batch_id"] != batch["batch_id"]]
+        self.assertEqual([b["status"] for b in others], ["REJECTED"])
+
+    def test_an_unexpected_fault_still_answers_and_is_audited(self):
+        from cosd.files_bridge import FilesBridge
+        real = FilesBridge.plan
+
+        def boom(*a, **k):
+            raise KeyError("/secret/name.txt")
+
+        FilesBridge.plan = boom
+        self.addCleanup(setattr, FilesBridge, "plan", real)
+        status, body = self.call("/batches", {"kind": "move", "items": self.moves()})
+        self.assertEqual((status, body["error_kind"]), (500, "internal"))
+        lines = "".join(p.read_text() for p in Path(self.state).rglob("*.jsonl"))
+        self.assertIn("files.plan", lines)
+        self.assertNotIn("name.txt", lines + json.dumps(body))
+
     def test_edit_cannot_add_a_file(self):
         batch = self.plan(self.moves()[:2])
         extra = {"src": self.files[2], "dst": self.path("Sorting/x.txt")}

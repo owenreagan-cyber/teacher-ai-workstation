@@ -152,6 +152,12 @@ def _public_address(ip_text: str) -> bool:
     return bool(ip.is_global and not ip.is_multicast and not ip.is_reserved and not ip.is_unspecified)
 
 
+def local_address(host: str) -> str:
+    """One address for a host name, for telling whether a file server is on the home network. It looks the
+    name up and nothing more: no connection is made and nothing is sent to the host."""
+    return socket.getaddrinfo(host, None)[0][4][0].split("%")[0]
+
+
 def _resolve(host: str) -> list[str]:
     infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
     seen: list[str] = []

@@ -11,7 +11,7 @@ import os
 import shutil
 
 from cos.config import state_dir
-from cos.files import classifier, model_pass, propose
+from cos.files import classifier, layout, model_pass, propose
 from cos.files.config import load_config, load_personal_drive
 from cos.files.engine import Engine, EngineConfig
 from cos.files.guard import Guard, GuardConfig
@@ -88,17 +88,22 @@ def classify_tool(ctx, args: dict) -> dict:
 def plan_tool(ctx, args: dict) -> dict:
     """What a batch would hold, with the guard's verdict on each item. Writes no batch."""
     try:
-        result = _run()
         roots, held, _ = load_config(os.path.join(state_dir(), "files"))
         engine = Engine(EngineConfig(state_dir=str(state_dir()), roots=roots, quarantine_root=held,
                                      personal_drive=load_personal_drive(os.path.join(state_dir(), "files")),
                                      guard=_guard_config()))
+        wanted = layout.load(os.path.join(state_dir(), "files"))
+        if wanted is not None:
+            kind, requests, counts = layout.next_batch(engine, wanted)
+            return {"ok": True, "kind": kind, "items": requests, "proposed": len(requests), **counts,
+                    "note": "nothing was changed; a move needs your approval in the app"}
+        result = _run()
         guard = Guard(engine.cfg.guard)
         items = []
         for req in result["requests"][:LIST_CAP]:
             verdict, why = engine.preview(guard, "move", req["src"], req["dst"])
             items.append({**req, "verdict": verdict, "guard": why})
-    except (ValueError, RuntimeError, Refused) as exc:
+    except (ValueError, RuntimeError, Refused, layout.LayoutError) as exc:
         return _refused(exc)
     return {"ok": True, "complete": result["complete"], "items": items, "proposed": len(result["requests"]),
             "held": len(result["held"]), "note": "nothing was changed; a move needs your approval in the app"}

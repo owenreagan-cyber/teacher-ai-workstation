@@ -141,6 +141,18 @@ class Bridge(CosdStateTest):
         self.assertEqual((status, body["error"]), (409, self.waiting), body)
         self.assertFalse(os.path.exists(os.path.join(self.files_dir, "batches")))
 
+    def test_a_layout_makes_one_waiting_batch_and_moves_nothing(self):
+        files, root = self.files_dir, self.root
+        with open(os.path.join(files, "layout.json"), "w") as f:
+            json.dump({"root": root, "folders": {"Sorted": ["txt"]}}, f)
+        status, body = self.call("/propose", {})
+        self.assertEqual((status, body["batch"]["kind"], body["batch"]["status"]), (200, "make_folder", "PENDING"))
+        self.assertFalse(os.path.exists(os.path.join(root, "Sorted")))
+        self.assertTrue(self.call("/propose", {})[1]["waiting"])
+        with open(os.path.join(files, "layout.json"), "w") as f:
+            f.write("{")
+        self.assertEqual(self.call("/propose", {})[0], 409)
+
     def test_propose_obeys_the_stop_flag(self):
         self.worksheet()
         Path(os.path.realpath(self.state), "STOP").write_text("")

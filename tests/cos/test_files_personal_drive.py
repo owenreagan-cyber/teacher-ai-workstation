@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from cos import egress
+
 from cos.files import drive as D
 from cos.files import engine as E
 from cos.files import journal as J
@@ -169,6 +171,18 @@ class PersonalDriveTests(Base):
         self.assertIn(dependencies.DEP_CLOUD, dependencies.path_findings(root + "/a.txt", root))
         school = self.school + "/My Drive/a.txt"
         self.assertIn(dependencies.DEP_CLOUD, dependencies.path_findings(school, None, drive_root=root))
+
+    def test_an_odd_spelling_of_a_cloud_path_is_still_cloud(self):
+        for spelled in (self.school.replace("/Library/", "/Library/./") + "/My Drive/a.txt",
+                        self.icloud.replace("/Library/", "/Library//") + "/a.txt"):
+            self.assertTrue(self.engine._cloud_refused(spelled), spelled)
+
+    def test_a_private_address_is_not_google(self):
+        for answers, expect in ((["127.0.0.1"], False), (["10.0.0.1"], False), ([], False), (["142.250.0.1"], True)):
+            with mock.patch.object(egress, "_resolve", lambda h: answers), \
+                    mock.patch.object(egress.socket, "create_connection") as connect:
+                self.assertEqual(egress.reachable("www.googleapis.com"), expect, answers)
+                self.assertEqual(connect.called, expect)
 
     def test_online_needs_the_app_and_the_network(self):
         for running, reach, expect in ((True, True, True), (False, True, False), (True, False, False)):

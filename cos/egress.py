@@ -159,9 +159,13 @@ def local_address(host: str) -> str:
 
 
 def reachable(host: str, timeout: float = 5.0) -> bool:
-    """Whether an https connection to `host` opens. Nothing is sent and it is closed at once."""
+    """Whether a connection to `host` on 443 opens at a public address. It is closed at once with nothing
+    written. A private or local answer (a captive portal, a hosts entry) does not count."""
     try:
-        with socket.create_connection((host, 443), timeout):
+        address = next((a for a in _resolve(host) if _public_address(a)), "")
+        if not address:
+            return False
+        with socket.create_connection((address, 443), timeout):
             return True
     except OSError:
         return False

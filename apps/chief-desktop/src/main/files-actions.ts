@@ -56,6 +56,10 @@ export function folderPairs(batch: FileBatch): string[] {
 }
 
 export function dialogDetail(batch: FileBatch): string {
+  // every new folder is named: there are at most 20 and there is nothing else to summarise
+  if (batch.kind === "make_folder") {
+    return `${batch.items.map((i) => `Create  ${dialogPath(i.dst)}`).join("\n")}\n\nPlan ${batch.plan_hash.slice(0, 12)}. Undo removes a folder only while it is empty.`;
+  }
   const lines = batch.items.slice(0, SHOWN).map((i) => `From  ${dialogPath(i.src)}\nTo      ${dialogPath(i.dst)}`);
   if (batch.items.length > SHOWN) lines.push(`…and ${batch.items.length - SHOWN} more, listed in the window.`);
   return `Folders:\n${folderPairs(batch).join("\n")}\n\n${lines.join("\n\n")}\n\nPlan ${batch.plan_hash.slice(0, 12)}. You can undo this afterwards. Nothing is deleted.`;
@@ -143,11 +147,12 @@ export function filesActions(call: FilesCall, show: ShowMessageBox) {
         return fail("This batch changed since it was shown. Nothing was moved.", "plan_changed");
       }
       if (!batch.can_approve) return fail("This batch cannot be approved as it stands.", "not_applicable");
-      if (folderPairs(batch).length > MAX_FOLDER_PAIRS) {
+      if (batch.kind === "make_folder" ? batch.items.length > 20 : folderPairs(batch).length > MAX_FOLDER_PAIRS) {
         return fail("This batch spans too many folders to confirm at once. Use Edit to keep fewer files.", "not_applicable");
       }
       const n = batch.items.length;
-      if (!(await confirm(show, `${batch.kind[0].toUpperCase()}${batch.kind.slice(1)} ${n} file${n === 1 ? "" : "s"}?`, dialogDetail(batch), "Approve"))) return DECLINED;
+      const [verb, noun] = batch.kind === "make_folder" ? ["Create", "folder"] : [`${batch.kind[0].toUpperCase()}${batch.kind.slice(1)}`, "file"];
+      if (!(await confirm(show, `${verb} ${n} ${noun}${n === 1 ? "" : "s"}?`, dialogDetail(batch), "Approve"))) return DECLINED;
       return act(`/v1/files/batches/${id}/approve`, { plan_hash: hash });
     },
 

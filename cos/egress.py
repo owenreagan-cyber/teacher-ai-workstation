@@ -158,6 +158,19 @@ def local_address(host: str) -> str:
     return socket.getaddrinfo(host, None)[0][4][0].split("%")[0]
 
 
+def reachable(host: str, timeout: float = 5.0) -> bool:
+    """Whether a connection to `host` on 443 opens at a public address. It is closed at once with nothing
+    written. A private or local answer (a captive portal, a hosts entry) does not count."""
+    try:
+        address = next((a for a in _resolve(host) if _public_address(a)), "")
+        if not address:
+            return False
+        with socket.create_connection((address, 443), timeout):
+            return True
+    except OSError:
+        return False
+
+
 def _resolve(host: str) -> list[str]:
     infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
     seen: list[str] = []

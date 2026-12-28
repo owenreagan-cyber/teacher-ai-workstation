@@ -19,6 +19,7 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
+from cos.files import drive as D
 from cos.files import journal as J
 from cos.files.guard import SECRET_NAME, Guard, GuardConfig, relation
 from cos.files.limits import JobControl, Limits
@@ -45,6 +46,7 @@ class EngineConfig:
     state_dir: str                       # batches and journals live under <state_dir>/files
     roots: tuple = ()                    # folders whose files may be moved; none = nothing may
     quarantine_root: str = ""            # where the quarantine folder is made
+    personal_drive: str = ""             # the owner's personal Drive mount; "" = no cloud folder at all
     guard: GuardConfig = dataclasses.field(default_factory=GuardConfig)
     limits: Limits = dataclasses.field(default_factory=Limits)
 
@@ -85,8 +87,8 @@ def _inside(path: str, folder: str) -> bool:
 
 class Engine:
     def __init__(self, cfg: EngineConfig, *, is_open: Callable[[str], Optional[bool]] = open_files,
-                 clock: Callable[[], datetime] = _now):
-        self.cfg, self.is_open, self.clock = cfg, is_open, clock
+                 clock: Callable[[], datetime] = _now, drive_online: Callable[[], bool] = D.online):
+        self.cfg, self.is_open, self.clock, self.drive_online = cfg, is_open, clock, drive_online
         self.control = JobControl(cfg.state_dir, cfg.limits)
 
     # ---- where things may be -------------------------------------------------------------------
@@ -105,6 +107,43 @@ class Engine:
             raise NotApplicable("no quarantine folder is configured")
         return os.path.join(os.path.realpath(self.cfg.quarantine_root), QUARANTINE_FOLDER)
 
+    # ---- the one cloud folder ------------------------------------------------------------------
+    def drive_root(self) -> str:
+        return D.drive_root(self.cfg.personal_drive, self.cfg.guard.home)
+
+    def _cloud_refused(self, path: str) -> bool:
+        if D.inside(path, self.drive_root()):
+            return False
+        plain = os.path.normpath(path)           # "Library/./CloudStorage" is the same folder
+        return any(f"/{c}/".casefold() in f"{plain}/".casefold() for c in CLOUD_PARTS)
+
+    def _drive_refusals(self, kind: str, src: str, dst: str) -> list[str]:
+        """Extra rules for anything in the personal Drive. Empty when neither end is in it."""
+        root = self.drive_root()
+        ends = [D.inside(p, root) for p in (src, dst)]
+        if not any(ends):
+            return []
+        why = []
+        if not all(ends):
+            why.append("CROSSES_DRIVE: moving into or out of Google Drive would upload or remove it")
+        if kind not in ("rename", "move", "make_folder"):
+            why.append("DRIVE_NO_QUARANTINE: nothing in Google Drive is set aside")
+        if kind != "make_folder" and D.cloud_only(src):
+            why.append("CLOUD_ONLY: the file is not downloaded to this Mac")
+        parent = os.path.dirname(dst)
+        while not os.path.lexists(parent) and parent != root:
+            parent = os.path.dirname(parent)
+        if D.cloud_only(parent):
+            why.append("CLOUD_ONLY: the destination folder is not downloaded to this Mac")
+        if not self.drive_online():
+            why.append("DRIVE_OFFLINE: Google Drive is not running or cannot be reached")
+        return why
+
+    def _check_drive_size(self, items: list) -> None:
+        root = self.drive_root()
+        if len(items) > D.MAX_ITEMS and any(D.inside(i.get(k) or "", root) for i in items for k in ("src", "dst")):
+            raise NotApplicable(f"a Google Drive batch is at most {D.MAX_ITEMS} items")
+
     def _place_refusals(self, kind: str, src: str, dst: str) -> list[str]:
         """Rules of this engine, on top of the dependency guard."""
         why, roots = [], self._roots()
@@ -122,7 +161,7 @@ class Engine:
         for label, p in (("source", src), ("destination", dst)):
             if any(SECRET_NAME.search(part) for part in p.split(os.sep)):
                 why.append(f"SECRET_NAMED: {label} goes to protected review, never moved")
-            if any(f"/{c}/".casefold() in f"{p}/".casefold() for c in CLOUD_PARTS):
+            if self._cloud_refused(p):
                 why.append(f"CLOUD_FOLDER: {label} syncs to a cloud account")
             d = os.path.dirname(p)
             while d != os.path.dirname(d):
@@ -130,7 +169,7 @@ class Engine:
                     why.append(f"INSIDE_REPOSITORY: {label}")
                     break
                 d = os.path.dirname(d)
-        return why
+        return why + self._drive_refusals(kind, src, dst)
 
     def _verdict(self, guard: Guard, kind: str, src: str, dst: str) -> tuple[str, list[str]]:
         refusals = self._place_refusals(kind, src, dst)
@@ -163,7 +202,8 @@ class Engine:
             why.append("LINKED_PARENT: a folder above is a link or not a folder")
         if any(SECRET_NAME.search(part) for part in path.split(os.sep)):
             why.append("SECRET_NAMED: protected names are not created")
-        if any(f"/{c}/".casefold() in f"{path}/".casefold() for c in CLOUD_PARTS):
+        why += self._drive_refusals("make_folder", path, path)
+        if self._cloud_refused(path):
             why.append("CLOUD_FOLDER: it would sync to a cloud account")
         d = parent
         while d != os.path.dirname(d):
@@ -197,6 +237,7 @@ class Engine:
         if not requests:
             raise NotApplicable("empty batch")
         self.control.check_size(len(requests), 0)      # before reading any file
+        self._check_drive_size(requests)
         now = self.clock()
         batch_id = f"{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
         if kind == "make_folder":
@@ -282,6 +323,7 @@ class Engine:
         kind, items = batch["kind"], batch["items"]
         self.control.may_run()
         self.control.check_size(len(items), sum(i["size"] for i in items))
+        self._check_drive_size(items)
         if os.path.lexists(J.journal_path(self.cfg.journals, batch_id)):
             raise NotApplicable("this batch was already applied")
         guard = Guard(self.cfg.guard)               # loaded now, not when the batch was planned
@@ -317,6 +359,17 @@ class Engine:
     def undo(self, batch_id: str) -> dict:
         """One click: put an applied batch back. It only reverses an approved move."""
         self.control.may_run()
+        held_back = []
+        for item in self.load(batch_id)["items"]:
+            ends = (item["src"], item["dst"])
+            if any(f"/{c}/".casefold() in f"{p}/".casefold() for c in CLOUD_PARTS for p in ends):
+                why = self._drive_refusals("move", item["dst"], item["src"])
+                if self._cloud_refused(item["src"]) or self._cloud_refused(item["dst"]):
+                    why.append("CLOUD_FOLDER: not the approved Google Drive")
+                if why:
+                    held_back.append({"src": item["dst"], "why": why})
+        if held_back:
+            raise NotApplicable(f"{len(held_back)} item(s) cannot be put back", held_back)
         if self.load(batch_id)["kind"] == "make_folder":     # removes only folders that are still empty
             return J.undo(self.cfg.journals, batch_id)
         # putting a file back is a move too: something may depend on where it is now

@@ -30,7 +30,7 @@ from cos.guardian import proposals as G
 from cos.guardian.cleaner import Cleaner
 from cos.guardian.service import Guardian, SettingsError
 from cos.guardian.volumes import list_volumes
-from cos.files.config import load_config
+from cos.files.config import load_config, load_personal_drive
 from cos.files.index import IndexRefused, save_json
 from cos.files.limits import Limits
 
@@ -72,6 +72,7 @@ class FilesBridge:
             extra_protected_file=os.path.join(self.files_dir, "protected-paths.txt"),
         )
         cfg = E.EngineConfig(state_dir=self.state, roots=roots, quarantine_root=held, guard=guard,
+                             personal_drive=load_personal_drive(self.files_dir),
                              limits=self.limits)
         return E.Engine(cfg, is_open=self.is_open, clock=self.clock), problem
 

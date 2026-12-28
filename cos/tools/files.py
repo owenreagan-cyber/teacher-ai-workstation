@@ -12,7 +12,7 @@ import shutil
 
 from cos.config import state_dir
 from cos.files import classifier, model_pass, propose
-from cos.files.config import load_config
+from cos.files.config import load_config, load_personal_drive
 from cos.files.engine import Engine, EngineConfig
 from cos.files.guard import Guard, GuardConfig
 from cos.files.index import IndexRefused, build_index, save_json
@@ -91,6 +91,7 @@ def plan_tool(ctx, args: dict) -> dict:
         result = _run()
         roots, held, _ = load_config(os.path.join(state_dir(), "files"))
         engine = Engine(EngineConfig(state_dir=str(state_dir()), roots=roots, quarantine_root=held,
+                                     personal_drive=load_personal_drive(os.path.join(state_dir(), "files")),
                                      guard=_guard_config()))
         guard = Guard(engine.cfg.guard)
         items = []

@@ -17,6 +17,7 @@ import unicodedata
 from typing import Iterable, Optional
 
 from cos.files.classify.naming import is_application_managed
+from cos.files.drive import inside
 
 # Folder names whose contents software expects to find where they are
 APP_RESOURCE_PARTS = frozenset({"node_modules", ".git", ".svn", ".hg", "__pycache__", "site-packages", ".venv", "venv",
@@ -89,7 +90,8 @@ def _norm(p: str) -> str:
     return unicodedata.normalize("NFC", p).casefold()
 
 
-def path_findings(path: str, root: Optional[str], *, is_symlink: bool = False, lstat=os.lstat) -> list[str]:
+def path_findings(path: str, root: Optional[str], *, is_symlink: bool = False, lstat=os.lstat,
+                  drive_root: str = "") -> list[str]:
     """Checks on a file's own path and folder chain (lstat only, at most MAX_PARENT_LEVELS levels,
     stopping above the scan root's own parent)."""
     out: list[str] = []
@@ -97,7 +99,8 @@ def path_findings(path: str, root: Optional[str], *, is_symlink: bool = False, l
     parts = [x for x in low.split("/") if x]
     if is_symlink:
         out.append(DEP_SYMLINK)
-    if any(m in low for m in CLOUD_MARKERS):
+    # drive_root is the owner's configured personal Drive (cos.files.drive); every other cloud folder counts
+    if any(m in low for m in CLOUD_MARKERS) and not inside(path, drive_root):
         out.append(DEP_CLOUD)
     if any(p in APP_RESOURCE_PARTS for p in parts[:-1]):
         out.append(DEP_APP_RESOURCE)

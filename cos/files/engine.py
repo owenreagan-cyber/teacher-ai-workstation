@@ -114,7 +114,8 @@ class Engine:
     def _cloud_refused(self, path: str) -> bool:
         if D.inside(path, self.drive_root()):
             return False
-        return any(f"/{c}/".casefold() in f"{path}/".casefold() for c in CLOUD_PARTS)
+        plain = os.path.normpath(path)           # "Library/./CloudStorage" is the same folder
+        return any(f"/{c}/".casefold() in f"{plain}/".casefold() for c in CLOUD_PARTS)
 
     def _drive_refusals(self, kind: str, src: str, dst: str) -> list[str]:
         """Extra rules for anything in the personal Drive. Empty when neither end is in it."""

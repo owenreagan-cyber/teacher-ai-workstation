@@ -21,6 +21,7 @@ from typing import Callable, Optional
 from cos.config import state_dir
 from cos.files import engine as E
 from cos.files import journal as J
+from cos.files import layout as L
 from cos.files.guard import GuardConfig
 from cos.files import propose as P
 from cos.files import storage_view as S
@@ -206,6 +207,12 @@ class FilesBridge:
             raise BridgeError(409, "no_folders", problem or "no folders are approved yet")
         engine.control.may_run()
         try:
+            layout = L.load(self.files_dir)
+            if layout is not None:
+                return self._propose_layout(engine, layout)
+        except L.LayoutError as exc:
+            raise BridgeError(409, "not_applicable", str(exc))
+        try:
             found = P.run(engine.cfg.roots, files_dir=self.files_dir, gate=self.gate(may_run=engine.control.may_run))
         except IndexRefused as exc:
             raise BridgeError(409, "not_applicable", str(exc))
@@ -217,6 +224,16 @@ class FilesBridge:
         if not requests:
             return {"ok": True, "batch": None, **counts}
         return {**self.plan("move", requests), **counts}
+
+    def _propose_layout(self, engine: E.Engine, layout: dict) -> dict:
+        """The next batch the owner's layout calls for. Nothing is added while another is waiting."""
+        if any(b.get("status") == "PENDING" for b in self.overview().get("batches", [])):
+            return {"ok": True, "batch": None, "waiting": True}
+        kind, requests, counts = L.next_batch(engine, layout)
+        counts = {**counts, "proposed": len(requests)}
+        if not requests:
+            return {"ok": True, "batch": None, **counts}
+        return {**self.plan(kind, requests), **counts}
 
     def propose_cleanup(self, downloads: str, *, now: float, last_used: Callable = G.spotlight_last_used) -> dict:
         """The Guardian's proposals as one approval batch, inside the approved folders only. Nothing

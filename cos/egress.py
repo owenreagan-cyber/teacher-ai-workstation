@@ -158,6 +158,15 @@ def local_address(host: str) -> str:
     return socket.getaddrinfo(host, None)[0][4][0].split("%")[0]
 
 
+def reachable(host: str, timeout: float = 5.0) -> bool:
+    """Whether an https connection to `host` opens. Nothing is sent and it is closed at once."""
+    try:
+        with socket.create_connection((host, 443), timeout):
+            return True
+    except OSError:
+        return False
+
+
 def _resolve(host: str) -> list[str]:
     infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
     seen: list[str] = []

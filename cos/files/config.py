@@ -21,3 +21,13 @@ def load_config(files_dir: str) -> tuple[tuple, str, str]:
     except (OSError, ValueError, AttributeError) as exc:
         return (), "", f"config.json cannot be read: {type(exc).__name__}"
     return tuple(roots), held, ""
+
+
+def load_personal_drive(files_dir: str) -> str:
+    """The owner's "personal_drive" entry, or "". Whether it really is one is decided by cos.files.drive."""
+    try:
+        with open(os.path.join(files_dir, "config.json"), encoding="utf-8") as f:
+            value = json.load(f).get("personal_drive", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return value if isinstance(value, str) else ""

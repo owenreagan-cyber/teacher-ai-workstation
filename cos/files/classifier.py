@@ -49,7 +49,8 @@ def classify_index(index: dict, *, limits: Limits = Limits(), taxonomy: Optional
         if result.sensitive or reasons:
             rec.update(state=WITHHELD, reason="looks like it holds personal or student data; left in place")
             continue
-        complete = result.status in (base.OK, base.EMPTY) and result.inspection == base.INSPECTION_COMPLETE
+        # no text at all (a scan, a picture-only page) is not "read": it is never classified by name alone
+        complete = result.status == base.OK and result.inspection == base.INSPECTION_COMPLETE
         if not complete:
             rec.update(state=UNREAD, reason="not fully read (" + result.status.lower() + "), so not proposed")
             continue

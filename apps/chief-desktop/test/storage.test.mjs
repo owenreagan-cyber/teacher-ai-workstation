@@ -42,6 +42,10 @@ test("an odd answer is refused, and measure and propose post only fixed empty bo
   assert.equal(parseStorage(body({ quarantine: undefined })), null, "a missing section is not an empty one");
   const flagged = parseStorage(body({ quarantine: [{ origin: "/o", size: 1, days_left: 2, problem: "x" }] }));
   assert.deepEqual([flagged.quarantine, flagged.quarantineUnreadable], [[], 1]);
+  for (const broken of [{ pending: [{ batch_id: "b", files: null }] }, { growth: [{ folder: "/f" }] }]) {
+    assert.equal(parseStorage(body(broken)), null, JSON.stringify(broken));
+  }
+  assert.equal(parseStorage(body({ pending: [{ batch_id: "b", kind: "move\u202e", files: 1 }] })).pending[0].kind.includes("\u202e"), false);
   const odd = parseStorage(body({ quarantine: [{ origin: "/o", size: 1 }] }));
   assert.deepEqual([odd.quarantine, odd.quarantineUnreadable], [[], 1], "missing days left is not zero days");
   const calls = [];
